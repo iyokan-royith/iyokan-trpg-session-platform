@@ -46,7 +46,9 @@ npx playwright install chromium   # 初回のみ
 npm run test:e2e
 ```
 
-`npm run test:e2e` は空きローカルポートを選び、実サーバと Chromium を起動して GM / PL / 観戦のチャット、シークレット表示、キャラクター（HP・パレット）、駒・パネル追加、PNG アップロードと背景表示、IndexedDB 控えの保存表示、OBS 描画/透過 CSS を確認します。スクリーンショットは [`docs/evidence/`](docs/evidence/) に保存します。E2E では駒/パネルの移動・編集・削除と JSON の実ダウンロード/別部屋復元は未検証です（バックアップの検証・新部屋復元ロジックには単体テストがあります）。
+`npm run test:e2e` は空きローカルポートを選び、ビルド後に実サーバと Chromium を起動します。3件の試験で GM / PL / 観戦の基本フロー、駒・パネルの移動・編集・削除と同期、PNG入りJSONの実ダウンロードと別部屋への復元、IndexedDB控えからの復元、画像bytes一致、招待トークンのexport非包含、公式ココフォリア最小例の取込、観戦ページの透過CSSを確認します。スクリーンショットは [`docs/evidence/`](docs/evidence/) に保存します。
+
+最終検証は Node 26 / Chromium で単体・統合65件、ブラウザE2E3件が成功。独立監査は [`docs/AUDIT-v0-final.md`](docs/AUDIT-v0-final.md)。OBSソフト実機、ココフォリア実ルームからのコピー出力は未検証です。既知の制約と再検証条件は [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) に記録しています。
 
 ## 重要な制約
 
