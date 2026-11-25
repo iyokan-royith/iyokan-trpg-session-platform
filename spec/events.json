@@ -1,0 +1,1894 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "trpg-session-platform WebSocket messages",
+  "description": "生成物（手で編集しない）。接続: GET /api/rooms/{roomId}/ws?token=<token>。接続直後に snapshot、以降は event（seq 連番）と reply（reqId 対応）。秘匿性は無い（secret/to は全員に配られるフラグ）。",
+  "protocolVersion": 1,
+  "clientMessage": {
+    "$ref": "#/$defs/ClientMessage"
+  },
+  "serverMessage": {
+    "$ref": "#/$defs/ServerMessage"
+  },
+  "$defs": {
+    "Character": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "image": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Status"
+          }
+        },
+        "params": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Param"
+          }
+        },
+        "memo": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "commands": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "initiative": {
+          "type": "number"
+        },
+        "ext": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "owner": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "params",
+        "memo",
+        "commands",
+        "ext"
+      ],
+      "additionalProperties": false
+    },
+    "CharacterInput": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "image": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "status": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Status"
+          }
+        },
+        "params": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Param"
+          }
+        },
+        "memo": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "commands": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "initiative": {
+          "type": "number"
+        },
+        "ext": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "owner": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "description": "id はサーバが採番する。省略した配列/文字列は空になる"
+    },
+    "CharacterPatch": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Status"
+          }
+        },
+        "params": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Param"
+          }
+        },
+        "memo": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "commands": {
+          "type": "string",
+          "maxLength": 50000
+        },
+        "initiative": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "ext": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChatMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "tabId": {
+          "$ref": "#/$defs/Id"
+        },
+        "speaker": {
+          "$ref": "#/$defs/Speaker"
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "to": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          }
+        },
+        "secret": {
+          "type": "boolean"
+        },
+        "dice": {
+          "$ref": "#/$defs/DiceResult"
+        },
+        "createdAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "authorId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "tabId",
+        "speaker",
+        "text",
+        "createdAt",
+        "authorId"
+      ],
+      "additionalProperties": false
+    },
+    "ChatTab": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ClientMessage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "hello"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "description": "表示名の設定。join は接続（トークン）で暗黙に行われる"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "chat.send"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "tabId": {
+              "$ref": "#/$defs/Id"
+            },
+            "speaker": {
+              "$ref": "#/$defs/Speaker"
+            },
+            "color": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "to": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "secret": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 10000
+            }
+          },
+          "required": [
+            "type",
+            "tabId",
+            "speaker",
+            "text"
+          ],
+          "description": "発言。text がダイスコマンドとして解釈できる場合はダイスとして振られる"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "dice.roll"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "tabId": {
+              "$ref": "#/$defs/Id"
+            },
+            "speaker": {
+              "$ref": "#/$defs/Speaker"
+            },
+            "color": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "to": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Id"
+              }
+            },
+            "secret": {
+              "type": "boolean"
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          },
+          "required": [
+            "type",
+            "tabId",
+            "speaker",
+            "command"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "character.add"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "character": {
+              "$ref": "#/$defs/CharacterInput"
+            }
+          },
+          "required": [
+            "type",
+            "character"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "character.update"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "patch": {
+              "$ref": "#/$defs/CharacterPatch"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "patch"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "character.remove"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "piece.add"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "piece": {
+              "$ref": "#/$defs/PieceInput"
+            }
+          },
+          "required": [
+            "type",
+            "piece"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "piece.update"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "patch": {
+              "$ref": "#/$defs/PiecePatch"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "patch"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "piece.remove"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "panel.add"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "panel": {
+              "$ref": "#/$defs/PanelInput"
+            }
+          },
+          "required": [
+            "type",
+            "panel"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "panel.update"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "patch": {
+              "$ref": "#/$defs/PanelPatch"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "patch"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "panel.remove"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "map.update"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "patch": {
+              "$ref": "#/$defs/MapPatch"
+            }
+          },
+          "required": [
+            "type",
+            "patch"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "tab.add"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "tab.update"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "patch": {
+              "$ref": "#/$defs/TabPatch"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "patch"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "tab.remove"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "room.update"
+            },
+            "reqId": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "patch": {
+              "$ref": "#/$defs/RoomPatch"
+            }
+          },
+          "required": [
+            "type",
+            "patch"
+          ]
+        }
+      ]
+    },
+    "DiceRand": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "sides": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "value": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "kind",
+        "sides",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "DiceResult": {
+      "type": "object",
+      "properties": {
+        "system": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "command": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "result": {
+          "type": "string",
+          "maxLength": 10000
+        },
+        "success": {
+          "type": "boolean"
+        },
+        "failure": {
+          "type": "boolean"
+        },
+        "critical": {
+          "type": "boolean"
+        },
+        "fumble": {
+          "type": "boolean"
+        },
+        "rands": {
+          "maxItems": 1000,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiceRand"
+          }
+        }
+      },
+      "required": [
+        "system",
+        "command",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorBody": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "BAD_REQUEST",
+        "UNAUTHORIZED",
+        "FORBIDDEN",
+        "NOT_FOUND",
+        "CONFLICT",
+        "NOT_DICE",
+        "PAYLOAD_TOO_LARGE",
+        "INTERNAL"
+      ]
+    },
+    "EventMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "event"
+        },
+        "seq": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "event": {
+          "$ref": "#/$defs/RoomEvent"
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "event"
+      ],
+      "additionalProperties": false
+    },
+    "Id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "ImageMeta": {
+      "type": "object",
+      "properties": {
+        "hash": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "mime": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "hash",
+        "mime",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "MapPatch": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "foreground": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "foregroundRect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rect"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gridSize": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gridColor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "showGrid": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "MapState": {
+      "type": "object",
+      "properties": {
+        "background": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "foreground": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "foregroundRect": {
+          "$ref": "#/$defs/Rect"
+        },
+        "gridSize": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "gridColor": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "showGrid": {
+          "type": "boolean"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "gridSize",
+        "showGrid",
+        "width",
+        "height"
+      ],
+      "additionalProperties": false
+    },
+    "Panel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "image": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "z": {
+          "type": "number"
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "x",
+        "y",
+        "width",
+        "height",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "PanelInput": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "color": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "z": {
+          "type": "number"
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ]
+    },
+    "PanelPatch": {
+      "type": "object",
+      "properties": {
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "color": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 64
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "z": {
+          "type": "number"
+        },
+        "locked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Param": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ]
+    },
+    "Participant": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "connected": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "role",
+        "connected"
+      ],
+      "additionalProperties": false
+    },
+    "Piece": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "characterId": {
+          "$ref": "#/$defs/Id"
+        },
+        "image": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "z": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "x",
+        "y",
+        "width",
+        "height",
+        "z"
+      ],
+      "additionalProperties": false
+    },
+    "PieceInput": {
+      "type": "object",
+      "properties": {
+        "characterId": {
+          "$ref": "#/$defs/Id"
+        },
+        "image": {
+          "$ref": "#/$defs/Sha256"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "z": {
+          "type": "number"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "locked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "description": "width/height 省略時 1、z 省略時は最前面"
+    },
+    "PiecePatch": {
+      "type": "object",
+      "properties": {
+        "characterId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "image": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sha256"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "z": {
+          "type": "number"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locked": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Rect": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ]
+    },
+    "Reply": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "reply"
+        },
+        "reqId": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "result": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "additionalProperties": false
+        },
+        "error": {
+          "$ref": "#/$defs/ErrorBody"
+        }
+      },
+      "required": [
+        "type",
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "Role": {
+      "type": "string",
+      "enum": [
+        "gm",
+        "pl",
+        "spectator"
+      ]
+    },
+    "Room": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "system": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "createdAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "system",
+        "createdAt"
+      ],
+      "additionalProperties": false
+    },
+    "RoomEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "chat.message"
+            },
+            "message": {
+              "$ref": "#/$defs/ChatMessage"
+            }
+          },
+          "required": [
+            "type",
+            "message"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "character.added"
+            },
+            "character": {
+              "$ref": "#/$defs/Character"
+            }
+          },
+          "required": [
+            "type",
+            "character"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "character.updated"
+            },
+            "character": {
+              "$ref": "#/$defs/Character"
+            }
+          },
+          "required": [
+            "type",
+            "character"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "character.removed"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "piece.added"
+            },
+            "piece": {
+              "$ref": "#/$defs/Piece"
+            }
+          },
+          "required": [
+            "type",
+            "piece"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "piece.updated"
+            },
+            "piece": {
+              "$ref": "#/$defs/Piece"
+            }
+          },
+          "required": [
+            "type",
+            "piece"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "piece.removed"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "panel.added"
+            },
+            "panel": {
+              "$ref": "#/$defs/Panel"
+            }
+          },
+          "required": [
+            "type",
+            "panel"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "panel.updated"
+            },
+            "panel": {
+              "$ref": "#/$defs/Panel"
+            }
+          },
+          "required": [
+            "type",
+            "panel"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "panel.removed"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "map.updated"
+            },
+            "map": {
+              "$ref": "#/$defs/MapState"
+            }
+          },
+          "required": [
+            "type",
+            "map"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "tab.added"
+            },
+            "tab": {
+              "$ref": "#/$defs/ChatTab"
+            }
+          },
+          "required": [
+            "type",
+            "tab"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "tab.updated"
+            },
+            "tab": {
+              "$ref": "#/$defs/ChatTab"
+            }
+          },
+          "required": [
+            "type",
+            "tab"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "tab.removed"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "room.updated"
+            },
+            "room": {
+              "$ref": "#/$defs/Room"
+            }
+          },
+          "required": [
+            "type",
+            "room"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "participant.joined"
+            },
+            "participant": {
+              "$ref": "#/$defs/Participant"
+            }
+          },
+          "required": [
+            "type",
+            "participant"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "participant.left"
+            },
+            "id": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "participant.updated"
+            },
+            "participant": {
+              "$ref": "#/$defs/Participant"
+            }
+          },
+          "required": [
+            "type",
+            "participant"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "state.replaced"
+            },
+            "state": {
+              "$ref": "#/$defs/RoomState"
+            }
+          },
+          "required": [
+            "type",
+            "state"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "更新系イベントは更新後の完全なオブジェクトを運ぶ（クライアントは差し替えるだけでよい）"
+    },
+    "RoomPatch": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "system": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "additionalProperties": false,
+      "description": "GM のみ"
+    },
+    "RoomState": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "number",
+          "const": 1
+        },
+        "room": {
+          "$ref": "#/$defs/Room"
+        },
+        "map": {
+          "$ref": "#/$defs/MapState"
+        },
+        "characters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Character"
+          }
+        },
+        "pieces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Piece"
+          }
+        },
+        "panels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Panel"
+          }
+        },
+        "tabs": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatTab"
+          }
+        },
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ChatMessage"
+          }
+        },
+        "images": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ImageMeta"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "room",
+        "map",
+        "characters",
+        "pieces",
+        "panels",
+        "tabs",
+        "messages",
+        "images"
+      ],
+      "additionalProperties": false
+    },
+    "ServerMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/SnapshotMessage"
+        },
+        {
+          "$ref": "#/$defs/EventMessage"
+        },
+        {
+          "$ref": "#/$defs/Reply"
+        }
+      ]
+    },
+    "Sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "画像の sha256（小文字 hex）。メッセージ中の画像は常にこれで参照する"
+    },
+    "SnapshotMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "snapshot"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "state": {
+          "$ref": "#/$defs/RoomState"
+        },
+        "self": {
+          "$ref": "#/$defs/Participant"
+        },
+        "participants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Participant"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "seq",
+        "state",
+        "self",
+        "participants"
+      ],
+      "additionalProperties": false,
+      "description": "接続直後に 1 回。以降の event の seq は snapshot.seq + 1 から連番"
+    },
+    "Speaker": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "character",
+            "player"
+          ]
+        },
+        "characterId": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ]
+    },
+    "Status": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "value": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "value"
+      ]
+    },
+    "TabPatch": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
