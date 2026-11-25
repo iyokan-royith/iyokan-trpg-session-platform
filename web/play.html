@@ -4,9 +4,98 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>TRPG セッション基盤</title>
+  <title>TRPG セッション</title>
+  <script type="module" src="/src/play/main.ts"></script>
 </head>
-<body>
-  <p>play (stub)</p>
+<body class="page-play">
+  <header class="app-header">
+    <div class="app-title">
+      <h1 id="room-title">部屋に接続しています…</h1>
+      <p id="room-meta" class="hint"></p>
+    </div>
+    <div class="app-actions">
+      <span id="conn-status" class="badge" role="status">接続中</span>
+      <button type="button" id="btn-rename" class="btn btn-small">名前を変更</button>
+      <button type="button" id="btn-room-settings" class="btn btn-small" hidden>部屋の設定</button>
+      <a href="/" class="btn btn-small" style="text-decoration: none">部屋作成へ</a>
+    </div>
+  </header>
+
+  <div id="closed-banner" class="banner" role="alert" hidden></div>
+  <p id="global-error" class="banner banner-warn" role="status" hidden></p>
+
+  <main class="play" id="play">
+    <section id="panel-side-left" class="side side-left" aria-label="キャラクターと参加者">
+      <section id="panel-characters" class="panel" aria-labelledby="h-chars">
+        <div class="panel-head">
+          <h2 id="h-chars">キャラクター</h2>
+          <div class="panel-tools">
+            <button type="button" id="btn-char-add" class="btn btn-small">追加</button>
+            <button type="button" id="btn-char-import" class="btn btn-small">駒 JSON を取り込む</button>
+          </div>
+        </div>
+        <ul id="char-list" class="char-list"></ul>
+        <p id="char-empty" class="hint">キャラクターはまだいません。</p>
+      </section>
+      <section id="panel-participants" class="panel" aria-labelledby="h-people">
+        <div class="panel-head"><h2 id="h-people">参加者</h2></div>
+        <ul id="people" class="people"></ul>
+      </section>
+    </section>
+
+    <!-- マップ領域（P3b が中身を作る。差し込み口は src/play/map-slot.ts の mountMap） -->
+    <section id="panel-map" class="panel map-panel" aria-labelledby="h-map">
+      <h2 id="h-map" class="visually-hidden">マップ</h2>
+      <div id="map-slot" class="map-slot" data-slot="map"></div>
+    </section>
+
+    <section id="panel-chat" class="panel chat-panel" aria-labelledby="h-chat">
+      <h2 id="h-chat" class="visually-hidden">チャット</h2>
+      <div class="chat-tabs-row">
+        <div id="chat-tabs" class="chat-tabs" role="tablist" aria-label="チャットタブ"></div>
+        <div id="chat-tab-tools" class="panel-tools" hidden>
+          <button type="button" id="btn-tab-add" class="btn btn-small" aria-label="タブを追加">＋</button>
+          <button type="button" id="btn-tab-rename" class="btn btn-small">改名</button>
+          <button type="button" id="btn-tab-remove" class="btn btn-small">削除</button>
+        </div>
+      </div>
+      <div class="chat-log-wrap">
+        <div id="chat-log" class="chat-log" role="log" aria-label="チャットログ" aria-relevant="additions" tabindex="0"></div>
+        <button type="button" id="chat-new" class="btn btn-primary chat-new" hidden>新着 ↓</button>
+      </div>
+      <form id="chat-form" class="chat-form" aria-label="発言">
+        <div class="chat-opts">
+          <div class="field">
+            <label for="chat-speaker">発言者</label>
+            <select id="chat-speaker"></select>
+          </div>
+          <div class="field">
+            <label for="chat-color">文字色</label>
+            <span class="color-row">
+              <input id="chat-color" type="color" value="#888888">
+              <button type="button" id="chat-color-reset" class="btn btn-small" disabled>既定</button>
+            </span>
+          </div>
+          <div class="field">
+            <label for="chat-whisper-btn">秘話</label>
+            <button type="button" id="chat-whisper-btn" class="btn btn-small" popovertarget="chat-whisper" aria-describedby="chat-whisper-state">宛先を選ぶ</button>
+            <span id="chat-whisper-state" class="visually-hidden"></span>
+          </div>
+          <label class="check"><input type="checkbox" id="chat-secret"> シークレットダイス</label>
+        </div>
+        <fieldset id="chat-whisper" popover class="whisper-pop">
+          <legend>秘話の宛先（選ぶと、宛先と自分だけに表示されます）</legend>
+          <div id="chat-whisper-list" class="whisper-list"></div>
+          <button type="button" class="btn btn-small" popovertarget="chat-whisper" popovertargetaction="hide">閉じる</button>
+        </fieldset>
+        <div class="chat-input-row">
+          <label for="chat-input" class="visually-hidden">発言内容（Enter で送信、Shift+Enter で改行）</label>
+          <textarea id="chat-input" rows="2" maxlength="10000" placeholder="発言・ダイス（例: 2d6, CC&lt;=60）— Enter で送信、Shift+Enter で改行" enterkeyhint="send"></textarea>
+          <button type="submit" id="chat-send" class="btn btn-primary">送信</button>
+        </div>
+        <p id="chat-error" class="error" role="alert" hidden></p>
+      </form>
+    </section>
+  </main>
 </body>
 </html>

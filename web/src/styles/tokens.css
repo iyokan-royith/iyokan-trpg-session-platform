@@ -1,0 +1,62 @@
+/*
+ * デザイントークン（カスタムプロパティ）。色は light-dark() でライト/ダーク両対応。
+ * 層: 1) 生の値  2) 意味（surface/text/accent…）  3) 部品（各 CSS が使う）
+ * modern-web-guidance: dark-mode / css（color-scheme を :root に、meta でも宣言）
+ */
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+
+    /* 1) 生の値 */
+    --gray-0: oklch(99% 0.003 260);
+    --gray-1: oklch(96% 0.005 260);
+    --gray-2: oklch(91% 0.008 260);
+    --gray-4: oklch(75% 0.012 260);
+    --gray-6: oklch(52% 0.015 260);
+    --gray-8: oklch(30% 0.015 260);
+    --gray-9: oklch(22% 0.015 260);
+    --gray-10: oklch(16% 0.015 260);
+    --blue-light: oklch(48% 0.17 255);
+    --blue-dark: oklch(78% 0.12 250);
+
+    /* 2) 意味 */
+    --surface-page: light-dark(var(--gray-1), var(--gray-10));
+    --surface-1: light-dark(var(--gray-0), var(--gray-9));
+    --surface-2: light-dark(var(--gray-1), var(--gray-8));
+    --surface-inset: light-dark(oklch(98% 0.004 260), oklch(19% 0.015 260));
+    --border: light-dark(var(--gray-2), oklch(36% 0.015 260));
+    --border-strong: light-dark(var(--gray-4), var(--gray-6));
+    --text: light-dark(oklch(24% 0.015 260), oklch(93% 0.005 260));
+    --text-muted: light-dark(var(--gray-6), oklch(72% 0.01 260));
+    --accent: light-dark(var(--blue-light), var(--blue-dark));
+    --accent-text: light-dark(white, oklch(20% 0.05 250));
+    --danger: light-dark(oklch(50% 0.2 27), oklch(75% 0.15 25));
+    --danger-text: light-dark(white, oklch(20% 0.05 25));
+    --focus: light-dark(oklch(55% 0.2 255), oklch(80% 0.14 250));
+
+    /* ダイス結果（色だけに頼らずラベルも出す） */
+    --dice-success: light-dark(oklch(45% 0.14 150), oklch(78% 0.15 150));
+    --dice-failure: light-dark(oklch(48% 0.17 27), oklch(76% 0.14 27));
+    --dice-critical: light-dark(oklch(45% 0.16 85), oklch(85% 0.15 90));
+    --dice-fumble: light-dark(oklch(42% 0.2 320), oklch(76% 0.15 320));
+    --dice-bg-success: light-dark(oklch(95% 0.04 150), oklch(28% 0.05 150));
+    --dice-bg-failure: light-dark(oklch(95% 0.03 27), oklch(28% 0.06 27));
+    --dice-bg-critical: light-dark(oklch(96% 0.06 90), oklch(30% 0.06 90));
+    --dice-bg-fumble: light-dark(oklch(95% 0.03 320), oklch(28% 0.07 320));
+    --secret-bg: light-dark(oklch(95% 0.02 300), oklch(26% 0.04 300));
+
+    /* 寸法・書体 */
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --space-5: 1.5rem;
+    --radius: 0.5rem;
+    --radius-sm: 0.3rem;
+    --font-sans: system-ui, 'Hiragino Sans', 'Yu Gothic UI', 'Meiryo', sans-serif;
+    --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --text-sm: 0.875rem;
+    --scrollbar-thumb: light-dark(#6b6b6b, #8a8a8a);
+    --scrollbar-track: light-dark(#eee, #222);
+  }
+}

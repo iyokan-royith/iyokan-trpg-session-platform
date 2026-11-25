@@ -1,0 +1,160 @@
+/*
+ * play.html のレイアウトと部品。
+ * レイアウトはコンテナクエリ（.play の幅）で切り替える: 広い=3 カラム（キャラ | マップ | チャット）、
+ * 中=2 カラム（マップ+キャラ | チャット）、狭い=縦積み。
+ */
+@layer components {
+  .page-play {
+    display: grid;
+    grid-template-rows: auto auto auto 1fr;
+    block-size: 100dvh;
+    overflow: hidden;
+  }
+  .app-header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-4);
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--space-2) var(--space-4);
+    background: var(--surface-1);
+    border-block-end: 1px solid var(--border);
+  }
+  .app-title h1 { font-size: 1.1rem; line-height: 1.3; }
+  .app-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+  #conn-status[data-status='open'] { color: var(--dice-success); border-color: currentColor; }
+  #conn-status[data-status='reconnecting'], #conn-status[data-status='connecting'] { color: var(--dice-critical); border-color: currentColor; }
+  #conn-status[data-status='closed'] { color: var(--danger); border-color: currentColor; }
+  .banner { margin: 0; padding: var(--space-2) var(--space-4); background: var(--danger); color: var(--danger-text); }
+  .banner a { color: inherit; }
+  .banner-warn { background: var(--secret-bg); color: var(--text); border-block: 1px solid var(--border-strong); }
+
+  .play {
+    container-type: size;
+    container-name: play;
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-2);
+    min-block-size: 0;
+    grid-template-columns: minmax(16rem, 21rem) minmax(0, 1fr) minmax(20rem, 28rem);
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: 'side map chat';
+  }
+  .side-left { grid-area: side; }
+  .map-panel { grid-area: map; }
+  .chat-panel { grid-area: chat; }
+  @container play (max-width: 60rem) {
+    .play {
+      grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem);
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-areas: 'map chat' 'side chat';
+    }
+  }
+  @container play (max-width: 40rem) {
+    .play {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(12rem, 30cqh) minmax(24rem, 1fr) minmax(12rem, auto);
+      grid-template-areas: 'map' 'chat' 'side';
+      overflow-y: auto;
+    }
+  }
+
+  .panel {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    min-block-size: 0;
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .side { display: flex; flex-direction: column; gap: var(--space-2); min-block-size: 0; overflow-y: auto; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); }
+  #panel-characters { flex: 1 1 auto; min-block-size: 12rem; }
+  .panel-head { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); border-block-end: 1px solid var(--border); }
+  .panel-head h2 { font-size: 0.95rem; }
+  .panel-tools { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+  .side .hint { padding: var(--space-2) var(--space-3); }
+
+  /* ---- マップ領域（P3b） ---- */
+  .map-slot { flex: 1; min-block-size: 0; position: relative; overflow: hidden; container-type: size; }
+  .map-placeholder { display: grid; place-content: center; text-align: center; block-size: 100%; gap: var(--space-1); background: repeating-conic-gradient(var(--surface-inset) 0% 25%, var(--surface-1) 0% 50%) 0 0 / 2rem 2rem; }
+  .map-placeholder-title { font-size: 1.1rem; font-weight: 600; }
+
+  /* ---- キャラクター ---- */
+  .char-list { overflow-y: auto; display: grid; gap: var(--space-2); padding: var(--space-2); align-content: start; min-block-size: 0; }
+  .char { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-2); display: grid; gap: var(--space-2); background: var(--surface-inset); }
+  .char-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+  .char-name { font-size: 0.95rem; flex: 1; min-inline-size: 6ch; overflow-wrap: anywhere; }
+  .char-tools { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+  .swatch { inline-size: 0.8rem; block-size: 0.8rem; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface-2); flex: none; }
+  .stats { display: grid; gap: var(--space-1); }
+  .stat { display: flex; align-items: center; gap: var(--space-1); }
+  .stat-label { min-inline-size: 4ch; flex: 1; overflow-wrap: anywhere; font-size: var(--text-sm); }
+  .stat input[type='number'] { text-align: center; }
+  .stat-max { color: var(--text-muted); font-size: var(--text-sm); min-inline-size: 3ch; }
+  .char summary { cursor: pointer; font-size: var(--text-sm); color: var(--text-muted); }
+  .palette-list { display: grid; gap: var(--space-1); margin-block-start: var(--space-1); }
+  .palette-line { inline-size: 100%; text-align: start; background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); cursor: pointer; font-size: var(--text-sm); overflow-wrap: anywhere; &:hover { border-color: var(--accent); } }
+  .params { display: grid; grid-template-columns: auto 1fr; gap: 0 var(--space-3); font-size: var(--text-sm); }
+  .params dt { color: var(--text-muted); }
+  .memo { white-space: pre-wrap; font-size: var(--text-sm); overflow-wrap: anywhere; }
+
+  /* ---- 参加者 ---- */
+  .people { padding: var(--space-2) var(--space-3); display: grid; gap: var(--space-1); }
+  .person { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); }
+  .person-name { flex: 1; overflow-wrap: anywhere; }
+  .presence { inline-size: 0.6rem; block-size: 0.6rem; border-radius: 50%; background: var(--dice-success); flex: none; }
+  .person[data-connected='false'] { color: var(--text-muted); }
+  .person[data-connected='false'] .presence { background: var(--border-strong); }
+
+  /* ---- チャット ---- */
+  .chat-tabs-row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) var(--space-2) 0; border-block-end: 1px solid var(--border); flex-wrap: wrap; }
+  .chat-tabs { display: flex; gap: var(--space-1); overflow-x: auto; min-inline-size: 0; flex: 1; }
+  .chat-tab {
+    background: none; border: 1px solid transparent; border-block-end: none; border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    padding: var(--space-1) var(--space-3); cursor: pointer; color: var(--text-muted); white-space: nowrap;
+    max-inline-size: 14rem; overflow: hidden; text-overflow: ellipsis;
+    &[aria-selected='true'] { background: var(--surface-inset); border-color: var(--border); color: var(--text); font-weight: 600; margin-block-end: -1px; }
+    & .unread { margin-inline-start: var(--space-1); background: var(--accent); color: var(--accent-text); border-color: transparent; }
+  }
+  .chat-log-wrap { position: relative; flex: 1; min-block-size: 0; display: flex; }
+  .chat-log { flex: 1; overflow-y: auto; padding: var(--space-2) var(--space-3); min-block-size: 0; scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track); overscroll-behavior: contain; }
+  .chat-new { position: absolute; inset-block-end: var(--space-2); inset-inline-end: var(--space-4); box-shadow: 0 2px 8px oklch(0% 0 0 / 0.3); }
+  .msg-list { display: grid; gap: var(--space-2); }
+  .msg { display: grid; gap: 2px; padding-block-end: var(--space-2); border-block-end: 1px dashed var(--border); }
+  .msg[data-secret='true'] { background: var(--secret-bg); border-radius: var(--radius-sm); padding: var(--space-1) var(--space-2); }
+  .msg-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); font-size: var(--text-sm); }
+  .msg-speaker { font-weight: 600; }
+  .msg-time { color: var(--text-muted); font-size: 0.75rem; margin-inline-start: auto; }
+  .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .badge-secret { color: var(--text); background: var(--secret-bg); }
+  .msg-masked { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--text-muted); font-style: italic; font-size: var(--text-sm); }
+  .dice { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; border-inline-start: 4px solid var(--border-strong); background: var(--surface-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); font-family: var(--font-mono); font-size: var(--text-sm); }
+  .dice-result { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .dice-label { font-family: var(--font-sans); }
+  .dice[data-outcome='success'] { border-color: var(--dice-success); background: var(--dice-bg-success); & .dice-label { color: var(--dice-success); } }
+  .dice[data-outcome='failure'] { border-color: var(--dice-failure); background: var(--dice-bg-failure); & .dice-label { color: var(--dice-failure); } }
+  .dice[data-outcome='critical'] { border-color: var(--dice-critical); background: var(--dice-bg-critical); & .dice-label { color: var(--dice-critical); } }
+  .dice[data-outcome='fumble'] { border-color: var(--dice-fumble); background: var(--dice-bg-fumble); & .dice-label { color: var(--dice-fumble); } }
+
+  .chat-form { border-block-start: 1px solid var(--border); padding: var(--space-2); display: grid; gap: var(--space-2); position: relative; }
+  .chat-opts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: end; }
+  .chat-opts select { max-inline-size: 14rem; field-sizing: content; min-inline-size: 8rem; }
+  .color-row, .check { display: inline-flex; align-items: center; gap: var(--space-1); }
+  .check { color: var(--text); font-size: var(--text-sm); }
+  .chat-input-row { display: flex; gap: var(--space-2); align-items: stretch; }
+  .chat-input-row textarea { flex: 1; field-sizing: content; min-block-size: 3lh; max-block-size: 10lh; }
+  .whisper-pop { inset: auto; margin: 0; position-area: top span-right; background: var(--surface-1); color: var(--text); }
+  .whisper-list { display: grid; gap: var(--space-1); padding-block: var(--space-1); max-block-size: 16rem; overflow-y: auto; }
+
+  /* ---- ダイアログ内の編集フォーム ---- */
+  dialog.dialog-wide { inline-size: min(44rem, calc(100vw - 2rem)); }
+  .rows { display: grid; gap: var(--space-1); margin-block-end: var(--space-2); }
+  .row-edit { display: grid; gap: var(--space-1); align-items: center; }
+  .row-edit-status { grid-template-columns: minmax(0, 1fr) 7ch 7ch auto; }
+  .row-edit-param { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .row-edit input[type='number'] { inline-size: 100%; max-inline-size: none; field-sizing: fixed; box-sizing: border-box; }
+  .grow { field-sizing: content; min-block-size: 3lh; max-block-size: 14lh; inline-size: 100%; box-sizing: border-box; }
+  .label-like { font-size: var(--text-sm); color: var(--text-muted); }
+  .import-preview { min-block-size: 3lh; }
+}
