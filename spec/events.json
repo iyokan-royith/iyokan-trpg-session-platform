@@ -745,6 +745,9 @@
         "fumble": {
           "type": "boolean"
         },
+        "secret": {
+          "type": "boolean"
+        },
         "rands": {
           "maxItems": 1000,
           "type": "array",

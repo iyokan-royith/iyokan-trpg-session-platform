@@ -37,6 +37,7 @@ interface LoadedSystem {
     failure: boolean;
     critical: boolean;
     fumble: boolean;
+    secret?: boolean;
   } | null;
 }
 
@@ -115,6 +116,7 @@ export class BcdiceRoller implements DiceRoller {
       ...(r.failure ? { failure: true } : {}),
       ...(r.critical ? { critical: true } : {}),
       ...(r.fumble ? { fumble: true } : {}),
+      ...(r.secret ? { secret: true } : {}),
       rands: r.detailedRands.slice(0, MAX_RANDS).map((d) => ({ kind: d.kind, sides: d.sides, value: d.value })),
     };
   }

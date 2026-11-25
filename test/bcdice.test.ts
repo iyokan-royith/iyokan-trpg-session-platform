@@ -12,6 +12,8 @@ test('BcdiceRoller: システム一覧・DiceBot・Cthulhu7th・存在しない 
   assert.ok(r && /2D6/.test(r.result) && r.rands?.length === 2);
   const c = await d.roll('Cthulhu7th', 'CC<=50');
   assert.ok(c && c.rands!.length >= 1);
+  const secret = await d.roll('DiceBot', 's2d6');
+  assert.ok(secret && secret.secret === true, 'BCDice secret=true must reach core');
   assert.throws(() => d.roll('Nope', '2d6'), UnknownSystemError);
   assert.equal(d.loadedCount(), 2); // 読み込みはキャッシュされる
 });

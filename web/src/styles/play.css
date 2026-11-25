@@ -79,6 +79,17 @@
   .map-slot { flex: 1; min-block-size: 0; position: relative; overflow: hidden; container-type: size; }
   .map-placeholder { display: grid; place-content: center; text-align: center; block-size: 100%; gap: var(--space-1); background: repeating-conic-gradient(var(--surface-inset) 0% 25%, var(--surface-1) 0% 50%) 0 0 / 2rem 2rem; }
   .map-placeholder-title { font-size: 1.1rem; font-weight: 600; }
+  .map-toolbar { display:flex; flex-wrap:wrap; gap:var(--space-1); padding:var(--space-2); border-block-end:1px solid var(--border); }
+  .map-toolbar select { max-inline-size:14rem; }
+  .map-viewport { flex:1; min-block-size:0; overflow:auto; display:grid; place-items:center; background:var(--surface-inset); }
+  .map-board { position:relative; width:min(100%, calc(100cqh * var(--map-w) / var(--map-h))); max-height:100%; aspect-ratio:var(--map-w)/var(--map-h); overflow:hidden; background-color:#34383d; touch-action:none; }
+  .map-board.grid-on { background-image:linear-gradient(to right,var(--grid-color) 1px,transparent 1px),linear-gradient(to bottom,var(--grid-color) 1px,transparent 1px); background-size:calc(100% / var(--map-w)) calc(100% / var(--map-h)); }
+  .map-background,.map-foreground { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; pointer-events:none; }
+  .map-background { z-index:0; }.map-foreground { z-index:9999; }
+  .map-object { position:absolute; display:grid; place-items:center; overflow:hidden; border:1px solid var(--border-strong); background:color-mix(in srgb,var(--surface-1) 75%,transparent); cursor:grab; user-select:none; touch-action:none; }
+  .map-object:focus-visible { outline:3px solid var(--accent); outline-offset:1px; }
+  .map-object:active { cursor:grabbing; }.map-piece { border-radius:50%; }.map-object img { width:100%;height:100%;object-fit:cover;pointer-events:none; }.map-object-label { position:absolute; inset-inline:0; inset-block-end:0; padding:1px 3px; background:#111b; color:white; text-align:center; font-size:clamp(8px,1.2cqw,14px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .map-status { padding:var(--space-1) var(--space-2); }
 
   /* ---- キャラクター ---- */
   .char-list { overflow-y: auto; display: grid; gap: var(--space-2); padding: var(--space-2); align-content: start; min-block-size: 0; }

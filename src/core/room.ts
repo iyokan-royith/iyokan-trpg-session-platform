@@ -65,7 +65,7 @@ export interface IdGenerator {
   next(): string;
 }
 /** ダイスコマンドでなければ null。非同期可（BCDice の動的ロードは async） */
-export type DiceOutcome = Omit<DiceResult, 'system' | 'command'>;
+export type DiceOutcome = Omit<DiceResult, 'system' | 'command'> & { secret?: boolean };
 export interface DiceRoller {
   roll(system: string, command: string): DiceOutcome | null | Promise<DiceOutcome | null>;
 }
@@ -406,7 +406,7 @@ export class Room {
           text: cmd.type === 'dice.roll' ? cmd.command : cmd.text,
           ...(cmd.color !== undefined ? { color: cmd.color } : {}),
           ...(cmd.to !== undefined ? { to: cmd.to } : {}),
-          ...(cmd.secret !== undefined ? { secret: cmd.secret } : {}),
+          ...(cmd.secret !== undefined ? { secret: cmd.secret } : rolled?.secret ? { secret: true } : {}),
           ...(rolled ? { dice: rolled } : {}),
           createdAt: this.deps.clock.now(),
           authorId: actor.id,

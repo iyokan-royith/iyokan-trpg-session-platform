@@ -144,6 +144,8 @@ export const DiceResultSchema = z
     failure: z.boolean().optional(),
     critical: z.boolean().optional(),
     fumble: z.boolean().optional(),
+    /** BCDice secret result flag (e.g. s2d6). */
+    secret: z.boolean().optional(),
     rands: z.array(DiceRandSchema).max(1000).optional(),
   })
   .meta({ id: 'DiceResult' });
