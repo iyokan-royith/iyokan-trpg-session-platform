@@ -36,6 +36,10 @@ export interface Endpoint {
   /** 認証が要るか。要る場合の必要ロール */
   auth: 'none' | Role[];
   pathParams?: string[];
+  /** 追加のクエリパラメータ（token は auth から自動で付くので書かない。upgrade の場合は token も明示する） */
+  query?: Array<{ name: string; description: string; required?: boolean }>;
+  /** WebSocket（HTTP Upgrade）。成功は 101。メッセージは spec/events.json */
+  upgrade?: boolean;
   /** JSON リクエストボディ */
   body?: z.ZodType;
   /** 生バイトのリクエストボディ（画像） */
@@ -104,6 +108,23 @@ export const ENDPOINTS: Endpoint[] = [
     auth: ALL,
     pathParams: ['roomId', 'hash'],
     rawResponse: { description: '画像の生バイト', headers: { 'Cache-Control': 'public, max-age=31536000, immutable' } },
+  },
+  {
+    operationId: 'connectWebSocket',
+    method: 'get',
+    path: '/api/rooms/{roomId}/ws',
+    summary:
+      'WebSocket 接続（メッセージは spec/events.json）。接続直後に snapshot、以後 event（seq 連番）と reply。' +
+      '認証失敗・部屋なしは Upgrade 後に close コードで通知する（ブラウザから見えるように）: 4401=トークン無効 / 4404=部屋なし / ' +
+      '4410=部屋が寿命で破棄 / 1001=サーバ停止 / 1009=メッセージが大きすぎる',
+    auth: ALL,
+    pathParams: ['roomId'],
+    upgrade: true,
+    query: [
+      { name: 'token', description: '招待トークン（gm / pl / spectator）', required: true },
+      { name: 'pid', description: '再接続用: 前回の snapshot.self.id。同じロールの既存参加者なら id を引き継ぐ' },
+      { name: 'name', description: '表示名（省略時は再接続なら前回の名前、初回はロール名）' },
+    ],
   },
   {
     operationId: 'listSystems',

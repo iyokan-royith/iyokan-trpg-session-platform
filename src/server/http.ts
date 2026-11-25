@@ -1,0 +1,463 @@
+/**
+ * HTTP（REST・画像・静的配信）と WebSocket のアダプタ。部屋の中身は registry.ts / core が持つ。
+ * ルーティング表は src/protocol の ENDPOINTS から作る（OpenAPI と同じ元）。
+ */
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { WebSocketServer } from 'ws';
+import type { WebSocket } from 'ws';
+import { RoomError } from '../core/index.ts';
+import { CreateRoomRequestSchema, ENDPOINTS } from '../protocol/index.ts';
+import type { Endpoint, ErrorCode, Role } from '../protocol/index.ts';
+import { BcdiceRoller } from './bcdice.ts';
+import { CLOSE, RoomRegistry } from './registry.ts';
+import type { Connection, DiceService, Limits, Scheduler, ServerRoom } from './registry.ts';
+
+export interface AppOptions {
+  dice?: DiceService & { listSystems(): Array<{ id: string; name: string; sortKey?: string }> };
+  idleTtlMs?: number;
+  limits?: Partial<Limits>;
+  /** WS の 1 メッセージ上限（バイト）。超えると 1009 で切断 */
+  wsMaxMessageBytes?: number;
+  /** JSON リクエストボディの上限（PUT /state 用。バイト） */
+  maxJsonBytes?: number;
+  /** 静的配信ディレクトリ（存在しなければ配信しない） */
+  staticDir?: string;
+  scheduler?: Scheduler;
+  /** WS の死活確認間隔（ms）。0 で無効 */
+  pingIntervalMs?: number;
+  log?: (msg: string, err?: unknown) => void;
+}
+
+export const DEFAULT_WS_MAX_MESSAGE_BYTES = 1024 * 1024;
+export const DEFAULT_MAX_JSON_BYTES = 16 * 1024 * 1024;
+/** 接続ごとの送信待ちがこれを超えたら遅すぎる受信者として切る */
+const MAX_WS_BUFFERED = 16 * 1024 * 1024;
+const SMALL_JSON_BYTES = 64 * 1024;
+
+const STATUS: Record<ErrorCode, number> = {
+  BAD_REQUEST: 400,
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  NOT_DICE: 400,
+  PAYLOAD_TOO_LARGE: 413,
+  INTERNAL: 500,
+};
+
+class HttpError extends Error {
+  readonly code: ErrorCode;
+  constructor(code: ErrorCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+const CORS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+  'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match',
+  'Access-Control-Expose-Headers': 'ETag, Cache-Control',
+  'Access-Control-Max-Age': '86400',
+};
+
+function sendJson(res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}): void {
+  const text = JSON.stringify(body);
+  res.writeHead(status, {
+    ...CORS,
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(text),
+    'Cache-Control': 'no-store',
+    ...extra,
+  });
+  res.end(text);
+}
+function sendError(res: ServerResponse, code: ErrorCode, message: string, extra: Record<string, string> = {}): void {
+  sendJson(res, STATUS[code], { error: { code, message } }, extra);
+}
+
+/** ボディを上限つきで読む。超過は PAYLOAD_TOO_LARGE */
+function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolveBody, reject) => {
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > limit) {
+      reject(new HttpError('PAYLOAD_TOO_LARGE', `body exceeds ${limit} bytes`));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    req.on('data', (c: Buffer) => {
+      size += c.length;
+      if (size > limit) {
+        chunks.length = 0;
+        req.removeAllListeners('data');
+        req.resume();
+        reject(new HttpError('PAYLOAD_TOO_LARGE', `body exceeds ${limit} bytes`));
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolveBody(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function parseJson(buf: Buffer, emptyAsObject = false): unknown {
+  if (buf.length === 0 && emptyAsObject) return {};
+  try {
+    return JSON.parse(buf.toString('utf8'));
+  } catch {
+    throw new HttpError('BAD_REQUEST', 'invalid JSON body');
+  }
+}
+
+interface Ctx {
+  req: IncomingMessage;
+  res: ServerResponse;
+  url: URL;
+  params: Record<string, string>;
+  /** auth != none のときの対象部屋・ロール */
+  room: ServerRoom;
+  role: Role;
+  body: Buffer;
+}
+type Handler = (ctx: Ctx) => Promise<void> | void;
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function compilePath(path: string): { re: RegExp; names: string[] } {
+  const names: string[] = [];
+  const src = path
+    .split('/')
+    .map((seg) => {
+      const m = /^\{(\w+)\}$/.exec(seg);
+      if (!m) return seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      names.push(m[1]!);
+      return '([^/]+)';
+    })
+    .join('/');
+  return { re: new RegExp(`^${src}$`), names };
+}
+
+export interface App {
+  server: Server;
+  registry: RoomRegistry;
+  /** OpenAPI の operationId → ルーティング済みか（テストで ENDPOINTS と突き合わせる） */
+  routes: ReadonlyArray<{ operationId: string; method: string; path: string }>;
+  listen(port: number, host?: string): Promise<number>;
+  close(): Promise<void>;
+}
+
+export function createApp(opts: AppOptions = {}): App {
+  const dice = opts.dice ?? new BcdiceRoller();
+  const scheduler: Scheduler = opts.scheduler ?? {
+    setTimeout: (fn, ms) => {
+      const h = setTimeout(fn, ms);
+      h.unref(); // 部屋の寿命タイマーだけでプロセスを生かさない（サーバ自体の listen が生かす）
+      return h;
+    },
+    clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout),
+  };
+  const registry = new RoomRegistry({
+    dice,
+    scheduler,
+    clock: { now: () => Date.now() },
+    ...(opts.idleTtlMs !== undefined ? { idleTtlMs: opts.idleTtlMs } : {}),
+    ...(opts.limits ? { limits: opts.limits } : {}),
+    ...(opts.log ? { log: opts.log } : {}),
+  });
+  const log = opts.log ?? ((m: string, e?: unknown) => console.error(`[server] ${m}`, e));
+  const maxJson = opts.maxJsonBytes ?? DEFAULT_MAX_JSON_BYTES;
+  const wsMax = opts.wsMaxMessageBytes ?? DEFAULT_WS_MAX_MESSAGE_BYTES;
+  const staticDir = opts.staticDir && existsSync(opts.staticDir) && statSync(opts.staticDir).isDirectory() ? resolve(opts.staticDir) : undefined;
+
+  // ---- ハンドラ（キー = operationId。ENDPOINTS と 1 対 1 でなければ起動時に例外） ----
+  const handlers: Record<string, Handler> = {
+    createRoom: ({ res, body }) => {
+      const parsed = CreateRoomRequestSchema.safeParse(parseJson(body, true));
+      if (!parsed.success) throw new HttpError('BAD_REQUEST', zodMessage(parsed.error));
+      const { name, system } = parsed.data;
+      if (system !== undefined && !dice.hasSystem(system)) throw new HttpError('BAD_REQUEST', `unknown dice system: ${system}`);
+      const sr = registry.create({ ...(name !== undefined ? { name } : {}), ...(system !== undefined ? { system } : {}) });
+      sendJson(res, 200, { roomId: sr.id, tokens: sr.tokens });
+    },
+    getRoom: ({ res, room, role }) => {
+      sendJson(res, 200, { room: room.room.roomInfo(), role, participants: room.participants() });
+    },
+    getState: ({ res, room }) => {
+      sendJson(res, 200, room.room.exportState());
+    },
+    putState: async ({ res, room, role, body }) => {
+      const json = parseJson(body);
+      const r = await room.putState(role, json);
+      if (!r.reply.ok) throw new HttpError(r.reply.error?.code ?? 'INTERNAL', r.reply.error?.message ?? 'failed');
+      sendJson(res, 200, { ok: true });
+    },
+    uploadImage: ({ req, res, room, body }) => {
+      const mime = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+      const ep = ENDPOINTS.find((e) => e.operationId === 'uploadImage')!;
+      if (!ep.rawBody!.contentTypes.includes(mime)) throw new HttpError('BAD_REQUEST', `unsupported Content-Type: ${mime || '(none)'}`);
+      const meta = room.putImage(body, mime);
+      sendJson(res, 200, meta);
+    },
+    getImage: ({ req, res, params, room }) => {
+      const hash = params.hash!;
+      const img = /^[0-9a-f]{64}$/.test(hash) ? room.getImage(hash) : undefined;
+      if (!img) throw new HttpError('NOT_FOUND', 'image not found');
+      const etag = `"${hash}"`;
+      const headers = {
+        ...CORS,
+        ETag: etag,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff',
+        // SVG 内のスクリプトを、直接開かれたときに動かさない
+        'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+      };
+      const inm = req.headers['if-none-match'];
+      if (inm && (inm === '*' || inm.split(',').some((t) => t.trim().replace(/^W\//, '') === etag))) {
+        res.writeHead(304, headers);
+        res.end();
+        return;
+      }
+      res.writeHead(200, { ...headers, 'Content-Type': img.mime, 'Content-Length': img.bytes.length });
+      res.end(req.method === 'HEAD' ? undefined : img.bytes);
+    },
+    listSystems: ({ res }) => {
+      sendJson(res, 200, { systems: dice.listSystems() }, { 'Cache-Control': 'public, max-age=3600' });
+    },
+    // WebSocket は 'upgrade' イベントで処理する（通常の HTTP では 426）
+    connectWebSocket: () => {
+      throw new HttpError('BAD_REQUEST', 'WebSocket upgrade required');
+    },
+  };
+
+  const compiled = ENDPOINTS.map((ep) => {
+    const handler = handlers[ep.operationId];
+    if (!handler) throw new Error(`no handler for ${ep.operationId}`);
+    return { ep, handler, ...compilePath(ep.path) };
+  });
+  for (const id of Object.keys(handlers)) {
+    if (!ENDPOINTS.some((e) => e.operationId === id)) throw new Error(`handler without endpoint: ${id}`);
+  }
+
+  function bodyLimit(ep: Endpoint): number {
+    if (ep.rawBody) return registry.limits.maxImageBytes;
+    return ep.operationId === 'createRoom' ? SMALL_JSON_BYTES : maxJson;
+  }
+
+  function bearer(req: IncomingMessage, url: URL, allowQuery: boolean): string | undefined {
+    const h = req.headers.authorization;
+    const m = h ? /^Bearer\s+(.+)$/i.exec(h) : null;
+    if (m) return m[1]!.trim();
+    return allowQuery ? (url.searchParams.get('token') ?? undefined) : undefined;
+  }
+
+  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const method = (req.method ?? 'GET').toUpperCase();
+    if (method === 'OPTIONS') {
+      res.writeHead(204, CORS);
+      res.end();
+      return;
+    }
+    const path = url.pathname;
+    if (!path.startsWith('/api/')) return serveStatic(req, res, path, method);
+
+    let pathMatched = false;
+    for (const c of compiled) {
+      const m = c.re.exec(path);
+      if (!m) continue;
+      pathMatched = true;
+      const effective = method === 'HEAD' ? 'GET' : method;
+      if (effective.toLowerCase() !== c.ep.method) continue;
+      const params: Record<string, string> = {};
+      c.names.forEach((n, i) => (params[n] = decodeURIComponent(m[i + 1]!)));
+
+      let room: ServerRoom | undefined;
+      let role: Role | undefined;
+      if (c.ep.auth !== 'none') {
+        room = registry.get(params.roomId!);
+        if (!room) throw new HttpError('NOT_FOUND', 'room not found');
+        role = room.authenticate(bearer(req, url, c.ep.method === 'get'));
+        if (!role) throw new HttpError('UNAUTHORIZED', 'missing or invalid token');
+        if (!c.ep.auth.includes(role)) throw new HttpError('FORBIDDEN', `${role} cannot ${c.ep.operationId}`);
+      }
+      const body = c.ep.body || c.ep.rawBody ? await readBody(req, bodyLimit(c.ep)) : Buffer.alloc(0);
+      await c.handler({ req, res, url, params, room: room as ServerRoom, role: role as Role, body });
+      return;
+    }
+    if (pathMatched) throw new HttpError('BAD_REQUEST', `method not allowed: ${method} ${path}`);
+    throw new HttpError('NOT_FOUND', `no such endpoint: ${path}`);
+  }
+
+  function serveStatic(req: IncomingMessage, res: ServerResponse, path: string, method: string): void {
+    if (!staticDir || (method !== 'GET' && method !== 'HEAD')) throw new HttpError('NOT_FOUND', 'not found');
+    let rel: string;
+    try {
+      rel = normalize(decodeURIComponent(path));
+    } catch {
+      throw new HttpError('BAD_REQUEST', 'bad path');
+    }
+    if (rel.includes('\0')) throw new HttpError('BAD_REQUEST', 'bad path');
+    let file = join(staticDir, rel);
+    if (file !== staticDir && !file.startsWith(staticDir + sep)) throw new HttpError('NOT_FOUND', 'not found');
+    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+    if (!existsSync(file) || !statSync(file).isFile()) throw new HttpError('NOT_FOUND', 'not found');
+    const ext = extname(file).toLowerCase();
+    const hashed = /[\\/]assets[\\/]/.test(file);
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] ?? 'application/octet-stream',
+      'Content-Length': statSync(file).size,
+      'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (method === 'HEAD') {
+      res.end();
+      return;
+    }
+    createReadStream(file).on('error', (e) => {
+      log('static read failed', e);
+      res.destroy(e);
+    }).pipe(res);
+  }
+
+  const server = createServer((req, res) => {
+    route(req, res).catch((e: unknown) => {
+      if (res.headersSent) {
+        log('error after headers sent', e);
+        res.destroy();
+        return;
+      }
+      if (e instanceof HttpError || e instanceof RoomError) {
+        // 大きすぎるボディは読み切らずに返すので接続を閉じる
+        sendError(res, e.code, e.message, e.code === 'PAYLOAD_TOO_LARGE' ? { Connection: 'close' } : {});
+        return;
+      }
+      log('unhandled error', e);
+      sendError(res, 'INTERNAL', 'internal error');
+    });
+  });
+
+  // ---- WebSocket ----
+  const wss = new WebSocketServer({ noServer: true, maxPayload: wsMax });
+  const wsRe = compilePath('/api/rooms/{roomId}/ws').re;
+  const sockets = new Set<WebSocket>();
+  const aliveness = new WeakMap<WebSocket, boolean>();
+
+  server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const m = wsRe.exec(url.pathname);
+    if (!m) {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    const roomId = decodeURIComponent(m[1]!);
+    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, roomId, url));
+  });
+
+  function onConnection(ws: WebSocket, roomId: string, url: URL): void {
+    const room = registry.get(roomId);
+    if (!room) return void ws.close(CLOSE.ROOM_NOT_FOUND, 'room not found');
+    const role = room.authenticate(url.searchParams.get('token'));
+    if (!role) return void ws.close(CLOSE.UNAUTHORIZED, 'invalid token');
+
+    sockets.add(ws);
+    aliveness.set(ws, true);
+    ws.on('pong', () => aliveness.set(ws, true));
+    const conn: Connection = {
+      send: (text) => {
+        if (ws.readyState !== ws.OPEN) return;
+        if (ws.bufferedAmount > MAX_WS_BUFFERED) {
+          ws.close(1013, 'slow consumer');
+          return;
+        }
+        ws.send(text);
+      },
+      close: (code, reason) => ws.close(code, reason),
+    };
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) {
+        conn.send(JSON.stringify({ type: 'reply', ok: false, error: { code: 'BAD_REQUEST', message: 'binary messages are not supported' } }));
+        return;
+      }
+      void room.receive(conn, data.toString('utf8'));
+    });
+    ws.on('close', () => {
+      sockets.delete(ws);
+      room.disconnect(conn);
+    });
+    ws.on('error', (e) => {
+      // 上限超過は ws が 1009 で閉じる通常動作なのでログしない
+      if ((e as { code?: string }).code !== 'WS_ERR_UNSUPPORTED_MESSAGE_LENGTH') log('ws error', e);
+    });
+    const name = url.searchParams.get('name') ?? undefined;
+    const pid = url.searchParams.get('pid') ?? undefined;
+    room.connect(conn, role, { ...(name ? { name } : {}), ...(pid ? { participantId: pid } : {}) });
+  }
+
+  const pingMs = opts.pingIntervalMs ?? 30_000;
+  const pinger =
+    pingMs > 0
+      ? setInterval(() => {
+          for (const ws of sockets) {
+            if (aliveness.get(ws) === false) {
+              ws.terminate();
+              continue;
+            }
+            aliveness.set(ws, false);
+            ws.ping();
+          }
+        }, pingMs)
+      : undefined;
+  pinger?.unref();
+
+  return {
+    server,
+    registry,
+    routes: compiled.map((c) => ({ operationId: c.ep.operationId, method: c.ep.method, path: c.ep.path })),
+    listen: (port, host = '0.0.0.0') =>
+      new Promise((resolveListen, reject) => {
+        server.once('error', reject);
+        server.listen(port, host, () => {
+          server.off('error', reject);
+          const addr = server.address();
+          resolveListen(typeof addr === 'object' && addr ? addr.port : port);
+        });
+      }),
+    close: () =>
+      new Promise((resolveClose) => {
+        if (pinger) clearInterval(pinger);
+        registry.shutdown(); // 全 WS を 1001 で close
+        for (const ws of sockets) ws.terminate();
+        wss.close();
+        server.close(() => resolveClose());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+function zodMessage(e: { issues: Array<{ path: PropertyKey[]; message: string }> }): string {
+  return e.issues.map((i) => `${i.path.join('.')} ${i.message}`.trim()).join('; ');
+}

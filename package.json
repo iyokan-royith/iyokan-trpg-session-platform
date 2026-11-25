@@ -8,19 +8,21 @@
     "node": ">=22"
   },
   "scripts": {
+    "start": "tsx src/server/main.ts",
     "test": "tsx --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "spec:gen": "tsx scripts/gen-spec.ts"
   },
   "dependencies": {
     "bcdice": "^4.10.0",
+    "tsx": "^4.23.15",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.10",
     "@types/ws": "^8.18.2",
-    "tsx": "^4.23.15",
+    "ajv": "^8.20.0",
     "typescript": "^7.0.2"
   }
 }

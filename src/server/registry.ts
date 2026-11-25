@@ -1,0 +1,348 @@
+/**
+ * 部屋の管理（トークン・接続・画像・寿命）。ネットワーク（ws/http）には依存しない。
+ * タイマーと送信は `Scheduler` / `Connection` として外から注入する
+ * （別の実行環境 へ移すときは alarm と WebSocket をこの形に合わせて差し替える）。
+ */
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { Room, RoomError } from '../core/index.ts';
+import type { Clock, DiceRoller, HandleResult } from '../core/index.ts';
+import type { ImageMeta, Reply, Role, ServerMessage } from '../protocol/index.ts';
+
+// ---- 抽象 ----
+export interface Scheduler {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+/** 1 本の接続（ws の WebSocket など）への出口 */
+export interface Connection {
+  send(text: string): void;
+  close(code: number, reason: string): void;
+}
+export interface DiceService extends DiceRoller {
+  hasSystem(id: string): boolean;
+}
+
+/** WS の close コード（4000 番台はアプリ用） */
+export const CLOSE = {
+  /** サーバ停止 */
+  GOING_AWAY: 1001,
+  /** 1 メッセージが WS_MAX_MESSAGE_BYTES 超（ws ライブラリが自動で使う） */
+  TOO_BIG: 1009,
+  /** トークンが無効 */
+  UNAUTHORIZED: 4401,
+  /** 部屋が存在しない */
+  ROOM_NOT_FOUND: 4404,
+  /** 部屋が寿命（ROOM_IDLE_TTL_MS）で破棄された */
+  ROOM_DESTROYED: 4410,
+} as const;
+
+export interface Limits {
+  /** 画像 1 枚の上限（バイト） */
+  maxImageBytes: number;
+  /** 部屋あたりの画像合計の上限（バイト） */
+  maxRoomImageBytes: number;
+}
+export const DEFAULT_LIMITS: Limits = { maxImageBytes: 20 * 1024 * 1024, maxRoomImageBytes: 200 * 1024 * 1024 };
+export const DEFAULT_IDLE_TTL_MS = 30 * 60 * 1000;
+
+export interface RegistryDeps {
+  dice: DiceService;
+  scheduler: Scheduler;
+  clock: Clock;
+  idleTtlMs?: number;
+  limits?: Partial<Limits>;
+  /** ID（room id / participant id / message id…）と招待トークンの生成。テストで差し替え可 */
+  randomId?: () => string;
+  randomToken?: () => string;
+  log?: (msg: string, err?: unknown) => void;
+}
+
+const b64 = (n: number) => randomBytes(n).toString('base64url');
+
+export interface Tokens {
+  gm: string;
+  pl: string;
+  spectator: string;
+}
+
+const DEFAULT_NAMES: Record<Role, string> = { gm: 'GM', pl: 'PL', spectator: '観戦' };
+
+export class ServerRoom {
+  readonly id: string;
+  readonly room: Room;
+  readonly tokens: Tokens;
+  private readonly conns = new Map<Connection, string>(); // 接続 → participant id
+  private readonly images = new Map<string, { mime: string; bytes: Buffer }>();
+  private imageBytes = 0;
+  private idleTimer: unknown;
+  private chain: Promise<unknown> = Promise.resolve();
+  private destroyed = false;
+
+  private readonly reg: RoomRegistry;
+
+  constructor(reg: RoomRegistry, id: string, room: Room, tokens: Tokens) {
+    this.reg = reg;
+    this.id = id;
+    this.room = room;
+    this.tokens = tokens;
+  }
+
+  get isDestroyed(): boolean {
+    return this.destroyed;
+  }
+  get connectionCount(): number {
+    return this.conns.size;
+  }
+
+  /** トークンからロールを引く（定数時間比較）。無効なら undefined */
+  authenticate(token: string | undefined | null): Role | undefined {
+    if (!token) return undefined;
+    const given = Buffer.from(token);
+    let found: Role | undefined;
+    for (const role of ['gm', 'pl', 'spectator'] as const) {
+      const want = Buffer.from(this.tokens[role]);
+      if (want.length === given.length && timingSafeEqual(want, given)) found = role;
+    }
+    return found;
+  }
+
+  /** serialize: 同じ部屋への処理を 1 つずつ行い、seq 順に配る */
+  private enqueue<T>(fn: () => Promise<T> | T): Promise<T> {
+    const r = this.chain.then(fn);
+    this.chain = r.catch(() => undefined);
+    return r;
+  }
+
+  // ---- 接続 ----
+  /** 認証済みの接続を登録し、本人に snapshot、他の接続に participant.joined を送る */
+  connect(conn: Connection, role: Role, opts: { name?: string; participantId?: string } = {}): void {
+    if (this.destroyed) {
+      conn.close(CLOSE.ROOM_DESTROYED, 'room destroyed');
+      return;
+    }
+    this.cancelIdle();
+    // 再接続: 既存の participant かつロールが同じときだけ id を引き継ぐ（別ロールの id は使わせない）
+    const prev = opts.participantId ? this.room.getParticipant(opts.participantId) : undefined;
+    const id = prev && prev.role === role ? prev.id : undefined;
+    const name = opts.name?.trim() || (prev && prev.role === role ? prev.name : '') || DEFAULT_NAMES[role];
+    const { participant, events, snapshot } = this.room.join({ role, name, ...(id ? { id } : {}) });
+    this.conns.set(conn, participant.id);
+    this.sendTo(conn, snapshot);
+    for (const e of events) this.broadcast(e, conn);
+  }
+
+  disconnect(conn: Connection): void {
+    const pid = this.conns.get(conn);
+    if (pid === undefined) return;
+    this.conns.delete(conn);
+    if (this.destroyed) return;
+    // 同じ participant の接続が他に残っていれば離脱扱いにしない
+    for (const other of this.conns.values()) if (other === pid) return;
+    void this.enqueue(() => {
+      for (const e of this.room.leave(pid)) this.broadcast(e);
+      if (this.room.connectedCount() === 0) this.startIdle();
+    }).catch((e) => this.reg.log('leave failed', e));
+  }
+
+  /** WS で受けたテキスト 1 件を処理する */
+  receive(conn: Connection, data: string): Promise<void> {
+    return this.enqueue(async () => {
+      const pid = this.conns.get(conn);
+      if (pid === undefined) return;
+      let json: unknown;
+      try {
+        json = JSON.parse(data);
+      } catch {
+        this.sendTo(conn, { type: 'reply', ok: false, error: { code: 'BAD_REQUEST', message: 'invalid JSON' } });
+        return;
+      }
+      const bad = this.precheck(json);
+      if (bad) {
+        this.sendTo(conn, bad);
+        return;
+      }
+      const { events, reply } = await this.room.handle(pid, json);
+      this.sendTo(conn, reply);
+      for (const e of events) this.broadcast(e);
+    }).catch((e) => this.reg.log('receive failed', e));
+  }
+
+  /** コア前の検査: 存在しないダイスシステムの指定は BAD_REQUEST */
+  private precheck(json: unknown): Reply | undefined {
+    const m = json as { type?: unknown; reqId?: unknown; patch?: { system?: unknown } } | null;
+    if (m && m.type === 'room.update' && typeof m.patch?.system === 'string' && !this.reg.dice.hasSystem(m.patch.system)) {
+      return {
+        type: 'reply',
+        ...(typeof m.reqId === 'string' ? { reqId: m.reqId } : {}),
+        ok: false,
+        error: { code: 'BAD_REQUEST', message: `unknown dice system: ${m.patch.system}` },
+      };
+    }
+    return undefined;
+  }
+
+  // ---- REST から使う操作 ----
+  /** PUT /state。events は接続中の全員に配る */
+  putState(role: Role, body: unknown): Promise<HandleResult> {
+    return this.enqueue(() => {
+      const sys = (body as { room?: { system?: unknown } } | null)?.room?.system;
+      if (typeof sys === 'string' && !this.reg.dice.hasSystem(sys)) {
+        return {
+          events: [],
+          reply: { type: 'reply', ok: false, error: { code: 'BAD_REQUEST', message: `unknown dice system: ${sys}` } },
+        } satisfies HandleResult;
+      }
+      const r = this.room.replaceState({ role }, body);
+      for (const e of r.events) this.broadcast(e);
+      return r;
+    });
+  }
+
+  participants() {
+    return this.room.listParticipants();
+  }
+
+  /** 画像を保存して sha256 を返す。上限超過は RoomError(PAYLOAD_TOO_LARGE) */
+  putImage(bytes: Buffer, mime: string): ImageMeta {
+    const { maxImageBytes, maxRoomImageBytes } = this.reg.limits;
+    if (bytes.length === 0) throw new RoomError('BAD_REQUEST', 'empty image');
+    if (bytes.length > maxImageBytes) throw new RoomError('PAYLOAD_TOO_LARGE', `image exceeds ${maxImageBytes} bytes`);
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    const meta: ImageMeta = { hash, mime, size: bytes.length };
+    if (!this.images.has(hash)) {
+      if (this.imageBytes + bytes.length > maxRoomImageBytes) {
+        throw new RoomError('PAYLOAD_TOO_LARGE', `room image storage exceeds ${maxRoomImageBytes} bytes`);
+      }
+      this.images.set(hash, { mime, bytes });
+      this.imageBytes += bytes.length;
+    }
+    this.room.registerImage(meta);
+    return meta;
+  }
+
+  getImage(hash: string): { mime: string; bytes: Buffer } | undefined {
+    return this.images.get(hash);
+  }
+  get storedImageBytes(): number {
+    return this.imageBytes;
+  }
+
+  // ---- 寿命 ----
+  private startIdle(): void {
+    this.cancelIdle();
+    this.idleTimer = this.reg.scheduler.setTimeout(() => {
+      this.idleTimer = undefined;
+      // タイマーが走る時点で接続が無いことだけ確かめる（取り消しの取りこぼし対策）
+      if (this.conns.size === 0) this.reg.destroy(this.id, CLOSE.ROOM_DESTROYED, 'room destroyed (idle)');
+    }, this.reg.idleTtlMs);
+  }
+  /** 作成直後（誰も接続していない）の寿命開始 */
+  startIdleTimer(): void {
+    this.startIdle();
+  }
+  private cancelIdle(): void {
+    if (this.idleTimer !== undefined) this.reg.scheduler.clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+  }
+
+  /** 破棄: タイマー停止・全接続を close・画像を解放 */
+  destroy(code: number, reason: string): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.cancelIdle();
+    const conns = [...this.conns.keys()];
+    this.conns.clear();
+    for (const c of conns) {
+      try {
+        c.close(code, reason);
+      } catch (e) {
+        this.reg.log('close failed', e);
+      }
+    }
+    this.images.clear();
+    this.imageBytes = 0;
+  }
+
+  // ---- 送信 ----
+  private sendTo(conn: Connection, msg: ServerMessage): void {
+    try {
+      conn.send(JSON.stringify(msg));
+    } catch (e) {
+      this.reg.log('send failed', e);
+    }
+  }
+  private broadcast(msg: ServerMessage, except?: Connection): void {
+    const text = JSON.stringify(msg);
+    for (const c of this.conns.keys()) {
+      if (c === except) continue;
+      try {
+        c.send(text);
+      } catch (e) {
+        this.reg.log('send failed', e);
+      }
+    }
+  }
+}
+
+export class RoomRegistry {
+  readonly dice: DiceService;
+  readonly scheduler: Scheduler;
+  readonly limits: Limits;
+  readonly idleTtlMs: number;
+  private readonly clock: Clock;
+  private readonly randomId: () => string;
+  private readonly randomToken: () => string;
+  private readonly logger: (msg: string, err?: unknown) => void;
+  private readonly rooms = new Map<string, ServerRoom>();
+
+  constructor(deps: RegistryDeps) {
+    this.dice = deps.dice;
+    this.scheduler = deps.scheduler;
+    this.clock = deps.clock;
+    this.idleTtlMs = deps.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
+    this.limits = { ...DEFAULT_LIMITS, ...deps.limits };
+    this.randomId = deps.randomId ?? (() => b64(9));
+    this.randomToken = deps.randomToken ?? (() => b64(24));
+    this.logger = deps.log ?? ((m, e) => console.error(`[registry] ${m}`, e));
+  }
+
+  log(msg: string, err?: unknown): void {
+    this.logger(msg, err);
+  }
+
+  get size(): number {
+    return this.rooms.size;
+  }
+
+  /** 部屋を作り、3 種のトークンを発行する。system の存在確認は呼び出し側（HTTP 層）が済ませる */
+  create(opts: { name?: string; system?: string }): ServerRoom {
+    let id = this.randomId();
+    while (this.rooms.has(id)) id = this.randomId();
+    const room = new Room(
+      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice },
+      { id, ...(opts.name !== undefined ? { name: opts.name } : {}), ...(opts.system !== undefined ? { system: opts.system } : {}) },
+    );
+    const tokens: Tokens = { gm: this.randomToken(), pl: this.randomToken(), spectator: this.randomToken() };
+    const sr = new ServerRoom(this, id, room, tokens);
+    this.rooms.set(id, sr);
+    sr.startIdleTimer(); // 作成後に誰も来ない部屋も同じ寿命
+    return sr;
+  }
+
+  get(id: string): ServerRoom | undefined {
+    return this.rooms.get(id);
+  }
+
+  destroy(id: string, code: number = CLOSE.ROOM_DESTROYED, reason = 'room destroyed'): boolean {
+    const sr = this.rooms.get(id);
+    if (!sr) return false;
+    this.rooms.delete(id);
+    sr.destroy(code, reason);
+    return true;
+  }
+
+  /** サーバ停止: 全部屋を破棄（1001 で close） */
+  shutdown(): void {
+    for (const id of [...this.rooms.keys()]) this.destroy(id, CLOSE.GOING_AWAY, 'server shutting down');
+  }
+}

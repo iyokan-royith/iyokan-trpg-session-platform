@@ -64,9 +64,14 @@ function buildOpenApiRaw(): Json {
       schema: name === 'hash' ? { type: 'string', pattern: '^[0-9a-f]{64}$' } : { type: 'string' },
     }));
     if (ep.auth !== 'none') {
-      parameters.push({ name: 'token', in: 'query', required: false, schema: { type: 'string' }, description: 'Bearer の代替（GET のみ。OBS・img タグ用）' });
+      if (!ep.upgrade) {
+        parameters.push({ name: 'token', in: 'query', required: false, schema: { type: 'string' }, description: 'Bearer の代替（GET のみ。OBS・img タグ用）' });
+      }
       op.security = [{ bearer: [] }];
       op['x-roles'] = ep.auth;
+    }
+    for (const q of ep.query ?? []) {
+      parameters.push({ name: q.name, in: 'query', required: q.required ?? false, schema: { type: 'string' }, description: q.description });
     }
     if (parameters.length) op.parameters = parameters;
     if (ep.body) op.requestBody = { required: true, content: { 'application/json': { schema: jsonSchemaOf(ep.body) } } };
@@ -87,8 +92,11 @@ function buildOpenApiRaw(): Json {
         content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } },
       };
     }
+    if (ep.upgrade) responses['101'] = { description: 'Switching Protocols（WebSocket）' };
     const err = { description: 'エラー', content: { 'application/json': { schema: { $ref: `${refPrefix}ErrorResponse` } } } };
-    for (const code of ep.auth === 'none' ? ['400'] : ['400', '401', '403', '404']) responses[code] = err;
+    const codes = ep.auth === 'none' ? ['400'] : ['400', '401', '403', '404'];
+    if (ep.body || ep.rawBody) codes.push('413');
+    for (const code of codes) responses[code] = err;
     op.responses = responses;
     const p = (paths[ep.path] ??= {}) as Json;
     p[ep.method] = op;

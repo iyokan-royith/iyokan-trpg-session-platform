@@ -192,6 +192,13 @@ export class Room {
     for (const p of this.participants.values()) if (p.connected) n++;
     return n;
   }
+  /** 部屋の基本情報（GET /rooms/{id}。exportState より軽い） */
+  roomInfo(): RoomState['room'] {
+    return clone(this.room);
+  }
+  listParticipants(): Participant[] {
+    return [...this.participants.values()].map(clone);
+  }
   getParticipant(id: string): Participant | undefined {
     const p = this.participants.get(id);
     return p && clone(p);
@@ -274,14 +281,15 @@ export class Room {
   }
 
   /**
-   * 状態の流し込み（置換）。GM のみ。room.id と createdAt はこの部屋のものを保つ（name/system は取り込む）。
+   * 状態の流し込み（置換）。GM のみ（参加者 id か `{ role }` で呼ぶ）。room.id と createdAt はこの部屋のものを保つ（name/system は取り込む）。
    * 参加者は保持。events は `state.replaced` 1 件。
    */
-  replaceState(actorId: string, raw: unknown): HandleResult {
+  replaceState(actor: string | { role: Role }, raw: unknown): HandleResult {
     try {
-      const actor = this.participants.get(actorId);
-      if (!actor) throw new RoomError('UNAUTHORIZED', 'not joined');
-      if (!REPLACE_STATE_ROLES.includes(actor.role)) throw new RoomError('FORBIDDEN', `${actor.role} cannot replace state`);
+      // REST（PUT /state）は WS 接続前に呼ばれうるので、参加者 id のほかトークン由来の { role } も受ける
+      const role = typeof actor === 'string' ? this.participants.get(actor)?.role : actor.role;
+      if (!role) throw new RoomError('UNAUTHORIZED', 'not joined');
+      if (!REPLACE_STATE_ROLES.includes(role)) throw new RoomError('FORBIDDEN', `${role} cannot replace state`);
       const s = parseOrThrow(RoomStateSchema, raw, 'state');
       this.checkIntegrity(s);
       this.room = { ...clone(s.room), id: this.room.id, createdAt: this.room.createdAt };
