@@ -1,13 +1,10 @@
 /**
  * ココフォリア駒 JSON の取り込み。
  *
- * 【要検証】ココフォリアの「クリップボードにコピー」で出る JSON の実物は未採取。
- * 公開情報からの推定で、次の形を前提にしている:
- *   {"kind":"character","data":{name, memo, initiative, externalUrl, status:[{label,value,max}],
- *    params:[{label,value}], iconUrl, faces, x, y, angle, width, height, active, secret,
- *    invisible, hideStatus, color, commands, owner}}
- * 実物を採取したらこのコメントとテスト（test/ccfolia.test.ts）を実物に合わせて直すこと。
- * 閉じる条件: 実物 JSON をテストフィクスチャに入れて取り込みが通る。
+ * 【確認範囲】外枠と主要フィールド名は公式Clipboard API仕様と照合済み。実コピー出力は未検証。
+ * 公式の最小例は {"kind":"character","data":{"name":"Chicken"}}。
+ * https://docs.ccfolia.com/developer-api/clipboard-api.md
+ * この公式例をブラウザtextareaから取り込むE2Eはあるが、実ルームから採取したJSONではない。
  *
  * 方針: 寛容に読む。既知キーだけ Character に写し、未知キーと写せなかった既知キーは
  * ext.ccfolia に退避する。iconUrl は外部 URL なので image（sha256）には入れず ext.ccfolia.iconUrl に残す。

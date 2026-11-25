@@ -24,7 +24,18 @@ const sample = {
   },
 };
 
-test('推定形を取り込む: 既知キーは写し、残りは ext.ccfolia、iconUrl は image に入れない', () => {
+test('公式 Clipboard API の最小使用例を取り込む（実コピー出力ではない）', () => {
+  // Source example: https://docs.ccfolia.com/developer-api/clipboard-api.md
+  const officialExample = { kind: 'character', data: { name: 'Chicken' } };
+  const result = importCcfoliaPiece(officialExample);
+  assert.equal(result.character.name, 'Chicken');
+  assert.equal(result.character.memo, '');
+  assert.deepEqual(result.character.status, []);
+  assert.deepEqual(result.character.params, []);
+  assert.equal((result.character.ext!.ccfolia as Record<string, unknown>).kind, 'character');
+});
+
+test('推定形（合成fixture）を取り込む: 既知キーは写し、残りは ext.ccfolia、iconUrl は image に入れない', () => {
   const r = importCcfoliaPiece(sample);
   const c = r.character;
   assert.equal(c.name, '探索者 太郎');
