@@ -1,0 +1,15 @@
+* { box-sizing: border-box; }
+html, body { width: 100%; height: 100%; margin: 0; background: transparent !important; color: #f7f7f7; font: 16px/1.4 system-ui, sans-serif; overflow: hidden; }
+#obs-root { position: relative; width: 100%; height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 8px; padding: 8px; background: transparent; }
+#obs-status { position: absolute; top: 8px; right: 8px; z-index: 5; margin: 0; padding: 3px 8px; border-radius: 4px; background: #111a; font-size: 12px; }
+#obs-board { position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+.obs-map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.obs-object { position: absolute; display: grid; place-items: center; overflow: hidden; text-align: center; color: white; text-shadow: 0 1px 3px black, 1px 0 3px black; }
+.obs-object img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.obs-label { position: relative; z-index: 1; padding: 2px 4px; background: #0008; border-radius: 3px; }
+#obs-chat { position: absolute; left: 8px; bottom: 8px; width: min(38vw, 520px); max-height: 44%; overflow: hidden; padding: 6px 10px; background: #080a0dcc; border-radius: 6px; }
+#obs-messages { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+.obs-message { margin: 3px 0; overflow-wrap: anywhere; }
+.obs-head { font-weight: 700; margin-right: 6px; }
+.obs-dice { display: block; font-weight: 700; }
+.obs-masked { opacity: .75; font-style: italic; }
