@@ -14,7 +14,8 @@
     "spec:gen": "tsx scripts/gen-spec.ts",
     "build:web": "vite build --config web/vite.config.ts",
     "dev:web": "vite --config web/vite.config.ts",
-    "dev": "tsx scripts/dev.ts"
+    "dev": "tsx scripts/dev.ts",
+    "test:e2e": "node scripts/test-e2e.mjs"
   },
   "dependencies": {
     "bcdice": "^4.10.0",
@@ -23,6 +24,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@types/node": "^26.6.10",
     "@types/ws": "^8.18.2",
     "ajv": "^8.20.0",

@@ -33,7 +33,7 @@ export function mountMap(container: HTMLElement, ctx: PlayContext): Component {
   layerSelect.append(h('option',{value:''},'画像を背景/前景に…'));
   toolbar.append(upload,addPiece,addPanel,grid,settings,layerSelect);
   const backupStatus=h('span',{class:'hint',role:'status'},'控え: 未保存');
-  const exportBtn=button('JSONを書き出す',async()=>{try{const b=await loadBackup(ctx.roomId);if(!b)throw Error('保存済みの控えがありません');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(b)],{type:'application/json'}));a.download=`trpg-${ctx.roomId}-backup.json`;a.click();URL.revokeObjectURL(a.href);}catch(e){ctx.report(`書き出し失敗: ${(e as Error).message}`);}});
+  const exportBtn=button('JSONを書き出す',async()=>{try{const b=await loadBackup(ctx.roomId);if(!b)throw Error('保存済みの控えがありません');const a=document.createElement('a');const url=URL.createObjectURL(new Blob([JSON.stringify(b)],{type:'application/json'}));a.href=url;a.download=`trpg-${ctx.roomId}-backup.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1_000);}catch(e){ctx.report(`書き出し失敗: ${(e as Error).message}`);}});
   const restoreBtn=button('控えから復元',async()=>{try{const rows=await listBackups();if(!rows.length)throw Error('IndexedDB に控えがありません');const choice=prompt(`復元する控えの番号を入力:\n${rows.map((r,i)=>`${i+1}: ${r.roomId} (${new Date(r.savedAt).toLocaleString()})`).join('\\n')}`);if(!choice)return;const row=rows[Number(choice)-1];if(!row)throw Error('選択番号が不正です');const backup=await loadBackup(row.roomId);if(!backup)throw Error('控えが見つかりません');await restore(backup); }catch(e){ctx.report(`復元失敗: ${(e as Error).message}`);}});
   const importFile=h('input',{type:'file',accept:'application/json,.json',hidden:true}) as HTMLInputElement;
   const importBtn=button('JSONを読み込む',()=>importFile.click());
@@ -42,15 +42,16 @@ export function mountMap(container: HTMLElement, ctx: PlayContext): Component {
   toolbar.append(exportBtn,restoreBtn,importBtn,backupStatus,importFile);
   let saveTimer:ReturnType<typeof setTimeout>|undefined;
   let saving=false;
-  async function autoSave(cs:ClientState){if(cs.self.role!=='gm'||saving)return;saving=true;backupStatus.textContent='控えを保存中…';try{const bytes=new Map<string,{mime:string;bytes:Uint8Array}>();for(const meta of cs.state.images){const r=await fetch(imageUrl(meta.hash));if(!r.ok)throw Error(`画像 ${meta.hash} を取得できません (HTTP ${r.status})`);bytes.set(meta.hash,{mime:meta.mime,bytes:new Uint8Array(await r.arrayBuffer())});}const b=await collectBackup(cs.state,bytes);await saveBackup(ctx.roomId,b);backupStatus.textContent=`控えを保存しました (${new Date().toLocaleTimeString()})`;}catch(e){backupStatus.textContent='控え保存に失敗';ctx.report(`自動控え保存失敗: ${(e as Error).message}`);}finally{saving=false;}}
+  async function autoSave(cs:ClientState){if(cs.self.role!=='gm'||saving)return;saving=true;backupStatus.textContent='控えを保存中…';try{const referenced=new Set([cs.state.map.background,cs.state.map.foreground,...cs.state.characters.map(c=>c.image),...cs.state.pieces.map(p=>p.image),...cs.state.panels.map(p=>p.image)].filter((x):x is string=>!!x));const images=[...cs.state.images,...[...uploadedImages.values()].filter(im=>referenced.has(im.hash)&&!cs.state.images.some(old=>old.hash===im.hash))];const backupState={...cs.state,images};const bytes=new Map<string,{mime:string;bytes:Uint8Array}>();for(const meta of images){const r=await fetch(imageUrl(meta.hash));if(!r.ok)throw Error(`画像 ${meta.hash} を取得できません (HTTP ${r.status})`);bytes.set(meta.hash,{mime:meta.mime,bytes:new Uint8Array(await r.arrayBuffer())});}const b=await collectBackup(backupState,bytes);await saveBackup(ctx.roomId,b);backupStatus.textContent=`控えを保存しました (${new Date().toLocaleTimeString()})`;}catch(e){backupStatus.textContent='控え保存に失敗';ctx.report(`自動控え保存失敗: ${(e as Error).message}`);}finally{saving=false;if(latest&&latest!==cs){clearTimeout(saveTimer);saveTimer=setTimeout(()=>void autoSave(latest!),100);}}}
   replaceChildren(container,toolbar,file,viewport,status);
   let latest:ClientState|undefined;
   const urls=new Map<string,string>();
+  const uploadedImages=new Map<string,{hash:string;mime:string;size:number}>();
   const imageUrl=(hash:string)=>`${ctx.api.baseUrl??''}/api/rooms/${encodeURIComponent(ctx.roomId)}/images/${hash}?token=${encodeURIComponent(new URLSearchParams(location.search).get('token')??'')}`;
   file.addEventListener('change',async()=>{
     const f=file.files?.[0]; if(!f)return;
     if(f.size>20*1024*1024){ctx.report('画像は1枚20 MiBまでです。');file.value='';return;}
-    try {const token=new URLSearchParams(location.search).get('token')??''; const r=await fetch(`/api/rooms/${encodeURIComponent(ctx.roomId)}/images`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':f.type},body:f}); const data=await r.json() as {hash?:string;error?:{message?:string}}; if(!r.ok||!data.hash)throw Error(data.error?.message??`HTTP ${r.status}`); status.textContent=`画像を登録しました: ${data.hash}`; render(latest!);}
+    try {const token=new URLSearchParams(location.search).get('token')??''; const r=await fetch(`/api/rooms/${encodeURIComponent(ctx.roomId)}/images`,{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':f.type},body:f}); const data=await r.json() as {hash?:string;error?:{message?:string}}; if(!r.ok||!data.hash)throw Error(data.error?.message??`HTTP ${r.status}`); status.textContent=`画像を登録しました: ${data.hash}`; uploadedImages.set(data.hash,{hash:data.hash,mime:f.type,size:f.size}); render(latest!);}
     catch(e){ctx.report(`画像をアップロードできませんでした: ${(e as Error).message}`);} finally {file.value='';}
   });
   layerSelect.addEventListener('change',()=>{const v=layerSelect.value;if(!v)return;const [layer,hash]=v.split(':');void ctx.client.send({type:'map.update',patch:{[layer==='bg'?'background':'foreground']:hash}}).catch(e=>ctx.report((e as Error).message));layerSelect.value='';});
@@ -68,7 +69,7 @@ export function mountMap(container: HTMLElement, ctx: PlayContext): Component {
     }
     if(m.showGrid)board.classList.add('grid-on');else board.classList.remove('grid-on');
     if(m.foreground)board.append(h('img',{class:'map-foreground',src:imageUrl(m.foreground),alt:'マップ前景'}));
-    const options=[h('option',{value:''},'画像を背景/前景に…')];for(const im of cs.state.images){options.push(h('option',{value:`bg:${im.hash}`},`背景: ${im.hash.slice(0,12)} (${im.size}B)`),h('option',{value:`fg:${im.hash}`},`前景: ${im.hash.slice(0,12)} (${im.size}B)`));}replaceChildren(layerSelect,...options);
+    const options=[h('option',{value:''},'画像を背景/前景に…')];const images=new Map(uploadedImages);for(const im of cs.state.images)images.set(im.hash,im);for(const im of images.values()){options.push(h('option',{value:`bg:${im.hash}`},`背景: ${im.hash.slice(0,12)} (${im.size}B)`),h('option',{value:`fg:${im.hash}`},`前景: ${im.hash.slice(0,12)} (${im.size}B)`));}replaceChildren(layerSelect,...options);
     status.textContent=`${m.width}×${m.height} マス・駒 ${cs.state.pieces.length}・パネル ${cs.state.panels.length}${cs.self.role==='spectator'?'（観戦・読み取り専用）':''}`;
   }
   return {update(cs){render(cs);}};
