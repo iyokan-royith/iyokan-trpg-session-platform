@@ -29,6 +29,18 @@
       <p class="hint">部屋の状態はサーバのメモリだけにあり、全員が抜けて一定時間たつと消えます。控えは遊ぶ画面から取れます。</p>
     </section>
 
+    <section aria-labelledby="h-restore" class="card">
+      <h2 id="h-restore">控えから新しい部屋を復元</h2>
+      <p class="hint">このブラウザの IndexedDB 控え、または JSON ファイルから、新しい部屋を作って復元します。</p>
+      <div class="row">
+        <select id="backup-select" aria-label="復元する控え"><option value="">IndexedDB 控えを読み込み中…</option></select>
+        <button type="button" class="btn" id="restore-local-btn">選択した控えを復元</button>
+        <label class="btn" for="restore-file">JSON を選んで復元</label>
+        <input id="restore-file" type="file" accept="application/json,.json" hidden>
+      </div>
+      <p id="restore-status" class="hint" role="status"></p>
+    </section>
+
     <section aria-labelledby="h-result" class="card" id="result" hidden>
       <h2 id="h-result">招待リンク</h2>
       <div id="result-body" class="stack"></div>
