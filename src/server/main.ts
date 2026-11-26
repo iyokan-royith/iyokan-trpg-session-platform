@@ -3,6 +3,7 @@
  * PORT(8787) HOST(0.0.0.0) ROOM_IDLE_TTL_MS(1800000) MAX_IMAGE_BYTES(20MiB) MAX_ROOM_IMAGE_BYTES(200MiB)
  * WS_MAX_MESSAGE_BYTES(1MiB) MAX_JSON_BYTES(16MiB) STATIC_DIR(web/dist)
  */
+import { networkInterfaces } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './http.ts';
@@ -32,7 +33,24 @@ const app = createApp({
 });
 
 const actual = await app.listen(port, host);
-console.log(`listening on http://${host}:${actual} (idle TTL ${app.registry.idleTtlMs} ms, static: ${process.env.STATIC_DIR || 'web/dist if present'})`);
+console.log(`listening on ${host}:${actual} (idle TTL ${app.registry.idleTtlMs} ms, static: ${process.env.STATIC_DIR || 'web/dist if present'})`);
+// 0.0.0.0 / :: は「全インターフェースで待ち受ける」意味で、ブラウザの接続先には使えない。開ける URL を列挙する。
+for (const url of reachableUrls(host, actual)) console.log(`  open: ${url}`);
+console.log('  招待リンクは開いたページのアドレスで作られます。他の PC から入る人がいるなら、localhost ではなく LAN/VPN のアドレスで部屋を作ってください。');
+
+function reachableUrls(bindHost: string, p: number): string[] {
+  const wildcard = bindHost === '0.0.0.0' || bindHost === '::';
+  if (!wildcard) return [`http://${bindHost.includes(':') ? `[${bindHost}]` : bindHost}:${p}`];
+  const urls = [`http://localhost:${p}`];
+  for (const addrs of Object.values(networkInterfaces())) {
+    for (const a of addrs ?? []) {
+      if (a.internal || a.family !== 'IPv4') continue;
+      if (a.address.startsWith('169.254.')) continue; // リンクローカル（未接続アダプタ）は除く
+      urls.push(`http://${a.address}:${p}`);
+    }
+  }
+  return urls;
+}
 
 let closing = false;
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
