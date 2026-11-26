@@ -42,7 +42,36 @@ input[type=text], input[type=search], select, textarea { border: 1px solid var(-
 @media (prefers-color-scheme: dark) { .banner { background: #4a3320; color: #ffe2c2; } }
 .play { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 400px; }
 .left { padding: 12px; overflow: auto; }
-.map-area { min-height: 220px; border: 2px dashed var(--line); border-radius: 10px; display: grid; place-items: center; color: var(--mute); text-align: center; padding: 10px; }
+/* マップ（S3） */
+.map-toolbar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.map-viewport { position: relative; height: clamp(320px, 58vh, 700px); overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #252b34; cursor: grab; touch-action: none; user-select: none; }
+.map-viewport.panning { cursor: grabbing; }
+.map-board { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #38404b; }
+.map-bg, .map-fg { position: absolute; pointer-events: none; display: block; }
+.map-bg { left: 0; top: 0; width: 100%; height: 100%; }
+.map-grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.map-obj { position: absolute; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.55); border-radius: 4px; background: rgba(60,66,78,.8); cursor: grab; touch-action: none; }
+.map-obj.panel { border-radius: 2px; }
+.map-obj.locked { cursor: not-allowed; outline: 1px dashed #fff8; }
+.map-obj.readonly { cursor: default; }
+.map-obj.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
+.map-obj.dragging { cursor: grabbing; opacity: .85; }
+.map-obj img.face { width: 100%; height: 100%; object-fit: cover; pointer-events: none; border-radius: inherit; }
+.map-obj .initial { font-size: 20px; font-weight: 700; color: #15181d; text-shadow: 0 1px #fff7; pointer-events: none; }
+.map-obj.piece:not(.has-image) { background: var(--piece-color, #d7a84a); }
+.map-obj .ptext { position: absolute; inset: 0; display: grid; place-items: center; padding: 2px; text-align: center; font-size: 12px; line-height: 1.2; color: #fff; text-shadow: 0 1px 2px #000c; overflow: hidden; overflow-wrap: anywhere; pointer-events: none; }
+.map-obj .plabel { position: absolute; left: 50%; top: calc(100% + 3px); transform: translateX(-50%); max-width: 160px; padding: 1px 6px; border-radius: 4px; background: #101318ee; color: #fff; font-size: 11px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.map-obj .pmeter { position: absolute; left: 8%; right: 8%; bottom: -6px; height: 4px; border-radius: 3px; background: #161a20; box-shadow: 0 0 0 1px #fff9; overflow: hidden; pointer-events: none; }
+.map-obj .pmeter > span { display: block; height: 100%; background: #66cf7a; }
+.map-view-controls { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; align-items: center; background: rgba(16,19,24,.8); padding: 3px 6px; border-radius: 8px; color: #fff; }
+.map-view-controls button { padding: 0 8px; }
+.map-view-controls output { min-width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; }
+.map-menu { position: fixed; z-index: 100000; min-width: 150px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.35); display: grid; gap: 2px; }
+.map-menu button { text-align: left; border: 0; background: transparent; }
+.map-menu button:hover, .map-menu button:focus-visible { background: var(--soft); }
+.img-pick { display: grid; gap: 4px; }
+.img-pick img { max-width: 120px; max-height: 80px; object-fit: contain; border: 1px solid var(--line); background: var(--soft); }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px 10px; }
 .people { list-style: none; margin: 6px 0 0; padding: 0; }
 .people li { padding: 2px 0; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3a3; margin-right: 6px; }
@@ -162,7 +191,23 @@ dialog.wide textarea { width: 100%; }
   <p id="global-error" class="banner" role="status" hidden></p>
   <main class="play">
     <section class="left" aria-label="マップと参加者">
-      <div class="map-area" id="map-area"><p>ここにマップを置きます（S3 で実装）。<br>今は空です。</p></div>
+      <section id="map-section" aria-label="マップ">
+        <div id="map-tools" class="map-toolbar" role="toolbar" aria-label="マップ操作" hidden>
+          <button id="btn-piece-add" type="button" hidden title="駒を追加します（キャラクターに紐づけられます）">駒を追加</button>
+          <button id="btn-panel-add" type="button" hidden title="文字や色・画像のパネルを追加します">パネルを追加</button>
+          <button id="btn-map-settings" type="button" hidden title="マップの大きさ・グリッド・背景・前景（GM のみ）">マップ設定</button>
+        </div>
+        <div id="map-viewport" class="map-viewport" tabindex="0" role="application" aria-label="マップ。ホイールでズーム、ドラッグでパン。駒は選んで矢印キーでも動かせます">
+          <div id="map-board" class="map-board"></div>
+          <div class="map-view-controls" role="group" aria-label="表示の操作（自分の画面だけ）">
+            <button id="map-zoom-out" type="button" aria-label="縮小">−</button>
+            <output id="map-zoom-label" title="表示倍率（1 マス 48px を 100% とした実際の倍率）">100%</output>
+            <button id="map-zoom-in" type="button" aria-label="拡大">＋</button>
+            <button id="map-fit" type="button" aria-label="全体表示">全体</button>
+          </div>
+        </div>
+        <p id="map-status" class="hint" role="status"></p>
+      </section>
       <section class="card" id="chars" style="margin-top:12px" aria-labelledby="h-chars">
         <div class="row">
           <h2 id="h-chars" style="font-size:14px">キャラクター <span id="char-count" class="badge">0</span></h2>
@@ -1105,6 +1150,148 @@ function startRoom(name, pid) {
     renderList();
   });
 
+  // ============================================================
+  // マップ（S3）。使う spec:
+  //   state.map = MapState { width, height, gridSize, showGrid, gridColor?, background?, foreground?, foregroundRect? }、
+  //   C: map.update { patch: MapPatch }（null で background/foreground/foregroundRect/gridColor を外す。GM のみ）、E: map.updated、
+  //   画像は POST /api/rooms/{id}/images → hash、表示は GET .../images/{hash}?token=（上の imageUrl）。
+  //   ※ 座標・大きさの単位、gridSize / foregroundRect の意味は spec に書かれていない → G23〜G25（STANDALONE-PLAN）
+  //   このクライアントの解釈: width/height/x/y は「マス」。盤面はマス数の縦横比で描き、背景画像は盤面いっぱいに引き伸ばす。
+  //   視点（ズーム・パン）は個人のもので同期しない（クライアント側だけの状態）。
+  // ============================================================
+  const CELL_PX_AT_100 = 48;                    // 表示倍率の基準: 1 マス 48px = 100%（同梱 UI の慣習。spec には無い）
+  const viewport = $('#map-viewport'), board = $('#map-board');
+  let view = { z: 1, panX: 0, panY: 0 };        // 自分だけの視点。z = 全体表示に対する倍率、pan = 中央からのずれ(px)
+  let vw = 0, vh = 0, cell = 0;                 // viewport の大きさ(px)と、全体表示のときの 1 マスの px
+  const boardSize = () => ({ bw: cell * cs.state.map.width, bh: cell * cs.state.map.height });
+  /** 盤面の左上が viewport 内のどこにあるか（px）。ズームの中心は盤面の中央 */
+  const boardOrigin = () => { const { bw, bh } = boardSize(); return { x: vw / 2 + view.panX - view.z * bw / 2, y: vh / 2 + view.panY - view.z * bh / 2 }; };
+
+  /** 盤面の大きさ・変形を反映する（ズーム/パン/リサイズ/マップ設定の変更のたびに呼ぶ） */
+  function layoutMap() {
+    if (!cs) return;
+    const m = cs.state.map;
+    vw = viewport.clientWidth; vh = viewport.clientHeight;
+    cell = vw > 16 && vh > 16 ? Math.min((vw - 16) / m.width, (vh - 16) / m.height) : 0;
+    if (cell <= 0) return;
+    const { bw, bh } = boardSize(), o = boardOrigin();
+    board.style.width = `${bw}px`; board.style.height = `${bh}px`;
+    board.style.transform = `translate(${o.x}px, ${o.y}px) scale(${view.z})`;
+    board.dataset.zoom = String(view.z);
+    $('#map-zoom-label').textContent = `${Math.round((cell * view.z / CELL_PX_AT_100) * 100)}%`;
+  }
+  new ResizeObserver(() => layoutMap()).observe(viewport);
+
+  /** 画像を選ぶ部品: 新規アップロード（POST /images）か、この部屋で使われている画像（state.images）から選ぶ。get() が hash か undefined */
+  function imagePicker(initial) {
+    let value = initial;
+    const preview = h('img', { alt: '選択中の画像', hidden: !value, src: value ? imageUrl(value) : null });
+    const info = h('span', { class: 'hint', role: 'status' });
+    const file = h('input', { type: 'file', accept: IMAGE_TYPES.join(','), 'data-pick': 'file', 'aria-label': '画像ファイル' });
+    const existing = cs.state.images ?? [];
+    const sel = h('select', { 'aria-label': 'この部屋で使われている画像から選ぶ', hidden: existing.length === 0 },
+      h('option', { value: '' }, '使用中の画像から選ぶ…'), ...existing.map((im) => h('option', { value: im.hash }, `${im.hash.slice(0, 10)}…（${im.mime}, ${im.size}B）`)));
+    const show = () => { preview.hidden = !value; if (value) preview.src = imageUrl(value); else preview.removeAttribute('src'); };
+    sel.addEventListener('change', () => { if (sel.value) { value = sel.value; show(); info.textContent = '使用中の画像を選びました'; } });
+    file.addEventListener('change', async () => {
+      const f0 = file.files?.[0]; if (!f0) return;
+      info.textContent = 'アップロード中…';
+      try { value = (await uploadImage(f0)).hash; show(); info.textContent = `${f0.name} を登録しました`; }
+      catch (e) { info.textContent = `アップロードできませんでした: ${e.message}`; }
+      finally { file.value = ''; }
+    });
+    const clear = h('button', { type: 'button', 'data-pick': 'clear', onclick: () => { value = undefined; show(); info.textContent = '画像を外します（保存で反映）'; } }, '画像を外す');
+    return { el: h('div', { class: 'img-pick' }, preview, h('div', { class: 'row' }, file, clear), sel, info), get: () => value };
+  }
+
+  // ---------- マップ設定（GM）: map.update ----------
+  $('#btn-map-settings').addEventListener('click', () => {
+    const m = cs.state.map;
+    const num = (id, label, v, extra = {}) => h('input', { type: 'number', id, step: 'any', value: v ?? '', 'aria-label': label, ...extra });
+    const wIn = num('ms-width', '幅（マス）', m.width, { min: '1' }), hIn = num('ms-height', '高さ（マス）', m.height, { min: '1' });
+    const gIn = num('ms-gridsize', 'グリッドサイズ', m.gridSize, { min: '1' });
+    const showGrid = h('input', { type: 'checkbox', id: 'ms-showgrid', checked: m.showGrid });
+    const gcText = h('input', { type: 'text', id: 'ms-gridcolor', maxLength: 64, value: m.gridColor ?? '', placeholder: '例: #ffffff（空なら既定色）', autocomplete: 'off' });
+    const gcPick = h('input', { type: 'color', 'aria-label': 'グリッドの色を選ぶ', value: /^#[0-9a-f]{6}$/i.test(m.gridColor ?? '') ? m.gridColor : '#ffffff' });
+    gcPick.addEventListener('input', () => { gcText.value = gcPick.value; });
+    const bg = imagePicker(m.background), fg = imagePicker(m.foreground);
+    const fr = m.foregroundRect;
+    const rIn = ['x', 'y', 'width', 'height'].map((k) => num(`ms-fg-${k}`, `前景の${{ x: '左', y: '上', width: '幅', height: '高さ' }[k]}（マス）`, fr?.[k]));
+    const err = h('p', { class: 'error', role: 'alert', hidden: true });
+    const ok = h('button', { type: 'button', class: 'primary', id: 'ms-ok' }, '設定を保存');
+    const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
+    const dialog = h('dialog', { class: 'wide', 'aria-label': 'マップ設定' }, h('form', { class: 'stack', onsubmit: (e) => e.preventDefault() },
+      h('h2', { style: 'font-size:16px' }, 'マップ設定（GM）'),
+      h('div', { class: 'grid2' }, field('幅（マス）', wIn), field('高さ（マス）', hIn), field('グリッドサイズ', gIn)),
+      h('div', { class: 'row' }, h('label', {}, showGrid, ' グリッドを表示'), field('グリッドの色', gcText), gcPick),
+      h('p', { class: 'hint' }, 'グリッドは 1 マスごとの線で描きます。「グリッドサイズ」は値の保存・編集だけで、描画には使っていません（spec に意味が無いため。STANDALONE-PLAN の G24）。'),
+      h('div', { class: 'stack', 'data-pick-of': 'background' }, h('strong', {}, '背景画像（盤面いっぱいに引き伸ばします）'), bg.el),
+      h('div', { class: 'stack', 'data-pick-of': 'foreground' }, h('strong', {}, '前景画像（駒の上に重ねます）'), fg.el,
+        h('p', { class: 'hint' }, '置く範囲（マス単位）。4 つとも空なら盤面全体。'), h('div', { class: 'grid2' }, ...rIn)),
+      err, h('div', { class: 'row' }, ok, h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル'))));
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    ok.addEventListener('click', async () => {
+      err.hidden = true;
+      const pos = (el, label) => { const v = Number(el.value); if (el.value === '' || !Number.isFinite(v) || v <= 0) throw new Error(`${label}は 0 より大きい数にしてください`); return v; };
+      try {
+        const patch = { width: pos(wIn, '幅'), height: pos(hIn, '高さ'), gridSize: pos(gIn, 'グリッドサイズ'), showGrid: showGrid.checked,
+          gridColor: gcText.value.trim() || null, background: bg.get() ?? null, foreground: fg.get() ?? null };
+        const vals = rIn.map((i) => i.value.trim());
+        if (vals.every((v) => v === '')) patch.foregroundRect = null;
+        else {
+          if (vals.some((v) => v === '')) throw new Error('前景の範囲は 4 つ全部入れるか、全部空にしてください');
+          const [x, y, width, height] = rIn.map((i) => Number(i.value));
+          if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new Error('前景の範囲は数で、幅と高さは 0 より大きくしてください');
+          patch.foregroundRect = { x, y, width, height };
+        }
+        ok.disabled = true;
+        await conn.send({ type: 'map.update', patch });
+        dialog.close();
+      } catch (e) { err.hidden = false; err.textContent = `保存できませんでした: ${e.message}`; ok.disabled = false; }
+    });
+    dialog.showModal();
+  });
+
+  // ---------- 盤面の描画: 背景 → グリッド → 駒/パネル → 前景 ----------
+  let mapSig = '';
+  function renderMapLayers() {
+    const m = cs.state.map;
+    const sig = JSON.stringify(m);
+    if (sig === mapSig) return;
+    mapSig = sig;
+    // 盤面の中の「地図の層」だけ作り直す（駒/パネルの要素は別管理で残す）
+    for (const el of board.querySelectorAll(':scope > .map-bg, :scope > .map-grid, :scope > .map-fg')) el.remove();
+    if (m.background) board.prepend(h('img', { class: 'map-bg', src: imageUrl(m.background), alt: 'マップ背景', 'data-hash': m.background, draggable: false }));
+    if (m.showGrid) { // 1 マスごとの線。SVG の座標をマスにして、線の太さは拡大しても 1px のまま
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('class', 'map-grid'); svg.setAttribute('viewBox', `0 0 ${m.width} ${m.height}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
+      let d = '';
+      for (let x = 0; x <= m.width; x++) d += `M${x} 0V${m.height}`;
+      for (let y = 0; y <= m.height; y++) d += `M0 ${y}H${m.width}`;
+      const path = document.createElementNS(ns, 'path');
+      path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', m.gridColor || 'rgba(255,255,255,.4)'); path.setAttribute('stroke-width', '1'); path.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.append(path);
+      svg.dataset.cells = `${m.width}x${m.height}`;
+      board.append(svg);
+    }
+    if (m.foreground) {
+      const r = m.foregroundRect ?? { x: 0, y: 0, width: m.width, height: m.height }; // 範囲が無ければ盤面全体（G25）
+      board.append(h('img', { class: 'map-fg', src: imageUrl(m.foreground), alt: 'マップ前景', 'data-hash': m.foreground, draggable: false,
+        style: `left:${r.x / m.width * 100}%;top:${r.y / m.height * 100}%;width:${r.width / m.width * 100}%;height:${r.height / m.height * 100}%;z-index:100000` }));
+    }
+  }
+
+  function renderMap() {
+    const m = cs.state.map;
+    $('#map-tools').hidden = cs.self.role !== 'gm';
+    $('#btn-map-settings').hidden = cs.self.role !== 'gm'; // map.update を GM だけにするのは権限表が spec に無い中での前提（G4）
+    renderMapLayers();
+    layoutMap();
+    $('#map-status').textContent = `${m.width}×${m.height} マス${cs.self.role === 'spectator' ? '（観戦・読み取り専用）' : ''}`;
+  }
+
   // ---------- 全体の描画 ----------
   function render(forceBottom = false) {
     if (!cs) return;
@@ -1117,7 +1304,7 @@ function startRoom(name, pid) {
     $('#room-meta').textContent = `システム: ${cs.state.room.system} ／ あなたは ${ROLE_LABEL[cs.self.role]}（${cs.self.name}）`;
     const total = [...unread.values()].reduce((a, b) => a + b, 0) + pageUnread;
     document.title = `${total > 0 ? `(${total}) ` : ''}${cs.state.room.name || '部屋'} — TRPG`;
-    renderPeople(); renderTabs(); renderChars(); renderSpeakers(); renderWhisper(); renderLog(forceBottom);
+    renderPeople(); renderTabs(); renderChars(); renderSpeakers(); renderWhisper(); renderLog(forceBottom); renderMap();
     $('#btn-room-settings').hidden = cs.self.role !== 'gm'; // room.update は GM のみ（RoomPatch の description）
     const canSpeak = cs.self.role !== 'spectator'; // 観戦は発言不可（権限表は spec に無い。G4）
     for (const el of ['#chat-speaker', '#chat-color', '#chat-whisper-btn', '#chat-secret', '#chat-input', '#chat-dice']) $(el).disabled = !canSpeak;
