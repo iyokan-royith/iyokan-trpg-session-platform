@@ -5,7 +5,7 @@
  */
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ENDPOINTS } from '../protocol/index.ts';
+import { ENDPOINTS, ROOM_STATE_LIMITS } from '../protocol/index.ts';
 import { MIN_ADMIN_KEY_LENGTH } from './http.ts';
 import type { AppOptions } from './http.ts';
 import type { RateLimitSpec } from './rate-limit.ts';
@@ -45,6 +45,12 @@ export interface ServerConfig {
   wsMessagesPerSecond: number;
   wsMessageBurst: number;
   maxRoomStateBytes: number;
+  maxRoomCharacters: number;
+  maxRoomPieces: number;
+  maxRoomPanels: number;
+  maxRoomTabs: number;
+  maxRoomMessages: number;
+  maxCharacterExtBytes: number;
   maxJsonBytes: number;
 }
 
@@ -204,6 +210,8 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
   const verifyImageContent = boolEnv(env, 'VERIFY_IMAGE_CONTENT', d.verifyImageContent);
   if (profile === 'public' && !verifyImageContent) throw new Error('VERIFY_IMAGE_CONTENT must stay true when SERVER_PROFILE=public');
 
+  const maxRoomTabs = intEnv(env, 'MAX_ROOM_TABS', ROOM_STATE_LIMITS.tabs, ROOM_STATE_LIMITS.tabs);
+  if (maxRoomTabs < 1) throw new Error('MAX_ROOM_TABS must be at least 1');
   const maxImageBytes = intEnv(env, 'MAX_IMAGE_BYTES', d.maxImageBytes);
   const maxRoomImageBytes = intEnv(env, 'MAX_ROOM_IMAGE_BYTES', d.maxRoomImageBytes);
   const adminKey = adminKeyEnv(env);
@@ -239,6 +247,12 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
     wsMessagesPerSecond: intEnv(env, 'RATE_LIMIT_WS_MESSAGES_PER_SECOND', profile === 'public' ? 30 : 0),
     wsMessageBurst: intEnv(env, 'RATE_LIMIT_WS_BURST', profile === 'public' ? 60 : 0),
     maxRoomStateBytes: intEnv(env, 'MAX_ROOM_STATE_BYTES', profile === 'public' ? 16 * MiB : 64 * MiB),
+    maxRoomCharacters: intEnv(env, 'MAX_ROOM_CHARACTERS', ROOM_STATE_LIMITS.characters, ROOM_STATE_LIMITS.characters),
+    maxRoomPieces: intEnv(env, 'MAX_ROOM_PIECES', ROOM_STATE_LIMITS.pieces, ROOM_STATE_LIMITS.pieces),
+    maxRoomPanels: intEnv(env, 'MAX_ROOM_PANELS', ROOM_STATE_LIMITS.panels, ROOM_STATE_LIMITS.panels),
+    maxRoomTabs,
+    maxRoomMessages: intEnv(env, 'MAX_ROOM_MESSAGES', ROOM_STATE_LIMITS.messages, ROOM_STATE_LIMITS.messages),
+    maxCharacterExtBytes: intEnv(env, 'MAX_CHARACTER_EXT_BYTES', ROOM_STATE_LIMITS.extBytes, ROOM_STATE_LIMITS.extBytes),
     maxJsonBytes: intEnv(env, 'MAX_JSON_BYTES', 16 * MiB),
   };
 }
@@ -257,6 +271,12 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
     wsMessagesPerSecond: cfg.wsMessagesPerSecond,
     wsMessageBurst: cfg.wsMessageBurst,
     maxRoomStateBytes: cfg.maxRoomStateBytes,
+    maxRoomCharacters: cfg.maxRoomCharacters,
+    maxRoomPieces: cfg.maxRoomPieces,
+    maxRoomPanels: cfg.maxRoomPanels,
+    maxRoomTabs: cfg.maxRoomTabs,
+    maxRoomMessages: cfg.maxRoomMessages,
+    maxCharacterExtBytes: cfg.maxCharacterExtBytes,
     maxJsonBytes: cfg.maxJsonBytes,
     clientFile: cfg.clientFile,
     serveClient: cfg.serveClient,

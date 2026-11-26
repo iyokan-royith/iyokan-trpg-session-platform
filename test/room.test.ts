@@ -160,6 +160,72 @@ test('駒とキャラの 1 対 1: character.remove で駒も消え、そのキ�
   assert.equal((await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: b, x: 2, y: 2 } })).reply.ok, true);
 });
 
+test('チャット容量制限は古い発言を落とし、タブ削除後のsnapshotとseqが状態に一致する', async () => {
+  const s = setup({ maxRoomMessages: 2 });
+  const { room, gm, tab } = s;
+  const second = (await room.handle(gm.id, { type: 'tab.add', name: '予備' })).reply.result!.id!;
+  const send = (tabId: string, text: string) => room.handle(gm.id, { type: 'chat.send', tabId, speaker: { kind: 'player', name: 'GM' }, text });
+  const a = await send(tab, 'keep');
+  const b = await send(second, 'remove');
+  const c = await send(tab, 'latest');
+  assert.deepEqual(room.exportState().messages.map((m) => m.text), ['remove', 'latest']);
+  assert.equal(c.events[0]!.seq, b.events[0]!.seq + 1);
+  const removed = await room.handle(gm.id, { type: 'tab.remove', id: second });
+  assert.equal(removed.events[0]!.seq, c.events[0]!.seq + 1);
+  assert.deepEqual(room.exportState().messages.map((m) => m.text), ['latest']);
+  const snapshot = room.snapshotFor(gm.id);
+  assert.deepEqual(snapshot.state, room.exportState());
+  assert.equal(snapshot.seq, removed.events[0]!.seq);
+  assert.equal(a.reply.ok && b.reply.ok, true);
+});
+
+test('Room.handle byte ceiling rejects each state-growing command before mutation or seq allocation', async () => {
+  const seed = setup();
+  const characterId = (await seed.room.handle(seed.gm.id, { type: 'character.add', character: { name: 'seed' } })).reply.result!.id!;
+  const pieceId = (await seed.room.handle(seed.gm.id, { type: 'piece.add', piece: { characterId, x: 0, y: 0 } })).reply.result!.id!;
+  const panelId = (await seed.room.handle(seed.gm.id, { type: 'panel.add', panel: { x: 0, y: 0, text: 'p' } })).reply.result!.id!;
+  const tabId = (await seed.room.handle(seed.gm.id, { type: 'tab.add', name: 'extra' })).reply.result!.id!;
+  const state = seed.room.exportState();
+  const maxRoomStateBytes = Buffer.byteLength(JSON.stringify(state));
+  const { deps } = makeDeps({ maxRoomStateBytes });
+  const room = new Room(deps, { state });
+  const gm = room.join({ role: 'gm', name: 'GM' });
+  const defaultTabId = room.exportState().tabs[0]!.id;
+  const commands = [
+    { type: 'character.add', character: { name: 'new' } },
+    { type: 'character.update', id: characterId, patch: { memo: 'x'.repeat(100) } },
+    { type: 'piece.update', id: pieceId, patch: { x: 100000 } },
+    { type: 'panel.update', id: panelId, patch: { text: 'x'.repeat(100) } },
+    { type: 'tab.add', name: 'new tab' },
+    { type: 'tab.update', id: tabId, patch: { name: 'x'.repeat(100) } },
+    { type: 'map.update', patch: { width: 30000 } },
+    { type: 'room.update', patch: { name: 'x'.repeat(100) } },
+    { type: 'chat.send', tabId: defaultTabId, speaker: { kind: 'player', name: 'GM' }, text: 'message' },
+  ];
+  const before = JSON.stringify(room.exportState());
+  const seq = room.currentSeq;
+  for (const command of commands) {
+    const result = await room.handle(gm.participant.id, command);
+    assert.equal(result.reply.error?.code, 'STATE_LIMIT', command.type);
+    assert.deepEqual(result.events, [], command.type);
+    assert.equal(JSON.stringify(room.exportState()), before, command.type);
+    assert.equal(room.currentSeq, seq, command.type);
+  }
+  const removedPiece = await room.handle(gm.participant.id, { type: 'piece.remove', id: pieceId });
+  assert.equal(removedPiece.reply.ok, true);
+  const restoredPiece = await room.handle(gm.participant.id, { type: 'piece.add', piece: { characterId, x: 0, y: 0 } });
+  assert.equal(restoredPiece.reply.ok, true);
+  const removedPanel = await room.handle(gm.participant.id, { type: 'panel.remove', id: panelId });
+  assert.equal(removedPanel.reply.ok, true);
+  const restoredPanel = await room.handle(gm.participant.id, { type: 'panel.add', panel: { x: 0, y: 0, text: 'p' } });
+  assert.equal(restoredPanel.reply.ok, true);
+  const removedTab = await room.handle(gm.participant.id, { type: 'tab.remove', id: tabId });
+  assert.equal(removedTab.reply.ok, true);
+  const restoredTab = await room.handle(gm.participant.id, { type: 'tab.add', name: 'extra' });
+  assert.equal(restoredTab.reply.ok, true);
+  assert.deepEqual(room.snapshotFor(gm.participant.id).state, room.exportState());
+});
+
 test('F2: replaceState rejects over-limit bytes, counts and ext atomically; constructor applies same limits', () => {
   const { deps } = makeDeps({ maxRoomStateBytes: 800 });
   const room = new Room(deps, { id: 'r', name: 'test', system: 'DiceBot' });
@@ -180,8 +246,11 @@ test('F2: replaceState rejects over-limit bytes, counts and ext atomically; cons
   const normalizedRoom = new Room(makeDeps({ maxRoomStateBytes: normalizedBytes }).deps, { id: 'r', name: 'test', system: 'DiceBot' });
   assert.equal(normalizedRoom.replaceState({ role: 'gm' }, normalizedInput).reply.ok, true);
 
-  const countLimited = new Room(makeDeps({ maxRoomStateBytes: 1, maxRoomCharacters: 0 }).deps, { id: 'r', name: 'test', system: 'DiceBot' });
-  const rejectedCount = countLimited.replaceState({ role: 'gm' }, countLimited.exportState());
+  const countLimited = new Room(makeDeps({ maxRoomCharacters: 0 }).deps, { id: 'r', name: 'test', system: 'DiceBot' });
+  const rejectedCount = countLimited.replaceState({ role: 'gm' }, {
+    ...countLimited.exportState(),
+    characters: [{ id: 'c', name: 'C', status: [], params: [], memo: '', commands: '', ext: {} }],
+  });
   assert.equal(rejectedCount.reply.error?.code, 'STATE_LIMIT');
   assert.throws(
     () => new Room(makeDeps({ maxRoomCharacters: 0 }).deps, { state: { ...room.exportState(), characters: [{ id: 'c', name: 'C', status: [], params: [], memo: '', commands: '', ext: {} }] } }),

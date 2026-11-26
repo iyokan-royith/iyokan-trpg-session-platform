@@ -6,6 +6,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Room, RoomError } from '../core/index.ts';
 import type { Clock, DiceRoller, HandleResult } from '../core/index.ts';
+import { ROOM_STATE_LIMITS } from '../protocol/index.ts';
 import type { ImageMeta, Reply, Role, ServerMessage } from '../protocol/index.ts';
 
 // ---- 抽象 ----
@@ -76,6 +77,12 @@ export interface RegistryDeps {
   /** 満室・容量超過のエラー文に載せる、セルフデプロイの案内先 */
   selfHostUrl?: string;
   maxRoomStateBytes?: number;
+  maxRoomCharacters?: number;
+  maxRoomPieces?: number;
+  maxRoomPanels?: number;
+  maxRoomTabs?: number;
+  maxRoomMessages?: number;
+  maxCharacterExtBytes?: number;
   /** ID（room id / participant id / message id…）と招待トークンの生成。テストで差し替え可 */
   randomId?: () => string;
   randomToken?: () => string;
@@ -241,15 +248,19 @@ export class ServerRoom {
     if (bytes.length > maxImageBytes) throw new RoomError('PAYLOAD_TOO_LARGE', imageTooLargeMessage(maxImageBytes));
     const hash = createHash('sha256').update(bytes).digest('hex');
     const meta: ImageMeta = { hash, mime, size: bytes.length };
-    if (!this.images.has(hash)) {
+    const isNew = !this.images.has(hash);
+    if (isNew) {
       if (this.imageBytes + bytes.length > maxRoomImageBytes) {
         throw new RoomError('PAYLOAD_TOO_LARGE', `この部屋の画像の合計が上限（${mib(maxRoomImageBytes)}）を超えます。使っていない画像は部屋に残るため、新しい部屋を作り直してください。`);
       }
-      this.reg.reserveImageBytes(bytes.length); // サーバ全体の上限（超えれば STORAGE_FULL）
+      this.reg.assertImageBytesAvailable(bytes.length);
+    }
+    this.room.registerImage(meta);
+    if (isNew) {
+      this.reg.reserveImageBytes(bytes.length);
       this.images.set(hash, { mime, bytes });
       this.imageBytes += bytes.length;
     }
-    this.room.registerImage(meta);
     return meta;
   }
 
@@ -348,6 +359,12 @@ export class RoomRegistry {
   readonly maxLifetimeMs: number;
   readonly expiryWarningMs: number;
   readonly maxRoomStateBytes: number;
+  readonly maxRoomCharacters: number;
+  readonly maxRoomPieces: number;
+  readonly maxRoomPanels: number;
+  readonly maxRoomTabs: number;
+  readonly maxRoomMessages: number;
+  readonly maxCharacterExtBytes: number;
   private readonly clock: Clock;
   private readonly randomId: () => string;
   private readonly randomToken: () => string;
@@ -365,6 +382,12 @@ export class RoomRegistry {
     this.maxLifetimeMs = deps.maxLifetimeMs ?? 0;
     this.expiryWarningMs = deps.expiryWarningMs ?? DEFAULT_EXPIRY_WARNING_MS;
     this.maxRoomStateBytes = deps.maxRoomStateBytes ?? 64 * 1024 * 1024;
+    this.maxRoomCharacters = deps.maxRoomCharacters ?? ROOM_STATE_LIMITS.characters;
+    this.maxRoomPieces = deps.maxRoomPieces ?? ROOM_STATE_LIMITS.pieces;
+    this.maxRoomPanels = deps.maxRoomPanels ?? ROOM_STATE_LIMITS.panels;
+    this.maxRoomTabs = deps.maxRoomTabs ?? ROOM_STATE_LIMITS.tabs;
+    this.maxRoomMessages = deps.maxRoomMessages ?? ROOM_STATE_LIMITS.messages;
+    this.maxCharacterExtBytes = deps.maxCharacterExtBytes ?? ROOM_STATE_LIMITS.extBytes;
     this.limits = { ...DEFAULT_LIMITS, ...deps.limits };
     this.randomId = deps.randomId ?? (() => b64(9));
     this.randomToken = deps.randomToken ?? (() => b64(24));
@@ -388,12 +411,17 @@ export class RoomRegistry {
     return this.totalImageBytes;
   }
 
-  /** 画像を足す前にサーバ全体の上限を確かめて加算する。超えるなら STORAGE_FULL（加算しない） */
-  reserveImageBytes(n: number): void {
+  /** 画像容量を予約する前の検査。同期的な putImage 内で登録を先行させるために使う。 */
+  assertImageBytesAvailable(n: number): void {
     const max = this.limits.maxTotalImageBytes;
     if (this.totalImageBytes + n > max) {
       throw new RoomError('STORAGE_FULL', `サーバ全体の画像の保存容量がいっぱいです（上限 ${mib(max)}）。しばらくしてからやり直すか、セルフデプロイをご検討ください: ${this.selfHostUrl}`);
     }
+  }
+
+  /** 画像を足す前にサーバ全体の上限を確かめて加算する。超えるなら STORAGE_FULL（加算しない） */
+  reserveImageBytes(n: number): void {
+    this.assertImageBytesAvailable(n);
     this.totalImageBytes += n;
   }
 
@@ -405,7 +433,7 @@ export class RoomRegistry {
     let id = this.randomId();
     while (this.rooms.has(id)) id = this.randomId();
     const room = new Room(
-      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice, maxRoomStateBytes: this.maxRoomStateBytes },
+      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice, maxRoomStateBytes: this.maxRoomStateBytes, maxRoomCharacters: this.maxRoomCharacters, maxRoomPieces: this.maxRoomPieces, maxRoomPanels: this.maxRoomPanels, maxRoomTabs: this.maxRoomTabs, maxRoomMessages: this.maxRoomMessages, maxCharacterExtBytes: this.maxCharacterExtBytes },
       { id, ...(opts.name !== undefined ? { name: opts.name } : {}), ...(opts.system !== undefined ? { system: opts.system } : {}) },
     );
     const tokens: Tokens = { gm: this.randomToken(), pl: this.randomToken(), spectator: this.randomToken() };

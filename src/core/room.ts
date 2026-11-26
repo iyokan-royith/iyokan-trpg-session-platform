@@ -168,11 +168,14 @@ export class Room {
   private tabs: ChatTab[] = [];
   private messages: ChatMessage[] = [];
   private images = new Map<string, ImageMeta>();
+  private imageRefs = new Map<string, number>();
+  /** Exact UTF-8 JSON length of RoomState; adjusted by per-entity deltas after startup/import. */
+  private stateBytes = 0;
   private participants = new Map<string, Participant>();
 
   constructor(deps: RoomDeps, init: RoomInit) {
     this.deps = deps;
-    this.maxMessages = deps.maxMessages ?? DEFAULT_MAX_MESSAGES;
+    this.maxMessages = Math.min(deps.maxMessages ?? DEFAULT_MAX_MESSAGES, deps.maxRoomMessages ?? ROOM_STATE_LIMITS.messages);
     this.stateLimits = {
       maxRoomStateBytes: deps.maxRoomStateBytes ?? 64 * 1024 * 1024,
       maxRoomCharacters: deps.maxRoomCharacters ?? ROOM_STATE_LIMITS.characters,
@@ -200,6 +203,12 @@ export class Room {
       };
       this.map = { gridSize: 50, showGrid: true, width: 30, height: 20 };
       this.tabs = [{ id: deps.ids.next(), name: 'メイン' }];
+    }
+    const initialState = this.exportState();
+    this.checkRawStateLimits(initialState);
+    this.stateBytes = this.jsonBytes(initialState);
+    if (this.stateBytes > this.stateLimits.maxRoomStateBytes) {
+      throw new RoomError('STATE_LIMIT', `部屋状態は上限（${this.stateLimits.maxRoomStateBytes} bytes）を超えています。`);
     }
   }
 
@@ -264,6 +273,12 @@ export class Room {
 
   /** サーバが画像を受け取ったら呼ぶ（メタだけ保持。実体は持たない） */
   registerImage(meta: ImageMeta): void {
+    const current = this.images.get(meta.hash);
+    if ((this.imageRefs.get(meta.hash) ?? 0) > 0) {
+      let imageCount = 0;
+      for (const [hash, count] of this.imageRefs) if (count > 0 && this.images.has(hash)) imageCount++;
+      this.acceptStateByteDelta(this.arrayByteDelta(imageCount, [meta], current ? [current] : []));
+    }
     this.images.set(meta.hash, clone(meta));
   }
 
@@ -295,6 +310,7 @@ export class Room {
     try {
       const actor = this.participants.get(actorId);
       if (!actor || !actor.connected) throw new RoomError('UNAUTHORIZED', 'not joined');
+      this.checkRawCommandExt(raw);
       const cmd = parseOrThrow(ClientMessageSchema, raw, 'command');
       if (!PERMISSIONS[cmd.type].includes(actor.role)) {
         throw new RoomError('FORBIDDEN', `${actor.role} cannot ${cmd.type}`);
@@ -332,6 +348,7 @@ export class Room {
       this.room = normalized.room;
       this.map = clone(s.map);
       this.load(s);
+      this.stateBytes = this.jsonBytes(this.exportState());
       return { events: this.commit([{ type: 'state.replaced', state: this.exportState() }]), reply: this.ok(undefined) };
     } catch (e) {
       return { events: [], reply: this.fail(undefined, e) };
@@ -339,6 +356,73 @@ export class Room {
   }
 
   // ---- 内部 ----
+  private jsonBytes(value: unknown): number {
+    return Buffer.byteLength(JSON.stringify(value));
+  }
+
+  /** Array content byte delta, including commas but excluding stable brackets and property names. */
+  private arrayByteDelta(count: number, add: unknown[] = [], remove: unknown[] = []): number {
+    const nextCount = count + add.length - remove.length;
+    let itemBytes = 0;
+    for (const value of add) itemBytes += this.jsonBytes(value);
+    for (const value of remove) itemBytes -= this.jsonBytes(value);
+    return itemBytes + Math.max(0, nextCount - 1) - Math.max(0, count - 1);
+  }
+
+  private acceptStateByteDelta(delta: number): void {
+    if (this.stateBytes + delta > this.stateLimits.maxRoomStateBytes) {
+      throw new RoomError('STATE_LIMIT', `部屋状態は上限（${this.stateLimits.maxRoomStateBytes} bytes）を超えています。`);
+    }
+    this.stateBytes += delta;
+  }
+
+  private planImageRefDelta(removeHashes: Array<string | undefined>, addHashes: Array<string | undefined>): { delta: number; changes: Map<string, number> } {
+    const changes = new Map<string, number>();
+    for (const hash of removeHashes) if (hash) changes.set(hash, (changes.get(hash) ?? 0) - 1);
+    for (const hash of addHashes) if (hash) changes.set(hash, (changes.get(hash) ?? 0) + 1);
+    const added: ImageMeta[] = [];
+    const removed: ImageMeta[] = [];
+    let currentImageCount = 0;
+    for (const [hash, count] of this.imageRefs) if (count > 0 && this.images.has(hash)) currentImageCount++;
+    for (const [hash, change] of changes) {
+      const before = this.imageRefs.get(hash) ?? 0;
+      const after = before + change;
+      const meta = this.images.get(hash);
+      if (meta && before === 0 && after > 0) added.push(meta);
+      if (meta && before > 0 && after === 0) removed.push(meta);
+    }
+    return { delta: this.arrayByteDelta(currentImageCount, added, removed), changes };
+  }
+
+  private applyImageRefChanges(changes: Map<string, number>): void {
+    for (const [hash, change] of changes) {
+      const next = (this.imageRefs.get(hash) ?? 0) + change;
+      if (next <= 0) this.imageRefs.delete(hash);
+      else this.imageRefs.set(hash, next);
+    }
+  }
+
+  private checkExtValue(ext: unknown): void {
+    if (ext === undefined) return;
+    const bytes = this.jsonBytes(ext);
+    if (bytes > this.stateLimits.maxCharacterExtBytes) {
+      throw new RoomError('STATE_LIMIT', `キャラクター ext は上限（${this.stateLimits.maxCharacterExtBytes} bytes）を超えています。`);
+    }
+  }
+
+  private checkRawCommandExt(raw: unknown): void {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+    const command = raw as Record<string, unknown>;
+    let ext: unknown;
+    if (command.type === 'character.add' && command.character && typeof command.character === 'object') {
+      ext = (command.character as Record<string, unknown>).ext;
+    } else if (command.type === 'character.update' && command.patch && typeof command.patch === 'object') {
+      ext = (command.patch as Record<string, unknown>).ext;
+    }
+    if (ext === undefined) return;
+    this.checkExtValue(ext);
+  }
+
   private checkRawStateLimits(raw: unknown): void {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
     const state = raw as Record<string, unknown>;
@@ -360,12 +444,7 @@ export class Room {
         if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
         const ext = (entry as Record<string, unknown>).ext;
         if (ext === undefined) continue;
-        let bytes: number;
-        try { bytes = Buffer.byteLength(JSON.stringify(ext)); }
-        catch { throw new RoomError('BAD_REQUEST', 'state: character ext is not JSON serializable'); }
-        if (bytes > this.stateLimits.maxCharacterExtBytes) {
-          throw new RoomError('STATE_LIMIT', `キャラクター ext は上限（${this.stateLimits.maxCharacterExtBytes} bytes）を超えています。`);
-        }
+        this.checkExtValue(ext);
       }
     }
   }
@@ -407,6 +486,13 @@ export class Room {
     this.tabs = clone(s.tabs);
     this.messages = clone(s.messages).slice(-this.maxMessages);
     this.images = new Map(s.images.map((i) => [i.hash, clone(i)]));
+    this.imageRefs.clear();
+    const addRef = (hash?: string) => { if (hash) this.imageRefs.set(hash, (this.imageRefs.get(hash) ?? 0) + 1); };
+    for (const c of this.characters.values()) addRef(c.image);
+    for (const p of this.pieces.values()) addRef(p.image);
+    for (const p of this.panels.values()) addRef(p.image);
+    addRef(this.map.background);
+    addRef(this.map.foreground);
   }
 
   private referencedImages(): ImageMeta[] {
@@ -478,10 +564,10 @@ export class Room {
   /** 検証 → 変更 → イベント列。検証で失敗する場合は変更前に throw する */
   private apply(actor: Participant, cmd: ClientMessage, rolled: DiceResult | null): Draft {
     const rejectAt = (count: number, max: number, label: string) => { if (count >= max) throw new RoomError('STATE_LIMIT', `部屋の${label}数が上限（${max}）です。`); };
-    if (cmd.type === 'character.add') rejectAt(this.characters.size, 500, 'キャラクター');
-    if (cmd.type === 'piece.add') rejectAt(this.pieces.size, 500, '駒');
-    if (cmd.type === 'panel.add') rejectAt(this.panels.size, 500, 'パネル');
-    if (cmd.type === 'tab.add') rejectAt(this.tabs.length, 32, 'タブ');
+    if (cmd.type === 'character.add') rejectAt(this.characters.size, this.stateLimits.maxRoomCharacters, 'キャラクター');
+    if (cmd.type === 'piece.add') rejectAt(this.pieces.size, this.stateLimits.maxRoomPieces, '駒');
+    if (cmd.type === 'panel.add') rejectAt(this.panels.size, this.stateLimits.maxRoomPanels, 'パネル');
+    if (cmd.type === 'tab.add') rejectAt(this.tabs.length, this.stateLimits.maxRoomTabs, 'タブ');
     switch (cmd.type) {
       case 'hello': {
         const p = this.participants.get(actor.id)!;
@@ -507,8 +593,11 @@ export class Room {
           createdAt: this.deps.clock.now(),
           authorId: actor.id,
         };
+        const dropCount = Math.max(0, this.messages.length + 1 - this.maxMessages);
+        const removed = this.messages.slice(0, dropCount);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.messages.length, [message], removed));
         this.messages.push(message);
-        if (this.messages.length > this.maxMessages) this.messages.splice(0, this.messages.length - this.maxMessages);
+        if (dropCount > 0) this.messages.splice(0, dropCount);
         return { events: [{ type: 'chat.message', message: clone(message) }], result: { id: message.id } };
       }
       case 'character.add': {
@@ -517,25 +606,37 @@ export class Room {
           { status: [], params: [], memo: '', commands: '', ext: {}, owner: actor.id, ...cmd.character, id: this.deps.ids.next() },
           'character',
         );
+        this.checkExtValue(c.ext);
+        const imageRef = this.planImageRefDelta([], [c.image]);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.characters.size, [c]) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.characters.set(c.id, c);
         return { events: [{ type: 'character.added', character: clone(c) }], result: { id: c.id } };
       }
       case 'character.update': {
         const cur = this.needChar(cmd.id);
         const next = parseOrThrow(CharacterSchema, applyPatch(cur, cmd.patch), 'character');
+        this.checkExtValue(next.ext);
+        const imageRef = this.planImageRefDelta([cur.image], [next.image]);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.characters.size, [next], [cur]) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.characters.set(cmd.id, next);
         return { events: [{ type: 'character.updated', character: clone(next) }], result: { id: cmd.id } };
       }
       case 'character.remove': {
-        this.needChar(cmd.id);
+        const current = this.needChar(cmd.id);
+        const relatedPieces = [...this.pieces.values()].filter((p) => p.characterId === cmd.id);
+        const imageRef = this.planImageRefDelta([current.image, ...relatedPieces.map((p) => p.image)], []);
+        const delta = this.arrayByteDelta(this.characters.size, [], [current])
+          + this.arrayByteDelta(this.pieces.size, [], relatedPieces) + imageRef.delta;
+        this.acceptStateByteDelta(delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.characters.delete(cmd.id);
         // 紐づく駒は一緒に消す（ココフォリアでは駒＝キャラのため）
         const events: RoomEvent[] = [{ type: 'character.removed', id: cmd.id }];
-        for (const p of [...this.pieces.values()]) {
-          if (p.characterId === cmd.id) {
-            this.pieces.delete(p.id);
-            events.push({ type: 'piece.removed', id: p.id });
-          }
+        for (const p of relatedPieces) {
+          this.pieces.delete(p.id);
+          events.push({ type: 'piece.removed', id: p.id });
         }
         return { events };
       }
@@ -548,6 +649,9 @@ export class Room {
           { width: 1, height: 1, z: this.nextZ(this.pieces.values()), ...cmd.piece, id: this.deps.ids.next() },
           'piece',
         );
+        const imageRef = this.planImageRefDelta([], [p.image]);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.pieces.size, [p]) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.pieces.set(p.id, p);
         return { events: [{ type: 'piece.added', piece: clone(p) }], result: { id: p.id } };
       }
@@ -559,11 +663,17 @@ export class Room {
           this.needFreeCharacter(cmd.patch.characterId, cur.id);
         }
         const next = parseOrThrow(PieceSchema, applyPatch(cur, cmd.patch), 'piece');
+        const imageRef = this.planImageRefDelta([cur.image], [next.image]);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.pieces.size, [next], [cur]) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.pieces.set(cmd.id, next);
         return { events: [{ type: 'piece.updated', piece: clone(next) }], result: { id: cmd.id } };
       }
       case 'piece.remove': {
-        this.needPiece(cmd.id);
+        const current = this.needPiece(cmd.id);
+        const imageRef = this.planImageRefDelta([current.image], []);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.pieces.size, [], [current]) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.pieces.delete(cmd.id);
         return { events: [{ type: 'piece.removed', id: cmd.id }] };
       }
@@ -573,46 +683,66 @@ export class Room {
           { width: 1, height: 1, z: this.nextZ(this.panels.values()), ...cmd.panel, id: this.deps.ids.next() },
           'panel',
         );
+        const imageRef = this.planImageRefDelta([], [p.image]);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.panels.size, [p]) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.panels.set(p.id, p);
         return { events: [{ type: 'panel.added', panel: clone(p) }], result: { id: p.id } };
       }
       case 'panel.update': {
         const cur = this.needPanel(cmd.id);
         const next = parseOrThrow(PanelSchema, applyPatch(cur, cmd.patch), 'panel');
+        const imageRef = this.planImageRefDelta([cur.image], [next.image]);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.panels.size, [next], [cur]) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.panels.set(cmd.id, next);
         return { events: [{ type: 'panel.updated', panel: clone(next) }], result: { id: cmd.id } };
       }
       case 'panel.remove': {
-        this.needPanel(cmd.id);
+        const current = this.needPanel(cmd.id);
+        const imageRef = this.planImageRefDelta([current.image], []);
+        this.acceptStateByteDelta(this.arrayByteDelta(this.panels.size, [], [current]) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.panels.delete(cmd.id);
         return { events: [{ type: 'panel.removed', id: cmd.id }] };
       }
       case 'map.update': {
         const next = parseOrThrow(MapStateSchema, applyPatch(this.map, cmd.patch), 'map');
+        const imageRef = this.planImageRefDelta([this.map.background, this.map.foreground], [next.background, next.foreground]);
+        this.acceptStateByteDelta(this.jsonBytes(next) - this.jsonBytes(this.map) + imageRef.delta);
+        this.applyImageRefChanges(imageRef.changes);
         this.map = next;
         return { events: [{ type: 'map.updated', map: clone(next) }] };
       }
       case 'tab.add': {
         const tab = { id: this.deps.ids.next(), name: cmd.name };
+        this.acceptStateByteDelta(this.arrayByteDelta(this.tabs.length, [tab]));
         this.tabs.push(tab);
         return { events: [{ type: 'tab.added', tab: clone(tab) }], result: { id: tab.id } };
       }
       case 'tab.update': {
         const cur = this.needTab(cmd.id);
         const next = parseOrThrow(ChatTabSchema, applyPatch(cur, cmd.patch), 'tab');
+        this.acceptStateByteDelta(this.arrayByteDelta(this.tabs.length, [next], [cur]));
         this.tabs = this.tabs.map((t) => (t.id === cmd.id ? next : t));
         return { events: [{ type: 'tab.updated', tab: clone(next) }], result: { id: cmd.id } };
       }
       case 'tab.remove': {
-        this.needTab(cmd.id);
+        const current = this.needTab(cmd.id);
         if (this.tabs.length <= 1) throw new RoomError('CONFLICT', 'cannot remove the last tab');
+        const removedMessages = this.messages.filter((m) => m.tabId === cmd.id);
+        const delta = this.arrayByteDelta(this.tabs.length, [], [current])
+          + this.arrayByteDelta(this.messages.length, [], removedMessages);
+        this.acceptStateByteDelta(delta);
         this.tabs = this.tabs.filter((t) => t.id !== cmd.id);
         // そのタブの発言も消す（クライアントは tab.removed で自分の分を捨てる）
         this.messages = this.messages.filter((m) => m.tabId !== cmd.id);
         return { events: [{ type: 'tab.removed', id: cmd.id }] };
       }
       case 'room.update': {
-        this.room = { ...this.room, ...cmd.patch };
+        const next = { ...this.room, ...cmd.patch };
+        this.acceptStateByteDelta(this.jsonBytes(next) - this.jsonBytes(this.room));
+        this.room = next;
         return { events: [{ type: 'room.updated', room: clone(this.room) }] };
       }
     }

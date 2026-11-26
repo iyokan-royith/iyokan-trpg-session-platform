@@ -43,6 +43,12 @@ export interface AppOptions {
   /** WS コマンドの瞬間バースト上限 */
   wsMessageBurst?: number;
   maxRoomStateBytes?: number;
+  maxRoomCharacters?: number;
+  maxRoomPieces?: number;
+  maxRoomPanels?: number;
+  maxRoomTabs?: number;
+  maxRoomMessages?: number;
+  maxCharacterExtBytes?: number;
   /** JSON リクエストボディの上限（PUT /state 用。バイト） */
   maxJsonBytes?: number;
   /** 単独クライアント（index.html）のパス。GET / と GET /index.html でだけ配る（存在しなければ配信しない） */
@@ -258,6 +264,12 @@ export function createApp(opts: AppOptions = {}): App {
     ...(opts.limits ? { limits: opts.limits } : {}),
     ...(opts.selfHostUrl !== undefined ? { selfHostUrl: opts.selfHostUrl } : {}),
     ...(opts.maxRoomStateBytes !== undefined ? { maxRoomStateBytes: opts.maxRoomStateBytes } : {}),
+    ...(opts.maxRoomCharacters !== undefined ? { maxRoomCharacters: opts.maxRoomCharacters } : {}),
+    ...(opts.maxRoomPieces !== undefined ? { maxRoomPieces: opts.maxRoomPieces } : {}),
+    ...(opts.maxRoomPanels !== undefined ? { maxRoomPanels: opts.maxRoomPanels } : {}),
+    ...(opts.maxRoomTabs !== undefined ? { maxRoomTabs: opts.maxRoomTabs } : {}),
+    ...(opts.maxRoomMessages !== undefined ? { maxRoomMessages: opts.maxRoomMessages } : {}),
+    ...(opts.maxCharacterExtBytes !== undefined ? { maxCharacterExtBytes: opts.maxCharacterExtBytes } : {}),
     ...(opts.log ? { log: opts.log } : {}),
   });
   const log = opts.log ?? ((m: string, e?: unknown) => console.error(`[server] ${m}`, e));

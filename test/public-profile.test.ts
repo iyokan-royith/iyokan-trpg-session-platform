@@ -43,6 +43,13 @@ test('config: selfhost 既定は従来の値（無制限・5 形式・クライ�
   assert.equal(c.limits.maxTotalImageBytes, Infinity);
   assert.deepEqual(c.allowedImageTypes, ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml']);
   assert.equal(c.verifyImageContent, false);
+  assert.equal(c.maxRoomStateBytes, 64 * 1024 * 1024);
+  assert.equal(c.maxRoomCharacters, 500);
+  assert.equal(c.maxRoomPieces, 500);
+  assert.equal(c.maxRoomPanels, 500);
+  assert.equal(c.maxRoomTabs, 32);
+  assert.equal(c.maxRoomMessages, 5000);
+  assert.equal(c.maxCharacterExtBytes, 16 * 1024);
   assert.equal(c.serveClient, true);
   assert.equal(c.selfHostUrl, 'https://github.com/iyokan-royith/iyokan-trpg-session-platform');
 });
@@ -58,14 +65,35 @@ test('config: public 既定（20 部屋・1.2GiB 切り捨て・10MiB/100MiB・W
   assert.deepEqual(c.allowedImageTypes, ['image/webp', 'image/jpeg']);
   assert.equal(c.verifyImageContent, true);
   assert.equal(c.serveClient, false);
+  assert.equal(c.maxRoomStateBytes, 16 * 1024 * 1024);
+  assert.equal(c.maxRoomCharacters, 500);
+  assert.equal(c.maxRoomPieces, 500);
+  assert.equal(c.maxRoomPanels, 500);
+  assert.equal(c.maxRoomTabs, 32);
+  assert.equal(c.maxRoomMessages, 5000);
+  assert.equal(c.maxCharacterExtBytes, 16 * 1024);
   assert.equal(c.idleTtlMs, 10 * 60 * 1000);
   assert.equal(c.maxLifetimeMs, 24 * 60 * 60 * 1000);
 });
 
 test('config: 個別の環境変数がプロファイルの既定を上書きする。空文字は未指定扱い、0 は無制限', () => {
-  const c = resolveConfig({ SERVER_PROFILE: 'public', MAX_ROOMS: '3', MAX_TOTAL_IMAGE_BYTES: '0', SERVE_CLIENT: 'true', ALLOWED_IMAGE_TYPES: 'image/webp', PORT: '' });
+  const c = resolveConfig({ SERVER_PROFILE: 'public', MAX_ROOMS: '3', MAX_TOTAL_IMAGE_BYTES: '0', SERVE_CLIENT: 'true', ALLOWED_IMAGE_TYPES: 'image/webp', PORT: '', MAX_ROOM_CHARACTERS: '7', MAX_ROOM_PIECES: '8', MAX_ROOM_PANELS: '9', MAX_ROOM_TABS: '4', MAX_ROOM_MESSAGES: '12', MAX_CHARACTER_EXT_BYTES: '64', MAX_ROOM_STATE_BYTES: '4096' });
   assert.equal(c.limits.maxRooms, 3);
   assert.equal(c.limits.maxTotalImageBytes, Infinity);
+  assert.equal(c.maxRoomCharacters, 7);
+  assert.equal(c.maxRoomPieces, 8);
+  assert.equal(c.maxRoomPanels, 9);
+  assert.equal(c.maxRoomTabs, 4);
+  assert.equal(c.maxRoomMessages, 12);
+  assert.equal(c.maxCharacterExtBytes, 64);
+  assert.equal(c.maxRoomStateBytes, 4096);
+  const options = appOptionsFromConfig(c);
+  assert.equal(options.maxRoomCharacters, 7);
+  assert.equal(options.maxRoomPieces, 8);
+  assert.equal(options.maxRoomPanels, 9);
+  assert.equal(options.maxRoomTabs, 4);
+  assert.equal(options.maxRoomMessages, 12);
+  assert.equal(options.maxCharacterExtBytes, 64);
   assert.equal(c.serveClient, true);
   assert.deepEqual(c.allowedImageTypes, ['image/webp']);
   assert.equal(c.port, 8787);
@@ -368,24 +396,65 @@ test('rate limit: CLIENT_IP_HEADER指定時はIPごとに独立し、未設定�
 });
 
 test('F2 regression: state limits reject WS additions without changing state or seq', async () => {
-  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_ROOM_CHARACTERS: '1', MAX_CHARACTER_EXT_BYTES: '64' });
+  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_ROOM_CHARACTERS: '1', MAX_ROOM_PIECES: '0', MAX_ROOM_PANELS: '0', MAX_ROOM_TABS: '1', MAX_ROOM_MESSAGES: '2', MAX_CHARACTER_EXT_BYTES: '64', MAX_ROOM_STATE_BYTES: '1024' });
   const { roomId, tokens } = await createRoom(s);
   const ws = new WebSocket(`ws://127.0.0.1:${s.port}/api/rooms/${roomId}/ws?token=${tokens.gm}`);
+  const pending = new Map<string, (message: any) => void>();
+  const events: any[] = [];
+  let snapshotSeq = 0;
+  ws.on('message', (data) => {
+    const m = JSON.parse(data.toString());
+    if (m.type === 'reply') {
+      pending.get(m.reqId)?.(m);
+      pending.delete(m.reqId);
+    } else if (m.type === 'snapshot') {
+      snapshotSeq = m.seq;
+    } else if (m.type === 'event') {
+      events.push(m);
+    }
+  });
   await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
-  const replies: any[] = [];
-  ws.on('message', (data) => { const m = JSON.parse(data.toString()); if (m.type === 'reply') replies.push(m); });
-  ws.send(JSON.stringify({ type: 'character.add', reqId: 'ext', character: { name: 'x', ext: { pad: 'x'.repeat(100) } } }));
-  await delay(30);
-  assert.equal(replies.at(-1)?.error?.code, 'BAD_REQUEST');
-  ws.send(JSON.stringify({ type: 'character.add', reqId: 'one', character: { name: 'x' } }));
-  await delay(30);
-  assert.equal(replies.at(-1)?.ok, true);
+  const request = (message: Record<string, unknown>) => new Promise<any>((resolve) => {
+    pending.set(String(message.reqId), resolve);
+    ws.send(JSON.stringify(message));
+  });
+  const initialState = await call(s, 'getState', { params: { roomId }, token: tokens.gm });
+  const initialSeq = snapshotSeq;
+  const oversizeExt = await request({ type: 'character.add', reqId: 'ext', character: { name: 'x', ext: { pad: 'x'.repeat(100) } } });
+  assert.equal(oversizeExt.error?.code, 'STATE_LIMIT');
+  assert.equal(events.length, 0);
+  const add = await request({ type: 'character.add', reqId: 'one', character: { name: 'x' } });
+  assert.equal(add.ok, true);
+  assert.equal(events.at(-1)?.seq, initialSeq + 1);
   const before = await call(s, 'getState', { params: { roomId }, token: tokens.gm });
-  ws.send(JSON.stringify({ type: 'character.add', reqId: 'two', character: { name: 'y' } }));
-  await delay(30);
-  assert.equal(replies.at(-1)?.error?.code, 'STATE_LIMIT');
+  const seqBeforeReject = events.at(-1)?.seq;
+  const tooLargeUpdate = await request({ type: 'character.update', reqId: 'bytes', id: add.result.id, patch: { memo: 'x'.repeat(900) } });
+  assert.equal(tooLargeUpdate.error?.code, 'STATE_LIMIT');
+  assert.equal(events.at(-1)?.seq, seqBeforeReject);
+  const afterBytesReject = await call(s, 'getState', { params: { roomId }, token: tokens.gm });
+  assert.deepEqual(afterBytesReject.json, before.json);
+  for (const operation of [
+    { type: 'piece.add', piece: { characterId: add.result.id, x: 0, y: 0 } },
+    { type: 'panel.add', panel: { x: 0, y: 0, text: 'x' } },
+    { type: 'tab.add', name: 'extra' },
+  ]) {
+    const reply = await request({ ...operation, reqId: `limit-${operation.type}` });
+    assert.equal(reply.error?.code, 'STATE_LIMIT', operation.type);
+    assert.equal(events.at(-1)?.seq, seqBeforeReject, operation.type);
+  }
+  const tooMany = await request({ type: 'character.add', reqId: 'two', character: { name: 'y' } });
+  assert.equal(tooMany.error?.code, 'STATE_LIMIT');
+  assert.equal(events.at(-1)?.seq, seqBeforeReject);
   const afterState = await call(s, 'getState', { params: { roomId }, token: tokens.gm });
   assert.deepEqual(afterState.json, before.json);
+  assert.deepEqual(initialState.json.characters, []);
+  for (const [i, text] of ['old', 'kept-1', 'kept-2'].entries()) {
+    const reply = await request({ type: 'chat.send', reqId: `chat-${i}`, tabId: initialState.json.tabs[0].id, speaker: { kind: 'player', name: 'GM' }, text });
+    assert.equal(reply.ok, true);
+  }
+  const afterChat = await call(s, 'getState', { params: { roomId }, token: tokens.gm });
+  assert.deepEqual(afterChat.json.messages.map((m: any) => m.text), ['kept-1', 'kept-2']);
+  assert.equal(events.at(-1)?.seq, seqBeforeReject + 3);
   ws.close();
   noViolations();
 });
