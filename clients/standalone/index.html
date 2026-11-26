@@ -321,6 +321,12 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
 // ============================================================
 const $ = (sel, root = document) => root.querySelector(sel);
 
+// CSS property assignments keep untrusted values inside one property; reject invalid colors.
+function setColor(el, property, value) {
+  const checkProperty = property.startsWith('--') ? 'color' : property;
+  if (typeof value === 'string' && CSS.supports(checkProperty, value)) el.style.setProperty(property, value);
+}
+
 /** h('button', {class:'x', onclick: fn}, '子', ...) */
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
@@ -1109,7 +1115,7 @@ function fillVisual(el, kind, it, char) {
   if (kind === 'piece') {
     const image = it.image ?? char?.image; // 駒の画像 → 無ければキャラクターの画像（G26）
     if (image) { el.classList.add('has-image'); el.append(h('img', { class: 'face', src: imageUrl(image), alt: '', draggable: false })); }
-    else { el.style.setProperty('--piece-color', char?.color ?? '#d7a84a'); el.append(h('strong', { class: 'initial', 'aria-hidden': 'true' }, name.trim().slice(0, 1) || '駒')); }
+    else { setColor(el, '--piece-color', char?.color ?? '#d7a84a'); el.append(h('strong', { class: 'initial', 'aria-hidden': 'true' }, name.trim().slice(0, 1) || '駒')); }
     el.append(h('span', { class: 'plabel' }, name));
     const s0 = char?.status[0]; // バーはキャラクターの先頭のステータス（G27）
     if (s0) {
@@ -1118,7 +1124,7 @@ function fillVisual(el, kind, it, char) {
         h('span', { style: `width:${Math.max(0, Math.min(100, s0.value / max * 100))}%` })));
     }
   } else {
-    if (it.color) el.style.backgroundColor = it.color;
+    if (it.color) setColor(el, 'background-color', it.color);
     if (it.image) el.append(h('img', { class: 'face', src: imageUrl(it.image), alt: '', draggable: false }));
     if (it.text) el.append(h('span', { class: 'ptext' }, it.text));
   }
@@ -1311,7 +1317,9 @@ function startRoom(name, pid) {
     if (m.to && m.to.length > 0) head.append(h('span', { class: 'badge' }, `秘話 → ${m.to.map(nameOf).join('、')}`));
     if (m.secret) head.append(h('span', { class: 'badge' }, 'シークレットダイス'));
     head.append(time);
-    const li = h('li', { class: 'msg', 'data-secret': m.secret || (m.to && m.to.length > 0) ? 'true' : null }, head, h('p', { class: 'msg-text', style: m.color ? `color:${m.color}` : null }, m.text));
+    const text = h('p', { class: 'msg-text' }, m.text);
+    if (m.color) setColor(text, 'color', m.color);
+    const li = h('li', { class: 'msg', 'data-secret': m.secret || (m.to && m.to.length > 0) ? 'true' : null }, head, text);
     if (m.dice) {
       const kind = outcomeOf(m.dice);
       li.append(h('div', { class: 'dice', 'data-outcome': kind }, OUTCOME_LABEL[kind] ? h('strong', {}, `${OUTCOME_LABEL[kind]} `) : null, h('span', { class: 'dice-result' }, m.dice.result)));
@@ -1388,10 +1396,10 @@ function startRoom(name, pid) {
   function charCard(c, canEdit) {
     const detail = (part, summary, ...body) => h('details', { 'data-part': part, open: openDetails.has(charKey(c, part)), ontoggle: (e) => { e.target.open ? openDetails.add(charKey(c, part)) : openDetails.delete(charKey(c, part)); } }, h('summary', {}, summary), ...body);
     const lines = paletteLines(c.commands);
-    return h('li', { class: 'char', 'data-id': c.id },
+    const card = h('li', { class: 'char', 'data-id': c.id },
       h('div', { class: 'char-head' },
         c.image ? h('img', { class: 'avatar', src: imageUrl(c.image), alt: `${c.name}の画像`, 'data-hash': c.image }) : null,
-        h('span', { class: 'swatch', style: c.color ? `background:${c.color}` : null, 'aria-hidden': 'true' }),
+        h('span', { class: 'swatch', 'aria-hidden': 'true' }),
         h('h3', { class: 'char-name' }, c.name),
         h('button', { type: 'button', 'data-act': 'speak', 'aria-label': `${c.name}を発言者にする`, disabled: !canEdit, onclick: () => speakAs(c) }, '発言者にする'),
         h('button', { type: 'button', 'data-act': 'piece', 'aria-label': `${c.name}の駒をマップに置く`, title: 'このキャラクターの駒を、マップの見えている範囲の中央に置きます（piece.add）', disabled: !canEdit, onclick: () => void addPieceFor(c) }, '駒を置く'),
@@ -1404,6 +1412,8 @@ function startRoom(name, pid) {
       }))) : null,
       c.params.length ? detail('params', `パラメータ（${c.params.length}）`, h('dl', { class: 'params' }, ...c.params.flatMap((p) => [h('dt', {}, p.label), h('dd', {}, p.value)]))) : null,
       c.memo ? detail('memo', 'メモ', h('p', { class: 'memo' }, c.memo)) : null);
+    setColor(card.querySelector('.swatch'), 'background-color', c.color);
+    return card;
   }
 
   function renderChars() {
@@ -1707,7 +1717,7 @@ function startRoom(name, pid) {
       for (let x = 0; x <= m.width; x++) d += `M${x} 0V${m.height}`;
       for (let y = 0; y <= m.height; y++) d += `M0 ${y}H${m.width}`;
       const path = document.createElementNS(ns, 'path');
-      path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', m.gridColor || 'rgba(255,255,255,.4)'); path.setAttribute('stroke-width', '1'); path.setAttribute('vector-effect', 'non-scaling-stroke');
+      path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', CSS.supports('color', m.gridColor ?? '') ? m.gridColor : 'rgba(255,255,255,.4)'); path.setAttribute('stroke-width', '1'); path.setAttribute('vector-effect', 'non-scaling-stroke');
       svg.append(path);
       svg.dataset.cells = `${m.width}x${m.height}`;
       board.append(svg);
@@ -2213,7 +2223,7 @@ function mountObs() {
       const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
       svg.setAttribute('class', 'map-grid'); svg.setAttribute('viewBox', `0 0 ${m.width} ${m.height}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
       let d = ''; for (let x = 0; x <= m.width; x++) d += `M${x} 0V${m.height}`; for (let y = 0; y <= m.height; y++) d += `M0 ${y}H${m.width}`;
-      path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', m.gridColor || 'rgba(255,255,255,.4)'); path.setAttribute('stroke-width', '1'); path.setAttribute('vector-effect', 'non-scaling-stroke');
+      path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', CSS.supports('color', m.gridColor ?? '') ? m.gridColor : 'rgba(255,255,255,.4)'); path.setAttribute('stroke-width', '1'); path.setAttribute('vector-effect', 'non-scaling-stroke');
       svg.append(path); kids.push(svg);
     }
     const items = [...(opt.panels ? st.panels.map((it) => ({ kind: 'panel', it })) : []), ...(opt.pieces ? st.pieces.map((it) => ({ kind: 'piece', it })) : [])]
@@ -2235,7 +2245,9 @@ function mountObs() {
       const shown = st.messages.map((msg) => ({ msg, vis: messageVisibility(msg, cs.self) })).filter((x) => x.vis !== 'hidden').slice(-opt.lines);
       $('#obs-messages').replaceChildren(...shown.map(({ msg, vis }) => {
         if (vis === 'masked') return h('li', { class: 'obs-msg obs-masked', 'data-masked': 'true' }, 'シークレットダイス');
-        const li = h('li', { class: 'obs-msg' }, h('span', { class: 'obs-head' }, msg.speaker.name), h('span', { class: 'obs-text', style: msg.color ? `color:${msg.color}` : null }, msg.text));
+        const text = h('span', { class: 'obs-text' }, msg.text);
+        if (msg.color) setColor(text, 'color', msg.color);
+        const li = h('li', { class: 'obs-msg' }, h('span', { class: 'obs-head' }, msg.speaker.name), text);
         if (msg.dice) { const kind = outcomeOf(msg.dice); li.append(h('span', { class: 'obs-dice', 'data-outcome': kind }, OUTCOME_LABEL[kind] ? `${OUTCOME_LABEL[kind]} ` : '', msg.dice.result)); }
         return li;
       }));
