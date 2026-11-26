@@ -213,6 +213,8 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
     <p class="hint">招待リンク（トークン）はこのブラウザの localStorage に残っています。サーバが止まった部屋は「終了」と出ます。</p>
     <ul id="rooms-list"></ul>
   </section>
+  <!-- HTTP/file:// 用は公開後のリポジトリ文書へ、Pages build は同階層の相対URLへ置換する。 -->
+  <nav class="hint" aria-label="サービス情報"><a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/terms.html">利用規約・免責</a> · <a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/privacy.html">データ保持</a> · <a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/contact.html">連絡先</a></nav>
 </main>
 
 <!-- 入室前: 表示名の入力 -->
@@ -440,7 +442,7 @@ function explainServerError(code, message) {
     BAD_REQUEST: '入力内容を確認してください。', UNAUTHORIZED: '招待リンクのトークンが無効です。正しいリンクで入り直してください。',
     FORBIDDEN: 'この操作を行う権限がありません。GM または PL で入り直してください。', NOT_FOUND: '部屋または対象のデータが見つかりません。部屋が終了した可能性があります。',
     CONFLICT: '他の操作と競合しました。画面を再読み込みして状態を確認してください。', NOT_DICE: 'ダイスコマンドとして解釈できませんでした。',
-    PAYLOAD_TOO_LARGE: 'データが大きすぎます。画像を小さくするか、不要な画像を減らしてください。', UNSUPPORTED_IMAGE: 'サーバで許可されていない画像形式です。JPEG または WebP にしてください。',
+    PAYLOAD_TOO_LARGE: 'データが大きすぎます。画像を小さくするか、不要な画像を減らしてください。', UNSUPPORTED_IMAGE: 'サーバで許可されていない画像形式です。PNG、JPEG または WebP にしてください。',
     SERVER_FULL: 'サーバの部屋数上限に達しています。時間をおいて再試行してください。', STORAGE_FULL: 'サーバの画像保存上限に達しています。不要な画像を減らすか、時間をおいてください。',
     RATE_LIMITED: '短時間に操作しすぎています。少し待ってから再試行してください。', INTERNAL: 'サーバ内部で処理に失敗しました。時間をおいて再試行してください。',
   };

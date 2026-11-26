@@ -13,7 +13,7 @@ Environment=HOST=127.0.0.1
 Environment=PORT=18787
 # Prefer a root-readable EnvironmentFile with mode 0600; never commit it.
 EnvironmentFile=/etc/trpg-session-platform/trpg.env
-ExecStart=/usr/bin/npm start
+ExecStart=/usr/local/bin/npm start
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=30

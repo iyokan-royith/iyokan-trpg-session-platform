@@ -44,7 +44,7 @@ HTTP応答コードは各OpenAPI operationの `responses` が正本です。GET 
 
 - `4401`: 無効トークン。再接続せず資格を確認。
 - `4404`: 部屋なし。再接続せず控えから新規部屋へ復元する案内。
-- `4410`: 部屋破棄。reason `room destroyed (expired)` は寿命、`(admin)` は管理削除、`(idle)`/無印はその他。
+- `4410`: 部屋破棄。reason `room destroyed (expired)` は寿命、`(admin)` は管理削除、`(idle)` は空室TTLによる破棄、無印はその他。
 - `1001`: サーバ停止。close後の扱いはユーザーに説明し、盲目的ループをしない。
 - `1009`: メッセージ過大。ペイロードを縮小。
 - WS接続のIP rate limit `429 RATE_LIMITED` はUpgrade前HTTP応答でRetry-Afterあり。ブラウザWebSocket APIから本文/ヘッダが読めない場合があり、単なる接続失敗としてバックオフ。
@@ -128,7 +128,7 @@ Content-Type: application/json
 - **G4** — ロールごとの権限表が spec に無い（tab.*・map.update・PUT /state が GM 専用であることは description に断片的にしか無い。`room.update` は「GM のみ」とある）。
 - **G5** — `tab.remove` でそのタブの発言も消えるか、最後の 1 枚の削除が拒否される（CONFLICT）ことが spec に書かれていない。
 - **G6** — `participant.left` が「参加者を消す」のか「切断中にする」のかが spec に書かれていない。
-- **G7** — 招待 URL の形式が spec に無い（同梱 UI は `/play.html?room=&token=`、観戦は `/obs.html`）。クライアントごとに自由だが、同梱 UI のリンクを作るには知識が要る。
+- **G7** — 招待 URL の形式が spec に無い。クライアントごとに自由で、現在のおてほんは `?server=&room=&token=` を使う。
 - **G8** — 再接続用 pid の保存先が spec に無い（`?pid=` は前回の snapshot.self.id としか書かれていない）。同じ人が複数タブで入る場合の扱いも不明。
 - **G9** — 既定のサーバアドレス（8787）が spec に無い（README にある）。file:// には origin が無いので入力が要る。
 - **G10** — サーバが古い発言を黙って捨てる（上限 5000）が spec に無い。再接続後の snapshot と手元の履歴が食い違い得る。

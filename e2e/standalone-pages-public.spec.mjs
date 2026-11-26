@@ -30,6 +30,17 @@ test('Pages静的配布物から public APIへ接続し部屋・chat・WebP uplo
   home.on('response',r=>{if(/api|ws/i.test(r.url())) diagnostics.responses.push({url:r.url().replace(/([?&]token=)[^&]*/g,'$1[REDACTED]'),status:r.status()});});
   home.on('websocket',ws=>{const url=ws.url().replace(/([?&]token=)[^&]*/g,'$1[REDACTED]'); const item={url,closed:null}; diagnostics.ws.push(item); ws.on('close',e=>item.closed=e); ws.on('framereceived',()=>{});});
   await home.goto(pages.url);
+  const legalLinks = home.getByRole('navigation', { name: 'サービス情報' }).getByRole('link');
+  await expect(legalLinks).toHaveCount(3);
+  for (const [index, file] of ['terms.html', 'privacy.html', 'contact.html'].entries()) {
+    const link = legalLinks.nth(index);
+    const href = await link.getAttribute('href');
+    expect(href).toBe(file);
+    const response = await home.request.get(new URL(href, pages.url).toString());
+    expect(response.status()).toBe(200);
+    const linkedDocument = await response.text();
+    expect(linkedDocument).toContain(file === 'terms.html' ? '利用規約' : file === 'privacy.html' ? 'サーバに何が残るか' : '連絡先');
+  }
   const pageServer=await home.locator('#server-input').inputValue().catch(()=>null);
   console.log(JSON.stringify({phase:'initial-page',location:home.url(),serverInput:pageServer,storedValue:await home.evaluate(()=>localStorage.getItem('standalone.server'))}));
   const html=await readFile(join(root,'dist/pages/index.html'),'utf8');
