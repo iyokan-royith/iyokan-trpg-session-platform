@@ -411,6 +411,11 @@ export class Room {
 
   /** 検証 → 変更 → イベント列。検証で失敗する場合は変更前に throw する */
   private apply(actor: Participant, cmd: ClientMessage, rolled: DiceResult | null): Draft {
+    const rejectAt = (count: number, max: number, label: string) => { if (count >= max) throw new RoomError('STATE_LIMIT', `部屋の${label}数が上限（${max}）です。`); };
+    if (cmd.type === 'character.add') rejectAt(this.characters.size, 500, 'キャラクター');
+    if (cmd.type === 'piece.add') rejectAt(this.pieces.size, 500, '駒');
+    if (cmd.type === 'panel.add') rejectAt(this.panels.size, 500, 'パネル');
+    if (cmd.type === 'tab.add') rejectAt(this.tabs.length, 32, 'タブ');
     switch (cmd.type) {
       case 'hello': {
         const p = this.participants.get(actor.id)!;

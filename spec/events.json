@@ -793,6 +793,7 @@
         "UNSUPPORTED_IMAGE",
         "SERVER_FULL",
         "STORAGE_FULL",
+        "STATE_LIMIT",
         "RATE_LIMITED",
         "INTERNAL"
       ]
@@ -1786,18 +1787,21 @@
           "$ref": "#/$defs/MapState"
         },
         "characters": {
+          "maxItems": 500,
           "type": "array",
           "items": {
             "$ref": "#/$defs/Character"
           }
         },
         "pieces": {
+          "maxItems": 500,
           "type": "array",
           "items": {
             "$ref": "#/$defs/Piece"
           }
         },
         "panels": {
+          "maxItems": 500,
           "type": "array",
           "items": {
             "$ref": "#/$defs/Panel"
@@ -1805,12 +1809,14 @@
         },
         "tabs": {
           "minItems": 1,
+          "maxItems": 32,
           "type": "array",
           "items": {
             "$ref": "#/$defs/ChatTab"
           }
         },
         "messages": {
+          "maxItems": 5000,
           "type": "array",
           "items": {
             "$ref": "#/$defs/ChatMessage"

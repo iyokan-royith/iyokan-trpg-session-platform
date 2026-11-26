@@ -1132,6 +1132,7 @@
           "UNSUPPORTED_IMAGE",
           "SERVER_FULL",
           "STORAGE_FULL",
+          "STATE_LIMIT",
           "RATE_LIMITED",
           "INTERNAL"
         ]
@@ -1457,18 +1458,21 @@
             "$ref": "#/components/schemas/MapState"
           },
           "characters": {
+            "maxItems": 500,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Character"
             }
           },
           "pieces": {
+            "maxItems": 500,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Piece"
             }
           },
           "panels": {
+            "maxItems": 500,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Panel"
@@ -1476,12 +1480,14 @@
           },
           "tabs": {
             "minItems": 1,
+            "maxItems": 32,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ChatTab"
             }
           },
           "messages": {
+            "maxItems": 5000,
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ChatMessage"

@@ -42,6 +42,9 @@ export interface ServerConfig {
   clientFile: string;
   selfHostUrl: string;
   wsMaxMessageBytes: number;
+  wsMessagesPerSecond: number;
+  wsMessageBurst: number;
+  maxRoomStateBytes: number;
   maxJsonBytes: number;
 }
 
@@ -233,6 +236,9 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
     clientFile: raw(env, 'CLIENT_FILE') ?? resolve(ROOT, 'clients', 'standalone', 'index.html'),
     selfHostUrl: urlEnv(env, 'SELF_HOST_URL', DEFAULT_SELF_HOST_URL),
     wsMaxMessageBytes: intEnv(env, 'WS_MAX_MESSAGE_BYTES', 1 * MiB),
+    wsMessagesPerSecond: intEnv(env, 'RATE_LIMIT_WS_MESSAGES_PER_SECOND', profile === 'public' ? 30 : 0),
+    wsMessageBurst: intEnv(env, 'RATE_LIMIT_WS_BURST', profile === 'public' ? 60 : 0),
+    maxRoomStateBytes: intEnv(env, 'MAX_ROOM_STATE_BYTES', profile === 'public' ? 16 * MiB : 64 * MiB),
     maxJsonBytes: intEnv(env, 'MAX_JSON_BYTES', 16 * MiB),
   };
 }
@@ -248,6 +254,9 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
     rateLimits: cfg.rateLimits,
     limits: cfg.limits,
     wsMaxMessageBytes: cfg.wsMaxMessageBytes,
+    wsMessagesPerSecond: cfg.wsMessagesPerSecond,
+    wsMessageBurst: cfg.wsMessageBurst,
+    maxRoomStateBytes: cfg.maxRoomStateBytes,
     maxJsonBytes: cfg.maxJsonBytes,
     clientFile: cfg.clientFile,
     serveClient: cfg.serveClient,

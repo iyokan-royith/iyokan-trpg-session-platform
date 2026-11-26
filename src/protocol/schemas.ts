@@ -8,6 +8,9 @@ import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
 
+/** F2: finite per-room structural ceilings; retain enough headroom for long sessions. */
+export const ROOM_STATE_LIMITS = { characters: 500, pieces: 500, panels: 500, tabs: 32, messages: 5000, extBytes: 16 * 1024 } as const;
+
 /**
  * spec（spec/openapi.json の info.version と spec/events.json の version）の版。定義はここ 1 か所。
  * ベータの間（0.x）は破壊的変更があり得る。変更点は CHANGELOG.md に書く。
@@ -59,7 +62,7 @@ const characterFields = {
   commands: z.string().max(50000),
   initiative: Num.optional(),
   /** サーバが解釈しない拡張欄（任意 JSON オブジェクト）。ココフォリア由来の未知キーは ext.ccfolia に入る */
-  ext: z.record(z.string(), z.unknown()),
+  ext: z.record(z.string(), z.unknown()).refine((value) => Buffer.byteLength(JSON.stringify(value)) <= ROOM_STATE_LIMITS.extBytes, `ext exceeds ${ROOM_STATE_LIMITS.extBytes} bytes`),
   /** 所有者の participant id（v0 では表示用。強制しない） */
   owner: Id.optional(),
 };
@@ -218,11 +221,11 @@ export const RoomStateSchema = z
     version: z.literal(PROTOCOL_VERSION),
     room: RoomSchema,
     map: MapStateSchema,
-    characters: z.array(CharacterSchema),
-    pieces: z.array(PieceSchema),
-    panels: z.array(PanelSchema),
-    tabs: z.array(ChatTabSchema).min(1),
-    messages: z.array(ChatMessageSchema),
+    characters: z.array(CharacterSchema).max(ROOM_STATE_LIMITS.characters),
+    pieces: z.array(PieceSchema).max(ROOM_STATE_LIMITS.pieces),
+    panels: z.array(PanelSchema).max(ROOM_STATE_LIMITS.panels),
+    tabs: z.array(ChatTabSchema).min(1).max(ROOM_STATE_LIMITS.tabs),
+    messages: z.array(ChatMessageSchema).max(ROOM_STATE_LIMITS.messages),
     /** 状態から参照されている画像のメタ（実体は含まない。取得は画像 API） */
     images: z.array(ImageMetaSchema),
   })
@@ -244,6 +247,8 @@ export const ErrorCodeSchema = z
     'SERVER_FULL',
     /** サーバ全体の画像保存量の上限（503） */
     'STORAGE_FULL',
+    /** 部屋状態の件数・バイト予算超過（413） */
+    'STATE_LIMIT',
     /** IP ごとのレート制限（429。Retry-After 秒を見て待つ）。公開サーバ用。部屋作成・WS 接続・画像アップロード */
     'RATE_LIMITED',
     'INTERNAL',

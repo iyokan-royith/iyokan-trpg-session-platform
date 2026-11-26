@@ -366,3 +366,41 @@ test('rate limit: CLIENT_IP_HEADER指定時はIPごとに独立し、未設定�
   assert.equal(spoofed.headers.get('retry-after'), '60');
   noViolations();
 });
+
+test('F2 regression: state limits reject WS additions without changing state or seq', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_ROOM_CHARACTERS: '1', MAX_CHARACTER_EXT_BYTES: '64' });
+  const { roomId, tokens } = await createRoom(s);
+  const ws = new WebSocket(`ws://127.0.0.1:${s.port}/api/rooms/${roomId}/ws?token=${tokens.gm}`);
+  await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  const replies: any[] = [];
+  ws.on('message', (data) => { const m = JSON.parse(data.toString()); if (m.type === 'reply') replies.push(m); });
+  ws.send(JSON.stringify({ type: 'character.add', reqId: 'ext', character: { name: 'x', ext: { pad: 'x'.repeat(100) } } }));
+  await delay(30);
+  assert.equal(replies.at(-1)?.error?.code, 'BAD_REQUEST');
+  ws.send(JSON.stringify({ type: 'character.add', reqId: 'one', character: { name: 'x' } }));
+  await delay(30);
+  assert.equal(replies.at(-1)?.ok, true);
+  const before = await call(s, 'getState', { params: { roomId }, token: tokens.gm });
+  ws.send(JSON.stringify({ type: 'character.add', reqId: 'two', character: { name: 'y' } }));
+  await delay(30);
+  assert.equal(replies.at(-1)?.error?.code, 'STATE_LIMIT');
+  const afterState = await call(s, 'getState', { params: { roomId }, token: tokens.gm });
+  assert.deepEqual(afterState.json, before.json);
+  ws.close();
+  noViolations();
+});
+
+test('F2 regression: public WS message flood is rate limited and service remains responsive', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', RATE_LIMIT_WS_MESSAGES_PER_SECOND: '1', RATE_LIMIT_WS_BURST: '2' });
+  const { roomId, tokens } = await createRoom(s);
+  const ws = new WebSocket(`ws://127.0.0.1:${s.port}/api/rooms/${roomId}/ws?token=${tokens.gm}`);
+  await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject); });
+  const replies: any[] = [];
+  ws.on('message', (data) => { const m = JSON.parse(data.toString()); if (m.type === 'reply') replies.push(m); });
+  for (let i = 0; i < 10; i++) ws.send(JSON.stringify({ type: 'hello', name: 'x', reqId: `f${i}` }));
+  await delay(80);
+  assert.ok(replies.some((m) => m.error?.code === 'RATE_LIMITED'));
+  assert.equal((await call(s, 'listSystems')).status, 200);
+  ws.close();
+  noViolations();
+});

@@ -38,6 +38,11 @@ export interface AppOptions {
   limits?: Partial<Limits>;
   /** WS の 1 メッセージ上限（バイト）。超えると 1009 で切断 */
   wsMaxMessageBytes?: number;
+  /** WS コマンド上限（1 秒当たり平均） */
+  wsMessagesPerSecond?: number;
+  /** WS コマンドの瞬間バースト上限 */
+  wsMessageBurst?: number;
+  maxRoomStateBytes?: number;
   /** JSON リクエストボディの上限（PUT /state 用。バイト） */
   maxJsonBytes?: number;
   /** 単独クライアント（index.html）のパス。GET / と GET /index.html でだけ配る（存在しなければ配信しない） */
@@ -75,6 +80,7 @@ const STATUS: Record<ErrorCode, number> = {
   UNSUPPORTED_IMAGE: 415,
   SERVER_FULL: 503,
   STORAGE_FULL: 503,
+  STATE_LIMIT: 413,
   RATE_LIMITED: 429,
   INTERNAL: 500,
 };
@@ -498,7 +504,21 @@ export function createApp(opts: AppOptions = {}): App {
       },
       close: (code, reason) => ws.close(code, reason),
     };
+    const wsRate = opts.wsMessagesPerSecond ?? 0;
+    const wsBurst = opts.wsMessageBurst ?? 0;
+    let tokens = wsBurst;
+    let refilledAt = Date.now();
+    let violations = 0;
     ws.on('message', (data, isBinary) => {
+      const now = Date.now();
+      tokens = Math.min(wsBurst, tokens + (now - refilledAt) * wsRate / 1000);
+      refilledAt = now;
+      if (wsRate > 0 && tokens < 1) {
+        conn.send(JSON.stringify({ type: 'reply', ok: false, error: { code: 'RATE_LIMITED', message: 'WebSocket送信頻度の上限を超えました。' } }));
+        if (++violations >= 3) ws.close(1008, 'message rate exceeded');
+        return;
+      }
+      if (wsRate > 0) tokens -= 1;
       if (isBinary) {
         conn.send(JSON.stringify({ type: 'reply', ok: false, error: { code: 'BAD_REQUEST', message: 'binary messages are not supported' } }));
         return;
