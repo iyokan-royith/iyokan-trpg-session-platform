@@ -50,6 +50,8 @@ test('config: selfhost 既定は従来の値（無制限・5 形式・クライ�
   assert.equal(c.maxRoomTabs, 32);
   assert.equal(c.maxRoomMessages, 5000);
   assert.equal(c.maxCharacterExtBytes, 16 * 1024);
+  assert.equal(c.maxConcurrentImageUploads, 8);
+  assert.equal(c.maxConcurrentImageUploadsPerIp, 2);
   assert.equal(c.serveClient, true);
   assert.equal(c.selfHostUrl, 'https://github.com/iyokan-royith/iyokan-trpg-session-platform');
 });
@@ -66,6 +68,8 @@ test('config: public 既定（20 部屋・1.2GiB 切り捨て・10MiB/100MiB・W
   assert.equal(c.verifyImageContent, true);
   assert.equal(c.serveClient, false);
   assert.equal(c.maxRoomStateBytes, 16 * 1024 * 1024);
+  assert.equal(c.maxConcurrentImageUploads, 8);
+  assert.equal(c.maxConcurrentImageUploadsPerIp, 2);
   assert.equal(c.maxRoomCharacters, 500);
   assert.equal(c.maxRoomPieces, 500);
   assert.equal(c.maxRoomPanels, 500);
@@ -119,6 +123,8 @@ test('config: 不正値は起動時エラー（変数名つき）', () => {
     [{ SELF_HOST_URL: 'javascript:alert(1)' }, /SELF_HOST_URL/],
     [{ SERVER_PROFILE: 'public', ALLOWED_IMAGE_TYPES: 'image/webp,image/svg+xml' }, /svg/],
     [{ SERVER_PROFILE: 'public', VERIFY_IMAGE_CONTENT: 'false' }, /VERIFY_IMAGE_CONTENT/],
+    [{ MAX_CONCURRENT_IMAGE_UPLOADS: '0' }, /MAX_CONCURRENT_IMAGE_UPLOADS/],
+    [{ MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP: '0' }, /MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP/],
   ];
   for (const [env, re] of bad) assert.throws(() => resolveConfig(env), re, JSON.stringify(env));
 });
@@ -231,6 +237,71 @@ test('public: 1 枚・1 部屋の上限は 413（上限値は縮小）。1 枚�
     req.flushHeaders(); // 本文は送らない
   });
   assert.equal(status, 413);
+  noViolations();
+});
+
+test('F3 regression: upload capacity is reserved before body read and released after success or disconnect', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '100', MAX_TOTAL_IMAGE_BYTES: '200', MAX_CONCURRENT_IMAGE_UPLOADS: '2', MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP: '2' });
+  const { roomId, tokens } = await createRoom(s);
+  const openUpload = (targetRoomId: string, token: string, length: number) => {
+    const req = httpRequest({ host: '127.0.0.1', port: s.port, path: `/api/rooms/${targetRoomId}/images`, method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg', 'Content-Length': String(length) } });
+    req.on('error', () => {}); // 切断試験では ECONNRESET が期待結果
+    const response = new Promise<number>((resolve) => req.once('response', (res) => { res.resume(); resolve(res.statusCode ?? 0); }));
+    req.flushHeaders();
+    return { req, response };
+  };
+  const pending = openUpload(roomId, tokens.gm, 80);
+  await delay(30);
+  assert.equal(s.app.registry.get(roomId)!.reservedImageBytes, 80);
+  const tooMuch = await call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(Buffer.alloc(30, 1), 'image/jpeg') });
+  assert.equal(tooMuch.status, 413); // 既存予約込みで拒否
+  assert.equal(s.app.registry.get(roomId)!.reservedImageBytes, 80);
+  const complete = Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 7)]);
+  pending.req.end(complete);
+  assert.equal(await pending.response, 200);
+  assert.equal(s.app.registry.get(roomId)!.reservedImageBytes, 0);
+  assert.equal(s.app.registry.get(roomId)!.storedImageBytes, 80);
+
+  // 切断時に部屋・全体予約と同時slotが解放される
+  s.app.registry.destroy(roomId);
+  const other = await createRoom(s);
+  const abandoned = openUpload(other.roomId, other.tokens.gm, 80);
+  await delay(30);
+  assert.equal(s.app.registry.get(other.roomId)!.reservedImageBytes, 80);
+  s.app.registry.destroy(other.roomId); // 破棄時点で予約byteを即時解放
+  abandoned.req.write(JPEG);
+  abandoned.req.destroy();
+  await delay(50);
+  const retryRoom = await createRoom(s);
+  const retry = await call(s, 'uploadImage', { params: { roomId: retryRoom.roomId }, token: retryRoom.tokens.gm, raw: raw(JPEG, 'image/jpeg') });
+  assert.equal(retry.status, 200);
+
+  const chunkRoom = await createRoom(s);
+  const chunked = await new Promise<number>((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port: s.port, path: `/api/rooms/${chunkRoom.roomId}/images`, method: 'POST', headers: { Authorization: `Bearer ${chunkRoom.tokens.gm}`, 'Content-Type': 'image/jpeg', 'Transfer-Encoding': 'chunked' } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    req.on('error', reject);
+    req.end(JPEG);
+  });
+  assert.equal(chunked, 200); // Content-Length欠落でも最大画像サイズを先行予約
+  assert.equal(s.app.registry.get(chunkRoom.roomId)!.reservedImageBytes, 0);
+  noViolations();
+});
+
+test('F3 concurrent upload slots return 429 with a reason and are released after disconnect', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '100', MAX_TOTAL_IMAGE_BYTES: '100', MAX_CONCURRENT_IMAGE_UPLOADS: '1', MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP: '1' });
+  const room = await createRoom(s);
+  const pendingReq = httpRequest({ host: '127.0.0.1', port: s.port, path: `/api/rooms/${room.roomId}/images`, method: 'POST', headers: { Authorization: `Bearer ${room.tokens.gm}`, 'Content-Type': 'image/jpeg', 'Content-Length': '80' } });
+  pendingReq.on('error', () => {});
+  pendingReq.flushHeaders();
+  await delay(30);
+  const blocked = await call(s, 'uploadImage', { params: { roomId: room.roomId }, token: room.tokens.gm, raw: raw(JPEG, 'image/jpeg') });
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.json.error.code, 'RATE_LIMITED');
+  assert.match(blocked.json.error.message, /同時アップロード数/);
+  pendingReq.destroy();
+  await delay(40);
+  const retry = await call(s, 'uploadImage', { params: { roomId: room.roomId }, token: room.tokens.gm, raw: raw(JPEG, 'image/jpeg') });
+  assert.equal(retry.status, 200);
   noViolations();
 });
 

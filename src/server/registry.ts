@@ -101,6 +101,8 @@ export interface Tokens {
 
 const DEFAULT_NAMES: Record<Role, string> = { gm: 'GM', pl: 'PL', spectator: '観戦' };
 
+export interface UploadReservation { bytes: number; released: boolean }
+
 export class ServerRoom {
   readonly id: string;
   readonly room: Room;
@@ -108,6 +110,8 @@ export class ServerRoom {
   private readonly conns = new Map<Connection, string>(); // 接続 → participant id
   private readonly images = new Map<string, { mime: string; bytes: Buffer }>();
   private imageBytes = 0;
+  reservedImageBytes = 0;
+  private readonly uploadReservations = new Set<UploadReservation>();
   private idleTimer: unknown;
   private lifetimeTimer: unknown;
   private warningTimer: unknown;
@@ -271,6 +275,23 @@ export class ServerRoom {
     return this.imageBytes;
   }
 
+  hasImageSize(size: number): boolean {
+    for (const image of this.images.values()) if (image.bytes.length === size) return true;
+    return false;
+  }
+
+  addUploadReservation(reservation: UploadReservation): void {
+    this.uploadReservations.add(reservation);
+    this.reservedImageBytes += reservation.bytes;
+  }
+  releaseUploadReservation(reservation: UploadReservation): void {
+    if (!this.uploadReservations.delete(reservation)) return;
+    this.reservedImageBytes -= reservation.bytes;
+  }
+  uploadReservationsForRegistry(): readonly UploadReservation[] {
+    return [...this.uploadReservations];
+  }
+
   // ---- 寿命 ----
   private startIdle(): void {
     this.cancelIdle();
@@ -328,6 +349,7 @@ export class ServerRoom {
     }
     this.images.clear();
     this.imageBytes = 0;
+    this.reg.releaseRoomUploads(this);
   }
 
   // ---- 送信 ----
@@ -372,6 +394,8 @@ export class RoomRegistry {
   readonly selfHostUrl: string;
   private readonly rooms = new Map<string, ServerRoom>();
   private totalImageBytes = 0;
+  private reservedImageBytes = 0;
+  private readonly uploadReservations = new Set<UploadReservation>();
 
   constructor(deps: RegistryDeps) {
     this.selfHostUrl = deps.selfHostUrl ?? DEFAULT_SELF_HOST_URL;
@@ -414,8 +438,41 @@ export class RoomRegistry {
   /** 画像容量を予約する前の検査。同期的な putImage 内で登録を先行させるために使う。 */
   assertImageBytesAvailable(n: number): void {
     const max = this.limits.maxTotalImageBytes;
-    if (this.totalImageBytes + n > max) {
-      throw new RoomError('STORAGE_FULL', `サーバ全体の画像の保存容量がいっぱいです（上限 ${mib(max)}）。しばらくしてからやり直すか、セルフデプロイをご検討ください: ${this.selfHostUrl}`);
+    if (this.totalImageBytes + this.reservedImageBytes + n > max) {
+      throw new RoomError('STORAGE_FULL', `サーバ全体の画像容量に空きがありません（上限 ${mib(max)}）。処理完了後に再試行してください。`);
+    }
+  }
+
+  /** 部屋・全体の保存済みと読込中の容量を同時に予約する。 */
+  reserveUpload(room: ServerRoom, n: number): () => void {
+    if (room.isDestroyed || this.rooms.get(room.id) !== room) throw new RoomError('NOT_FOUND', 'room not found');
+    const duplicateCandidate = room.hasImageSize(n);
+    const roomMax = this.limits.maxRoomImageBytes;
+    if (!duplicateCandidate && room.storedImageBytes + room.reservedImageBytes + n > roomMax) {
+      throw new RoomError('PAYLOAD_TOO_LARGE', `この部屋の画像容量に空きがありません（上限 ${mib(roomMax)}）。使っていない画像は部屋に残るため、新しい部屋を作り直してください。`);
+    }
+    if (!duplicateCandidate) this.assertImageBytesAvailable(n);
+    const reservation = { bytes: n, released: false };
+    room.addUploadReservation(reservation);
+    this.reservedImageBytes += n;
+    this.uploadReservations.add(reservation);
+    return () => {
+      if (reservation.released) return;
+      reservation.released = true;
+      this.uploadReservations.delete(reservation);
+      this.reservedImageBytes -= n;
+      room.releaseUploadReservation(reservation);
+    };
+  }
+
+  /** 部屋破棄時に読込中予約も即時解放する。 */
+  releaseRoomUploads(room: ServerRoom): void {
+    for (const reservation of [...room.uploadReservationsForRegistry()]) {
+      if (reservation.released) continue;
+      reservation.released = true;
+      this.uploadReservations.delete(reservation);
+      this.reservedImageBytes -= reservation.bytes;
+      room.releaseUploadReservation(reservation);
     }
   }
 

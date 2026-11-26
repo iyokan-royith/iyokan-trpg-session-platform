@@ -19,6 +19,8 @@
  * SELF_HOST_URL              満室・容量超過のエラー文に載せる案内先 URL    https://github.com/iyokan-royith/iyokan-trpg-session-platform（両方同じ）
  * WS_MAX_MESSAGE_BYTES       WS の 1 メッセージ上限                        1 MiB                            1 MiB
  * MAX_JSON_BYTES             JSON ボディの上限（PUT /state）               16 MiB                           16 MiB
+ * MAX_CONCURRENT_IMAGE_UPLOADS     プロセス全体の読込中upload上限          8                                8
+ * MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP IPごとの読込中upload上限            2                                2
  *
  * 満室は 503 SERVER_FULL、全体の画像容量超過は 503 STORAGE_FULL、形式の拒否は 415 UNSUPPORTED_IMAGE（いずれも日本語の message つき）。
  */

@@ -52,6 +52,8 @@ export interface ServerConfig {
   maxRoomMessages: number;
   maxCharacterExtBytes: number;
   maxJsonBytes: number;
+  maxConcurrentImageUploads: number;
+  maxConcurrentImageUploadsPerIp: number;
 }
 
 const MiB = 1024 * 1024;
@@ -214,6 +216,10 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
   if (maxRoomTabs < 1) throw new Error('MAX_ROOM_TABS must be at least 1');
   const maxImageBytes = intEnv(env, 'MAX_IMAGE_BYTES', d.maxImageBytes);
   const maxRoomImageBytes = intEnv(env, 'MAX_ROOM_IMAGE_BYTES', d.maxRoomImageBytes);
+  const maxConcurrentImageUploads = intEnv(env, 'MAX_CONCURRENT_IMAGE_UPLOADS', 8);
+  const maxConcurrentImageUploadsPerIp = intEnv(env, 'MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP', 2);
+  if (maxConcurrentImageUploads < 1) throw new Error('MAX_CONCURRENT_IMAGE_UPLOADS must be at least 1');
+  if (maxConcurrentImageUploadsPerIp < 1) throw new Error('MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP must be at least 1');
   const adminKey = adminKeyEnv(env);
   const clientIpHeader = headerNameEnv(env, 'CLIENT_IP_HEADER');
   const unlimited = (n: number) => (n === 0 ? Number.POSITIVE_INFINITY : n);
@@ -254,6 +260,8 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
     maxRoomMessages: intEnv(env, 'MAX_ROOM_MESSAGES', ROOM_STATE_LIMITS.messages, ROOM_STATE_LIMITS.messages),
     maxCharacterExtBytes: intEnv(env, 'MAX_CHARACTER_EXT_BYTES', ROOM_STATE_LIMITS.extBytes, ROOM_STATE_LIMITS.extBytes),
     maxJsonBytes: intEnv(env, 'MAX_JSON_BYTES', 16 * MiB),
+    maxConcurrentImageUploads,
+    maxConcurrentImageUploadsPerIp,
   };
 }
 
@@ -278,6 +286,8 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
     maxRoomMessages: cfg.maxRoomMessages,
     maxCharacterExtBytes: cfg.maxCharacterExtBytes,
     maxJsonBytes: cfg.maxJsonBytes,
+    maxConcurrentImageUploads: cfg.maxConcurrentImageUploads,
+    maxConcurrentImageUploadsPerIp: cfg.maxConcurrentImageUploadsPerIp,
     clientFile: cfg.clientFile,
     serveClient: cfg.serveClient,
     allowedImageTypes: cfg.allowedImageTypes,

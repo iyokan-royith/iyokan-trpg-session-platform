@@ -33,6 +33,9 @@ export interface AppOptions {
   clientIpHeader?: string;
   /** IP ごとのレート制限。省略した項目は無効 */
   rateLimits?: { roomCreate?: RateLimitSpec; wsConnect?: RateLimitSpec; imageUpload?: RateLimitSpec };
+  /** IPごと・プロセス全体の読込中upload上限。 */
+  maxConcurrentImageUploads?: number;
+  maxConcurrentImageUploadsPerIp?: number;
   /** 時計（レート制限と部屋の終了時刻に使う）。試験で差し替える */
   clock?: { now(): number };
   limits?: Partial<Limits>;
@@ -148,6 +151,7 @@ function readBody(req: IncomingMessage, limit: number, tooLarge?: string): Promi
     });
     req.on('end', () => resolveBody(Buffer.concat(chunks)));
     req.on('error', reject);
+    req.on('aborted', () => reject(new HttpError('BAD_REQUEST', 'request body was interrupted')));
   });
 }
 
@@ -231,6 +235,13 @@ export function createApp(opts: AppOptions = {}): App {
   const clock = opts.clock ?? { now: () => Date.now() };
   const adminHash = opts.adminKey ? sha256(opts.adminKey) : undefined;
   const limiters: Record<string, RateLimiter> = {};
+  const maxConcurrentUploads = opts.maxConcurrentImageUploads ?? 8;
+  const maxConcurrentUploadsPerIp = opts.maxConcurrentImageUploadsPerIp ?? 2;
+  if (!Number.isInteger(maxConcurrentUploads) || maxConcurrentUploads < 1 || !Number.isInteger(maxConcurrentUploadsPerIp) || maxConcurrentUploadsPerIp < 1) {
+    throw new Error('concurrent image upload limits must be positive integers');
+  }
+  let activeUploads = 0;
+  const uploadsByIp = new Map<string, number>();
   for (const [op, spec] of [
     ['createRoom', opts.rateLimits?.roomCreate],
     ['connectWebSocket', opts.rateLimits?.wsConnect],
@@ -415,6 +426,41 @@ export function createApp(opts: AppOptions = {}): App {
         role = room.authenticate(bearer(req, url, c.ep.method === 'get'));
         if (!role) throw new HttpError('UNAUTHORIZED', 'missing or invalid token');
         if (!c.ep.auth.includes(role)) throw new HttpError('FORBIDDEN', `${role} cannot ${c.ep.operationId}`);
+      }
+      const isImageUpload = c.ep.operationId === 'uploadImage';
+      let releaseReservation: (() => void) | undefined;
+      let uploadIp: string | undefined;
+      if (isImageUpload) {
+        uploadIp = clientIp(req, opts.clientIpHeader);
+        if (activeUploads >= maxConcurrentUploads || (uploadsByIp.get(uploadIp) ?? 0) >= maxConcurrentUploadsPerIp) {
+          throw new HttpError('RATE_LIMITED', '画像の同時アップロード数が上限です。処理完了後に再試行してください。', { 'Retry-After': '1', Connection: 'close' });
+        }
+        activeUploads++;
+        uploadsByIp.set(uploadIp, (uploadsByIp.get(uploadIp) ?? 0) + 1);
+        try {
+          const rawLength = req.headers['content-length'];
+          const declared = typeof rawLength === 'string' && /^\d+$/.test(rawLength) ? Number(rawLength) : undefined;
+          if (declared !== undefined && (!Number.isSafeInteger(declared) || declared > registry.limits.maxImageBytes)) {
+            throw new HttpError('PAYLOAD_TOO_LARGE', imageTooLargeMessage(registry.limits.maxImageBytes));
+          }
+          try {
+            releaseReservation = registry.reserveUpload(room!, declared ?? registry.limits.maxImageBytes);
+          } catch (error) {
+            if (error instanceof RoomError) throw new HttpError(error.code, error.message, { Connection: 'close' });
+            throw error;
+          }
+          const body = await readBody(req, bodyLimit(c.ep), imageTooLargeMessage(registry.limits.maxImageBytes));
+          releaseReservation();
+          releaseReservation = undefined;
+          await c.handler({ req, res, url, params, room: room as ServerRoom, role: role as Role, body });
+        } finally {
+          releaseReservation?.();
+          activeUploads--;
+          const remaining = (uploadsByIp.get(uploadIp) ?? 1) - 1;
+          if (remaining === 0) uploadsByIp.delete(uploadIp);
+          else uploadsByIp.set(uploadIp, remaining);
+        }
+        return;
       }
       const body = c.ep.body || c.ep.rawBody ? await readBody(req, bodyLimit(c.ep), c.ep.rawBody ? imageTooLargeMessage(registry.limits.maxImageBytes) : undefined) : Buffer.alloc(0);
       await c.handler({ req, res, url, params, room: room as ServerRoom, role: role as Role, body });
