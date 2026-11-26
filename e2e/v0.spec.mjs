@@ -24,7 +24,8 @@ const png = (() => {
   }
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(pixels)), pngChunk('IEND', Buffer.alloc(0))]);
 })();
-const evidence = join(process.cwd(), 'docs', 'evidence');
+// 通常は gitignore 済みの test-results/evidence へ。追跡対象の docs/evidence を更新するのは UPDATE_EVIDENCE=1 のときだけ。
+const evidence = process.env.UPDATE_EVIDENCE === '1' ? join(process.cwd(), 'docs', 'evidence') : join(process.cwd(), 'test-results', 'evidence');
 async function mapAction(page, menu, action) { const summary=page.locator('.map-action-menu summary', { hasText: menu }); if (!(await summary.evaluate(el=>el.parentElement.open))) await summary.click(); await page.getByRole('button', { name: action }).click(); }
 
 test('v0 room flow: GM, PL, spectator, map, chat, backup and OBS', async ({ browser, baseURL }) => {

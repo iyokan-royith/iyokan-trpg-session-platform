@@ -2,7 +2,8 @@ import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const evidence = join(process.cwd(), 'docs', 'evidence');
+// 通常は gitignore 済みの test-results/evidence へ。追跡対象の docs/evidence を更新するのは UPDATE_EVIDENCE=1 のときだけ。
+const evidence = process.env.UPDATE_EVIDENCE === '1' ? join(process.cwd(), 'docs', 'evidence') : join(process.cwd(), 'test-results', 'evidence');
 async function mapAction(page, action) {
   const summary = page.locator('.map-action-menu summary', { hasText: '追加' });
   if (!(await summary.evaluate(el => el.parentElement.open))) await summary.click();
