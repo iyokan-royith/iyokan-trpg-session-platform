@@ -262,6 +262,190 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     await dragBy(pl, objOf(pl, 'piece', 'アリス（斥候）'), 4, 3);
     await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(lockedAt.x + 4, 1);
 
+
+    // ---- 6. ホイールでズーム（カーソル基準）・ドラッグでパン・「全体」で戻す。視点は個人のもので同期しない ----
+    const boardRect = (p) => p.locator('#map-board').evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, width: r.width, height: r.height }; });
+    const mapW = Number((await pl.locator('#map-status').textContent()).match(/(\d+)×/)[1]);
+    const mapAt = async (p, cx, cy) => { const r = await boardRect(p); return { x: (cx - r.left) / r.width * mapW, y: (cy - r.top) / r.width * mapW }; };
+    const zoomText = (p) => p.locator('#map-zoom-label').textContent();
+    const pct = async (p) => Number((await zoomText(p)).replace('%', ''));
+    const rect0 = await boardRect(pl);
+    const pct0 = await pct(pl);
+    const gmRect0 = await boardRect(gm);
+    const target = await centerOf(objOf(pl, 'piece', 'アリス（斥候）'));
+    const under0 = await mapAt(pl, target.x, target.y);
+    await pl.mouse.move(target.x, target.y);
+    for (let i = 0; i < 4; i++) { await pl.mouse.wheel(0, -120); await pl.waitForTimeout(40); }
+    expect(await pct(pl)).toBeGreaterThan(pct0 * 1.4);        // 実倍率の表示が増える
+    const rect1 = await boardRect(pl);
+    expect(rect1.width / rect0.width).toBeCloseTo(1.12 ** 4, 1);
+    const under1 = await mapAt(pl, target.x, target.y);
+    near(under1.x, under0.x, 2); near(under1.y, under0.y, 2);  // カーソル下のマス座標は動かない（カーソル基準のズーム）
+    // 他の人の視点は変わらない
+    expect(await boardRect(gm)).toEqual(gmRect0);
+    expect(await boardRect(spec)).toEqual(await boardRect(spec));
+    // 空いている所をドラッグしてパン
+    const vp = await pl.locator('#map-viewport').boundingBox();
+    const blank = { x: vp.x + 6, y: vp.y + 6 };
+    const rectBeforePan = await boardRect(pl);
+    await pl.mouse.move(blank.x, blank.y); await pl.mouse.down(); await pl.mouse.move(blank.x + 20, blank.y + 12, { steps: 4 }); await pl.mouse.up();
+    const rectAfterPan = await boardRect(pl);
+    near(rectAfterPan.left - rectBeforePan.left, 20, 0); near(rectAfterPan.top - rectBeforePan.top, 12, 0);
+    expect(await boardRect(gm)).toEqual(gmRect0);
+    // ズーム・パンしたままの駒ドラッグ: 画面の動きを倍率で割った分だけ動く（サーバの値と DOM の両方で照合）
+    const preDrag = await pieceNow();
+    const rectD = await boardRect(pl);
+    const pxPerCell = rectD.width / mapW;
+    const pc = await centerOf(objOf(pl, 'piece', 'アリス（斥候）'));
+    await pl.mouse.move(pc.x, pc.y); await pl.mouse.down();
+    await pl.mouse.move(pc.x + 30, pc.y + 20, { steps: 4 }); await pl.mouse.move(pc.x - 45, pc.y - 25, { steps: 6 }); // いったん逆方向へ → 最後は左上へ
+    await pl.mouse.up();
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(preDrag.x - 45 / pxPerCell, 2);
+    const postDrag = await pieceNow();
+    near(postDrag.y, preDrag.y - 25 / pxPerCell, 2);
+    for (const p of [pl, gm, spec]) {
+      const pos = await domPos(p, objOf(p, 'piece', 'アリス（斥候）'));
+      near(pos.x, postDrag.x, 1); near(pos.y, postDrag.y, 1);
+    }
+    // 「全体」で元に戻る（倍率表示・盤面の位置）。他の人の視点には影響しない
+    await pl.locator('#map-fit').click();
+    expect(await pct(pl)).toBe(pct0);
+    const rectFit = await boardRect(pl);
+    near(rectFit.left, rect0.left, 0); near(rectFit.width, rect0.width, 0);
+    expect(await boardRect(gm)).toEqual(gmRect0);
+    // ＋ − ボタン
+    await pl.locator('#map-zoom-in').click();
+    expect(await pct(pl)).toBeGreaterThan(pct0);
+    await pl.locator('#map-zoom-out').click();
+    expect(await pct(pl)).toBe(pct0);
+    // 観戦者もズーム・パンはできる（閲覧）
+    const specRect0 = await boardRect(spec);
+    await spec.locator('#map-zoom-in').click();
+    expect((await boardRect(spec)).width).toBeGreaterThan(specRect0.width);
+    await spec.locator('#map-fit').click();
+
+    // ---- 7. 矢印キーで選択中の駒を 0.25 マスずつ動かす。文字入力中は反応しない ----
+    const k0 = await pieceNow();
+    await objOf(pl, 'piece', 'アリス（斥候）').click(); // 選択（3px 未満のクリックなので動かない）
+    await pl.keyboard.press('ArrowRight'); await pl.keyboard.press('ArrowRight'); await pl.keyboard.press('ArrowRight');
+    await pl.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(k0.x + 0.75, 3);
+    near((await pieceNow()).y, k0.y + 0.25, 3);
+    for (const p of all) {
+      const pos = await domPos(p, objOf(p, 'piece', 'アリス（斥候）'));
+      near(pos.x, k0.x + 0.75, 1); near(pos.y, k0.y + 0.25, 1);
+    }
+    await pl.keyboard.press('ArrowLeft'); await pl.keyboard.press('ArrowUp');
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(k0.x + 0.5, 3);
+    near((await pieceNow()).y, k0.y, 3);
+    // 文字入力中（チャット欄）の矢印は駒を動かさない
+    await pl.locator('#chat-input').click();
+    await pl.keyboard.type('abc');
+    await pl.keyboard.press('ArrowLeft'); await pl.keyboard.press('ArrowRight'); await pl.keyboard.press('ArrowDown');
+    await pl.waitForTimeout(300);
+    expect(await pieceNow()).toMatchObject({ x: k0.x + 0.5, y: k0.y });
+    await pl.locator('#chat-input').fill('');
+    // ダイアログを開いている間も動かない（編集ダイアログの数値欄）
+    await objOf(pl, 'piece', 'アリス（斥候）').dblclick();
+    await pl.locator('#ob-x').focus();
+    await pl.keyboard.press('ArrowUp');
+    await pl.waitForTimeout(200);
+    expect(await pieceNow()).toMatchObject({ x: k0.x + 0.5, y: k0.y });
+    await pl.locator('dialog[open] button', { hasText: 'キャンセル' }).click();
+    // 観戦者は選んでも矢印で動かせない
+    await objOf(spec, 'piece', 'アリス（斥候）').click();
+    await spec.keyboard.press('ArrowRight');
+    await spec.waitForTimeout(300);
+    expect(await pieceNow()).toMatchObject({ x: k0.x + 0.5, y: k0.y });
+    // 盤面の端で止まる（範囲外に出ない）
+    for (let i = 0; i < 6; i++) await pl.keyboard.press('ArrowUp'); // （選択は維持されている）
+    await expect.poll(async () => (await pieceNow()).y).toBeGreaterThanOrEqual(0);
+    // ロック中は矢印でも動かない（右クリックメニューのロック）
+    await objOf(pl, 'piece', 'アリス（斥候）').click({ button: 'right' });
+    await pl.locator('.map-menu [data-menu="lock"]').click();
+    await expect.poll(async () => (await pieceNow()).locked).toBe(true);
+    const lk = await pieceNow();
+    await objOf(pl, 'piece', 'アリス（斥候）').click();
+    await pl.keyboard.press('ArrowRight');
+    await pl.waitForTimeout(300);
+    expect(await pieceNow()).toMatchObject({ x: lk.x, y: lk.y });
+    await objOf(pl, 'piece', 'アリス（斥候）').click({ button: 'right' });
+    await expect(pl.locator('.map-menu [data-menu="lock"]')).toHaveText('ロックを解除');
+    await pl.locator('.map-menu [data-menu="lock"]').click();
+    await expect.poll(async () => (await pieceNow()).locked).toBe(false);
+
+    // ---- 8. 右クリックメニュー: 編集・前面/背面・削除（確認）、Escape で閉じる。Delete キー ----
+    await gm.locator('#btn-panel-add').click();
+    await gm.locator('#ob-text').fill('メニュー用');
+    await gm.locator('#ob-save').click();
+    await expect(objOf(pl, 'panel', 'メニュー用')).toBeVisible();
+    await objOf(pl, 'panel', 'メニュー用').click({ button: 'right' });
+    await expect(pl.locator('.map-menu')).toBeVisible();
+    await pl.keyboard.press('Escape');
+    await expect(pl.locator('.map-menu')).toHaveCount(0);
+    await objOf(pl, 'panel', 'メニュー用').click({ button: 'right' });
+    await pl.locator('.map-menu [data-menu="edit"]').click();
+    await pl.locator('#ob-text').fill('メニュー用2');
+    await pl.locator('#ob-save').click();
+    for (const p of all) await expect(objOf(p, 'panel', 'メニュー用2')).toBeVisible();
+    await objOf(gm, 'panel', 'メニュー用2').click({ button: 'right' });
+    await gm.locator('.map-menu [data-menu="back"]').click();
+    await expect.poll(async () => { const s2 = await state(); return s2.panels[0].z < s2.pieces[0].z; }).toBe(true);
+    // 右クリック → キャラクターを編集（駒のみ）
+    await objOf(gm, 'piece', 'アリス（斥候）').click({ button: 'right' });
+    await gm.locator('.map-menu [data-menu="char"]').click();
+    await expect(gm.locator('dialog[open] #char-name')).toHaveValue('アリス');
+    await gm.locator('dialog[open] button', { hasText: 'キャンセル' }).click();
+    // 観戦は右クリックでメニューが出ない
+    await objOf(spec, 'panel', 'メニュー用2').click({ button: 'right' });
+    await expect(spec.locator('.map-menu')).toHaveCount(0);
+    // Delete キー: 確認でキャンセル → 残る、確認 → 消える
+    await objOf(pl, 'panel', 'メニュー用2').click();
+    await pl.keyboard.press('Delete');
+    await pl.getByRole('button', { name: 'キャンセル' }).click();
+    await expect(objOf(pl, 'panel', 'メニュー用2')).toHaveCount(1);
+    await objOf(pl, 'panel', 'メニュー用2').click();
+    await pl.keyboard.press('Delete');
+    await pl.getByRole('button', { name: '削除する' }).click();
+    for (const p of all) await expect(objOf(p, 'panel', 'メニュー用2')).toHaveCount(0);
+    // 駒の削除（右クリック → 削除 → 確認）と、キャラクターは残ること
+    await gm.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece"]').click(); // 2 つ目の駒
+    await expect(gm.locator('#map-board .map-obj.piece')).toHaveCount(2);
+    const two = (await state()).pieces;
+    expect(new Set(two.map((x) => x.id)).size).toBe(2);
+    const newest = two.find((x) => x.id !== pieceId);
+    await gm.locator(`#map-board .map-obj.piece[data-id="${newest.id}"]`).click({ button: 'right' });
+    await gm.locator('.map-menu [data-menu="remove"]').click();
+    await gm.getByRole('button', { name: '削除する' }).click();
+    for (const p of all) await expect(p.locator('#map-board .map-obj.piece')).toHaveCount(1);
+    expect((await state()).characters.map((c) => c.name)).toContain('アリス');
+
+    // ---- 9. 同梱 UI（play.html）との相互反映 ----
+    const bundled = await open(`${baseURL}/play.html?room=${created.roomId}&token=${created.tokens.pl}`);
+    await bundled.getByLabel('チャットや参加者一覧に出る名前').fill('旧UIさん');
+    await bundled.getByRole('button', { name: '入室' }).click();
+    await expect(bundled.getByText('あなたは PL')).toBeVisible();
+    const bPiece = bundled.locator('.map-piece').first();
+    await expect(bPiece).toBeVisible();
+    const cur = await pieceNow();
+    const m = (await state()).map;
+    // 単独クライアントで動かした座標が、同梱 UI の描画（%）に座標どおり出ている
+    await expect.poll(async () => { // 同梱 UI は % 表記（桁数は丸め）なので数値で比べる
+      const [l, t] = await bPiece.evaluate((el) => [parseFloat(el.style.left), parseFloat(el.style.top)]);
+      return Math.abs(l - cur.x / m.width * 100) < 0.01 && Math.abs(t - cur.y / m.height * 100) < 0.01;
+    }).toBe(true);
+    // 同梱 UI でキー移動 → 単独クライアントに反映
+    await bPiece.focus();
+    await bundled.keyboard.press('ArrowRight'); // 同梱 UI は 1 回押すと描き直してフォーカスが外れる（同梱 UI の挙動）ので 1 回ずつ
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(cur.x + 0.25, 3);
+    for (const p of all) near((await domPos(p, objOf(p, 'piece', 'アリス（斥候）'))).x, cur.x + 0.25, 1);
+    // 同梱 UI の駒追加 → 単独クライアントに出る。単独で動かした値が同梱側の %、同梱の値が単独の data-x と一致
+    await bundled.locator('.map-action-menu summary', { hasText: '追加' }).click();
+    await bundled.getByRole('button', { name: 'パネルを追加' }).click();
+    for (const p of all) await expect(p.locator('#map-board .map-obj.panel')).toHaveCount(1);
+    const bp = (await state()).panels[0];
+    for (const p of all) await expect(p.locator('#map-board .map-obj.panel')).toHaveAttribute('data-x', String(bp.x));
+
     // ---- 99. コンソールエラー 0 件 ----
     expect(errors).toEqual([]);
   } finally {

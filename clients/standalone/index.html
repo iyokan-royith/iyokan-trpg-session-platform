@@ -1454,6 +1454,13 @@ function startRoom(name, pid) {
       if (it.text) el.append(h('span', { class: 'ptext' }, it.text));
     }
     el.addEventListener('dblclick', () => { const cur = findObj(kind, it.id); if (cur && editable()) openObjectDialog(kind, cur); }); // ロック中でも編集は開ける（ロックを外す手段が要るため。動かす・矢印は不可）
+    el.addEventListener('contextmenu', (e) => { // 右クリック: 編集/削除などのメニュー
+      e.preventDefault();
+      const cur = findObj(kind, it.id);
+      if (!cur || !editable()) return;
+      selectObj(key);
+      openObjMenu(e.clientX, e.clientY, kind, cur);
+    });
     el.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       selectObj(key);
@@ -1499,7 +1506,9 @@ function startRoom(name, pid) {
       let rec = objEls.get(key);
       if (!rec || rec.sig !== sig) {
         const el = buildObj(kind, it, char, canEdit);
+        const hadFocus = rec && document.activeElement === rec.el;
         if (rec) rec.el.replaceWith(el); else board.append(el);
+        if (hadFocus) el.focus({ preventScroll: true });
         rec = { el, sig }; objEls.set(key, rec);
         rec.el.classList.toggle('selected', key === selectedKey);
       }
@@ -1517,6 +1526,92 @@ function startRoom(name, pid) {
     }
   }
   viewport.addEventListener('pointerdown', (e) => { if (!e.target.closest('.map-obj') && !e.target.closest('.map-view-controls')) selectObj(undefined); });
+
+  // ============================================================
+  // 操作性（S3-C）: ズーム・パン（自分の視点。同期しない）、矢印キー移動、右クリックメニュー、Delete
+  //   使う spec は B と同じ（piece.update / panel.update の x,y、*.remove）。ズーム・パンはクライアント側だけで、サーバには何も送らない。
+  //   矢印 1 回 = 0.25 マス（同梱 UI の慣習。spec には無い）
+  // ============================================================
+  const ZMIN = 0.25, ZMAX = 4;
+  /** (ax, ay)（viewport 内の座標）を動かさずに倍率を変える */
+  function setZoom(next, ax = vw / 2, ay = vh / 2) {
+    const z = Math.max(ZMIN, Math.min(ZMAX, next));
+    if (cell <= 0 || z === view.z) return;
+    const o = boardOrigin(), r = z / view.z, { bw, bh } = boardSize();
+    view = { z, panX: ax - (ax - o.x) * r - vw / 2 + z * bw / 2, panY: ay - (ay - o.y) * r - vh / 2 + z * bh / 2 };
+    layoutMap();
+  }
+  $('#map-zoom-in').addEventListener('click', () => setZoom(view.z * 1.2));
+  $('#map-zoom-out').addEventListener('click', () => setZoom(view.z / 1.2));
+  $('#map-fit').addEventListener('click', () => { view = { z: 1, panX: 0, panY: 0 }; layoutMap(); });
+  viewport.addEventListener('wheel', (e) => { // ホイール: カーソルを中心にズーム
+    e.preventDefault();
+    const r = viewport.getBoundingClientRect();
+    setZoom(view.z * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX - r.left - viewport.clientLeft, e.clientY - r.top - viewport.clientTop);
+  }, { passive: false });
+  let pan; // ドラッグでパン（駒・パネル・操作ボタンの上以外を掴んだとき）
+  viewport.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('.map-obj') || e.target.closest('.map-view-controls')) return;
+    pan = { pid: e.pointerId, px: e.clientX, py: e.clientY, panX: view.panX, panY: view.panY };
+    viewport.setPointerCapture(e.pointerId); viewport.classList.add('panning');
+  });
+  viewport.addEventListener('pointermove', (e) => {
+    if (!pan || e.pointerId !== pan.pid) return;
+    view = { ...view, panX: pan.panX + e.clientX - pan.px, panY: pan.panY + e.clientY - pan.py };
+    layoutMap();
+  });
+  const endPan = (e) => { if (pan && e.pointerId === pan.pid) { pan = undefined; viewport.classList.remove('panning'); } };
+  viewport.addEventListener('pointerup', endPan);
+  viewport.addEventListener('pointercancel', endPan);
+
+  // ---------- 右クリックのメニュー ----------
+  let menuEl;
+  function closeObjMenu() { menuEl?.remove(); menuEl = undefined; }
+  function openObjMenu(x, y, kind, it) {
+    closeObjMenu();
+    const char = kind === 'piece' ? cs.state.characters.find((c) => c.id === it.characterId) : undefined;
+    const item = (label, act, act2) => h('button', { type: 'button', role: 'menuitem', 'data-menu': act2, onclick: () => { closeObjMenu(); act(); } }, label);
+    menuEl = h('div', { class: 'map-menu', role: 'menu', 'aria-label': `${KIND_LABEL[kind]}のメニュー` },
+      item('編集', () => openObjectDialog(kind, it), 'edit'),
+      item('最前面へ', () => void raiseObj(kind, it), 'front'),
+      item('最背面へ', () => void lowerObj(kind, it), 'back'),
+      item(it.locked ? 'ロックを解除' : 'ロック', () => void patchObj(kind, it.id, { locked: !it.locked }, 'ロックを変更'), 'lock'),
+      char ? item('キャラクターを編集', () => openCharDialog(char), 'char') : null,
+      item('削除', () => void removeObj(kind, it), 'remove'));
+    document.body.append(menuEl);
+    const r = menuEl.getBoundingClientRect();
+    menuEl.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 4))}px`;
+    menuEl.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 4))}px`;
+    menuEl.querySelector('button')?.focus();
+  }
+  document.addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target)) closeObjMenu(); }, true);
+  window.addEventListener('blur', closeObjMenu);
+  document.addEventListener('keydown', (e) => {
+    if (!menuEl) return;
+    if (e.key === 'Escape') { e.preventDefault(); closeObjMenu(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const items = [...menuEl.querySelectorAll('button')], i = items.indexOf(document.activeElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus();
+  });
+
+  // ---------- 矢印キーで選択中の駒/パネルを動かす（0.25 マス）、Delete で削除（確認つき）。文字入力中・ダイアログ中は反応しない ----------
+  document.addEventListener('keydown', (e) => {
+    if (!cs || menuEl || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t instanceof Element && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return; // 文字入力中
+    if (document.querySelector('dialog[open]')) return;
+    if (!(t === document.body || $('#map-section').contains(t))) return;       // チャットのタブなど、他の場所の矢印は奪わない
+    const STEP = 0.25, dir = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[e.key];
+    if (!dir && e.key !== 'Delete') return;
+    if (!selectedKey) return;
+    const i = selectedKey.indexOf(':'), kind = selectedKey.slice(0, i), id = selectedKey.slice(i + 1), it = findObj(kind, id);
+    if (!it || !editable() || it.locked) return; // ロック中・観戦は動かせない
+    e.preventDefault();
+    if (e.key === 'Delete') { void removeObj(kind, it); return; }
+    const at = optimistic.get(selectedKey) ?? it, to = clampPos(at.x + dir[0], at.y + dir[1], it.width, it.height);
+    if (to.x !== at.x || to.y !== at.y) void moveObj(kind, id, to.x, to.y);
+  });
 
   // ---------- 全体の描画 ----------
   function render(forceBottom = false) {
