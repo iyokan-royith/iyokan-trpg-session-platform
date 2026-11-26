@@ -815,6 +815,27 @@
       ],
       "additionalProperties": false
     },
+    "ForegroundAnchor": {
+      "type": "string",
+      "enum": [
+        "center",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right"
+      ]
+    },
+    "ForegroundFit": {
+      "type": "string",
+      "enum": [
+        "contain",
+        "cover"
+      ]
+    },
     "Id": {
       "type": "string",
       "minLength": 1,
@@ -849,6 +870,7 @@
         "background": {
           "anyOf": [
             {
+              "description": "背景画像。盤面より後ろで、マップの表示領域（画面）全体に広がる画像。ズーム・パンには追従せず、表示領域をアスペクト比を保ったまま中央基準で埋める。盤面の外に置いた駒の後ろにも見える",
               "$ref": "#/$defs/Sha256"
             },
             {
@@ -859,6 +881,7 @@
         "foreground": {
           "anyOf": [
             {
+              "description": "前景画像。盤面（width × height マス）に表示する画像。グリッドと駒はこの画像の上に重なる。当てはめ方は foregroundFit と foregroundAnchor。以前は background が盤面の画像、foreground が駒の上に重ねる画像だったが、意味を入れ替えた",
               "$ref": "#/$defs/Sha256"
             },
             {
@@ -866,10 +889,22 @@
             }
           ]
         },
-        "foregroundRect": {
+        "foregroundFit": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Rect"
+              "description": "前景画像を盤面に当てはめる方法（アスペクト比は常に保つ。引き伸ばさない）。省略時は contain。contain = 画像全体が盤面に収まり、余白が出る。cover = 短辺を盤面いっぱいに合わせ、はみ出した部分は切る（CSS の object-fit と同じ）",
+              "$ref": "#/$defs/ForegroundFit"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "foregroundAnchor": {
+          "anyOf": [
+            {
+              "description": "前景画像の基準点。contain で出る余白、cover で切り取る部分を、どちら寄せにするか（CSS の object-position 相当。top = 上端に寄せる、など）。省略時は center",
+              "$ref": "#/$defs/ForegroundAnchor"
             },
             {
               "type": "null"
@@ -878,7 +913,8 @@
         },
         "gridSize": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "description": "グリッドの基準サイズ（ピクセル）。サーバも標準クライアントも描画には使わず、保存するだけの値（グリッド線は width × height のマスごとに引く）。以前は「1 マスのピクセル数（背景画像上）」と説明していたが、前景画像（盤面の画像）の寸法と結び付いた規則は無い"
         },
         "gridColor": {
           "anyOf": [
@@ -909,17 +945,25 @@
       "type": "object",
       "properties": {
         "background": {
+          "description": "背景画像。盤面より後ろで、マップの表示領域（画面）全体に広がる画像。ズーム・パンには追従せず、表示領域をアスペクト比を保ったまま中央基準で埋める。盤面の外に置いた駒の後ろにも見える",
           "$ref": "#/$defs/Sha256"
         },
         "foreground": {
+          "description": "前景画像。盤面（width × height マス）に表示する画像。グリッドと駒はこの画像の上に重なる。当てはめ方は foregroundFit と foregroundAnchor。以前は background が盤面の画像、foreground が駒の上に重ねる画像だったが、意味を入れ替えた",
           "$ref": "#/$defs/Sha256"
         },
-        "foregroundRect": {
-          "$ref": "#/$defs/Rect"
+        "foregroundFit": {
+          "description": "前景画像を盤面に当てはめる方法（アスペクト比は常に保つ。引き伸ばさない）。省略時は contain。contain = 画像全体が盤面に収まり、余白が出る。cover = 短辺を盤面いっぱいに合わせ、はみ出した部分は切る（CSS の object-fit と同じ）",
+          "$ref": "#/$defs/ForegroundFit"
+        },
+        "foregroundAnchor": {
+          "description": "前景画像の基準点。contain で出る余白、cover で切り取る部分を、どちら寄せにするか（CSS の object-position 相当。top = 上端に寄せる、など）。省略時は center",
+          "$ref": "#/$defs/ForegroundAnchor"
         },
         "gridSize": {
           "type": "number",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "description": "グリッドの基準サイズ（ピクセル）。サーバも標準クライアントも描画には使わず、保存するだけの値（グリッド線は width × height のマスごとに引く）。以前は「1 マスのピクセル数（背景画像上）」と説明していたが、前景画像（盤面の画像）の寸法と結び付いた規則は無い"
         },
         "gridColor": {
           "type": "string",
@@ -943,7 +987,8 @@
         "width",
         "height"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "background = 画面全体の背景、foreground = 盤面の画像。座標・寸法はグリッド（マス）単位。古い foregroundRect は廃止（PUT /state や snapshot では無視され、map.update の patch に含めると BAD_REQUEST）"
     },
     "Panel": {
       "type": "object",
@@ -1144,9 +1189,11 @@
           "$ref": "#/$defs/Id"
         },
         "characterId": {
+          "description": "この駒のキャラクター（必須）。すべての駒は必ず 1 人のキャラクターに紐づき、キャラクターは駒を 0 または 1 個だけ持つ（サーバが強制）。存在しないキャラクター → NOT_FOUND、すでに駒を持つキャラクター → CONFLICT。キャラクターを削除すると駒も一緒に消える",
           "$ref": "#/$defs/Id"
         },
         "image": {
+          "description": "駒の画像。省略するとキャラクターの画像（それも無ければ名前の頭文字）で描くのが標準的な見せ方",
           "$ref": "#/$defs/Sha256"
         },
         "x": {
@@ -1167,6 +1214,7 @@
           "type": "number"
         },
         "label": {
+          "description": "駒に出す名前。省略するとキャラクター名で描くのが標準的な見せ方",
           "type": "string",
           "maxLength": 200
         },
@@ -1176,21 +1224,25 @@
       },
       "required": [
         "id",
+        "characterId",
         "x",
         "y",
         "width",
         "height",
         "z"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "盤面に出ているキャラクター。キャラクターと 1 対 1（characterId 必須・同じキャラの駒は 1 個まで）。座標は盤面の外でもよい"
     },
     "PieceInput": {
       "type": "object",
       "properties": {
         "characterId": {
+          "description": "この駒のキャラクター（必須）。すべての駒は必ず 1 人のキャラクターに紐づき、キャラクターは駒を 0 または 1 個だけ持つ（サーバが強制）。存在しないキャラクター → NOT_FOUND、すでに駒を持つキャラクター → CONFLICT。キャラクターを削除すると駒も一緒に消える",
           "$ref": "#/$defs/Id"
         },
         "image": {
+          "description": "駒の画像。省略するとキャラクターの画像（それも無ければ名前の頭文字）で描くのが標準的な見せ方",
           "$ref": "#/$defs/Sha256"
         },
         "x": {
@@ -1211,6 +1263,7 @@
           "type": "number"
         },
         "label": {
+          "description": "駒に出す名前。省略するとキャラクター名で描くのが標準的な見せ方",
           "type": "string",
           "maxLength": 200
         },
@@ -1219,27 +1272,23 @@
         }
       },
       "required": [
+        "characterId",
         "x",
         "y"
       ],
-      "description": "width/height 省略時 1、z 省略時は最前面"
+      "description": "width/height 省略時 1、z 省略時は最前面。characterId は必須（キャラクターが駒を持っていなければ置ける）"
     },
     "PiecePatch": {
       "type": "object",
       "properties": {
         "characterId": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Id"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "description": "この駒のキャラクター（必須）。すべての駒は必ず 1 人のキャラクターに紐づき、キャラクターは駒を 0 または 1 個だけ持つ（サーバが強制）。存在しないキャラクター → NOT_FOUND、すでに駒を持つキャラクター → CONFLICT。キャラクターを削除すると駒も一緒に消える",
+          "$ref": "#/$defs/Id"
         },
         "image": {
           "anyOf": [
             {
+              "description": "駒の画像。省略するとキャラクターの画像（それも無ければ名前の頭文字）で描くのが標準的な見せ方",
               "$ref": "#/$defs/Sha256"
             },
             {
@@ -1267,6 +1316,7 @@
         "label": {
           "anyOf": [
             {
+              "description": "駒に出す名前。省略するとキャラクター名で描くのが標準的な見せ方",
               "type": "string",
               "maxLength": 200
             },
@@ -1283,31 +1333,6 @@
         }
       },
       "additionalProperties": false
-    },
-    "Rect": {
-      "type": "object",
-      "properties": {
-        "x": {
-          "type": "number"
-        },
-        "y": {
-          "type": "number"
-        },
-        "width": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        },
-        "height": {
-          "type": "number",
-          "exclusiveMinimum": 0
-        }
-      },
-      "required": [
-        "x",
-        "y",
-        "width",
-        "height"
-      ]
     },
     "Reply": {
       "type": "object",

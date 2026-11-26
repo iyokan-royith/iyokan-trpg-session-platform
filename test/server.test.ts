@@ -329,6 +329,20 @@ test('state: エクスポート → 別の部屋へ流し込み（WS 接続前�
     assert.equal(e.event.state.characters.length, 0);
     assert.equal(e.event.state.messages.length, 1);
   }
+  // 駒とキャラの 1 対 1 を破る state は 400（キャラ無し・存在しないキャラ・同じキャラの駒が複数）。部屋の状態は変わらない
+  const put = (json: unknown) => call(s, 'putState', { params: { roomId: b.roomId }, token: b.tokens.gm, json });
+  const p0 = exported.pieces[0];
+  const { characterId: _cid, ...noChar } = p0;
+  for (const bad of [{ ...mod, characters: exported.characters, pieces: [noChar] }, { ...mod, characters: exported.characters, pieces: [{ ...p0, characterId: 'ghost' }] }, { ...mod, characters: exported.characters, pieces: [p0, { ...p0, id: 'p-dup' }] }]) {
+    const rb = await put(bad);
+    assert.equal(rb.status, 400, JSON.stringify(rb.json));
+    assert.equal(rb.json.error.code, 'BAD_REQUEST');
+  }
+  assert.equal((await call(s, 'getState', { params: { roomId: b.roomId }, token: b.tokens.gm })).json.characters.length, 0);
+  // 廃止した foregroundRect を含む古い state は受理され、値は捨てられる
+  const withRect = { ...exported, map: { ...exported.map, foregroundRect: { x: 0, y: 0, width: 1, height: 1 } } };
+  assert.equal((await put(withRect)).status, 200);
+  assert.equal('foregroundRect' in (await call(s, 'getState', { params: { roomId: b.roomId }, token: b.tokens.gm })).json.map, false);
   // 不正な state・存在しないシステム
   assert.equal((await call(s, 'putState', { params: { roomId: b.roomId }, token: b.tokens.gm, json: { version: 2 } })).status, 400);
   const sys = { ...exported, room: { ...exported.room, system: 'NoSuchSystem' } };

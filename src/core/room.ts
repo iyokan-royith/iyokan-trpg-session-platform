@@ -165,6 +165,7 @@ export class Room {
     this.maxMessages = deps.maxMessages ?? DEFAULT_MAX_MESSAGES;
     if ('state' in init) {
       const s = parseOrThrow(RoomStateSchema, init.state, 'state');
+      this.checkIntegrity(s);
       this.room = clone(s.room);
       this.map = clone(s.map);
       this.load(s);
@@ -311,6 +312,14 @@ export class Room {
     dup('panel', s.panels.map((x) => x.id));
     dup('tab', s.tabs.map((x) => x.id));
     dup('message', s.messages.map((x) => x.id));
+    // 駒とキャラの 1 対 1: すべての駒は実在する 1 人のキャラに紐づき、同じキャラの駒は 1 個まで（characterId の必須はスキーマが見る）
+    const charIds = new Set(s.characters.map((c) => c.id));
+    const owners = new Set<string>();
+    for (const p of s.pieces) {
+      if (!charIds.has(p.characterId)) throw new RoomError('BAD_REQUEST', `state: piece ${p.id} refers to unknown character ${p.characterId}`);
+      if (owners.has(p.characterId)) throw new RoomError('BAD_REQUEST', `state: character ${p.characterId} has more than one piece`);
+      owners.add(p.characterId);
+    }
     const tabIds = new Set(s.tabs.map((t) => t.id));
     for (const m of s.messages) {
       if (!tabIds.has(m.tabId)) throw new RoomError('BAD_REQUEST', `state: message ${m.id} refers to unknown tab ${m.tabId}`);
@@ -367,6 +376,14 @@ export class Room {
     const c = this.pieces.get(id);
     if (!c) throw new RoomError('NOT_FOUND', `piece not found: ${id}`);
     return c;
+  }
+  /** そのキャラがすでに（exceptPieceId 以外の）駒を持っていれば CONFLICT */
+  private needFreeCharacter(characterId: string, exceptPieceId?: string): void {
+    for (const p of this.pieces.values()) {
+      if (p.characterId === characterId && p.id !== exceptPieceId) {
+        throw new RoomError('CONFLICT', `character ${characterId} already has a piece: ${p.id}`);
+      }
+    }
   }
   private needPanel(id: string): Panel {
     const c = this.panels.get(id);
@@ -444,7 +461,9 @@ export class Room {
         return { events };
       }
       case 'piece.add': {
-        if (cmd.piece.characterId) this.needChar(cmd.piece.characterId);
+        // 1 対 1: キャラが存在し、まだ駒を持っていないときだけ置ける（characterId の必須はスキーマが見る）
+        this.needChar(cmd.piece.characterId);
+        this.needFreeCharacter(cmd.piece.characterId);
         const p = parseOrThrow(
           PieceSchema,
           { width: 1, height: 1, z: this.nextZ(this.pieces.values()), ...cmd.piece, id: this.deps.ids.next() },
@@ -455,7 +474,11 @@ export class Room {
       }
       case 'piece.update': {
         const cur = this.needPiece(cmd.id);
-        if (typeof cmd.patch.characterId === 'string') this.needChar(cmd.patch.characterId);
+        // characterId の削除（null）はパッチのスキーマが拒否する。付け替えは「存在し、他の駒が持っていない」キャラにだけ
+        if (typeof cmd.patch.characterId === 'string' && cmd.patch.characterId !== cur.characterId) {
+          this.needChar(cmd.patch.characterId);
+          this.needFreeCharacter(cmd.patch.characterId, cur.id);
+        }
         const next = parseOrThrow(PieceSchema, applyPatch(cur, cmd.patch), 'piece');
         this.pieces.set(cmd.id, next);
         return { events: [{ type: 'piece.updated', piece: clone(next) }], result: { id: cmd.id } };

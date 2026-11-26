@@ -67,22 +67,27 @@ export const CharacterInputSchema = z
 export type CharacterInput = z.infer<typeof CharacterInputSchema>;
 
 const pieceFields = {
-  characterId: Id.optional(),
-  image: Sha256.optional(),
+  characterId: Id.describe(
+    'この駒のキャラクター（必須）。すべての駒は必ず 1 人のキャラクターに紐づき、キャラクターは駒を 0 または 1 個だけ持つ（サーバが強制）。' +
+      '存在しないキャラクター → NOT_FOUND、すでに駒を持つキャラクター → CONFLICT。キャラクターを削除すると駒も一緒に消える',
+  ),
+  image: Sha256.optional().describe('駒の画像。省略するとキャラクターの画像（それも無ければ名前の頭文字）で描くのが標準的な見せ方'),
   x: Num,
   y: Num,
   width: Num.positive(),
   height: Num.positive(),
   z: Num,
-  label: z.string().max(200).optional(),
+  label: z.string().max(200).optional().describe('駒に出す名前。省略するとキャラクター名で描くのが標準的な見せ方'),
   locked: z.boolean().optional(),
 };
-export const PieceSchema = z.object({ id: Id, ...pieceFields }).meta({ id: 'Piece' });
+export const PieceSchema = z
+  .object({ id: Id, ...pieceFields })
+  .meta({ id: 'Piece', description: '盤面に出ているキャラクター。キャラクターと 1 対 1（characterId 必須・同じキャラの駒は 1 個まで）。座標は盤面の外でもよい' });
 export type Piece = z.infer<typeof PieceSchema>;
 export const PieceInputSchema = z
   .object({ ...pieceFields })
   .partial({ width: true, height: true, z: true })
-  .meta({ id: 'PieceInput', description: 'width/height 省略時 1、z 省略時は最前面' });
+  .meta({ id: 'PieceInput', description: 'width/height 省略時 1、z 省略時は最前面。characterId は必須（キャラクターが駒を持っていなければ置ける）' });
 export type PieceInput = z.infer<typeof PieceInputSchema>;
 
 const panelFields = {
@@ -104,22 +109,43 @@ export const PanelInputSchema = z
   .meta({ id: 'PanelInput' });
 export type PanelInput = z.infer<typeof PanelInputSchema>;
 
-export const RectSchema = z.object({ x: Num, y: Num, width: Num.positive(), height: Num.positive() }).meta({ id: 'Rect' });
+export const ForegroundFitSchema = z.enum(['contain', 'cover']).meta({ id: 'ForegroundFit' });
+export const ForegroundAnchorSchema = z
+  .enum(['center', 'top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'])
+  .meta({ id: 'ForegroundAnchor' });
 
 export const MapStateSchema = z
   .object({
-    background: Sha256.optional(),
-    foreground: Sha256.optional(),
-    foregroundRect: RectSchema.optional(),
-    /** 1 マスのピクセル数（背景画像上） */
-    gridSize: Num.positive(),
+    background: Sha256.optional().describe(
+      '背景画像。盤面より後ろで、マップの表示領域（画面）全体に広がる画像。ズーム・パンには追従せず、表示領域をアスペクト比を保ったまま中央基準で埋める。' +
+        '盤面の外に置いた駒の後ろにも見える',
+    ),
+    foreground: Sha256.optional().describe(
+      '前景画像。盤面（width × height マス）に表示する画像。グリッドと駒はこの画像の上に重なる。当てはめ方は foregroundFit と foregroundAnchor。' +
+        '以前は background が盤面の画像、foreground が駒の上に重ねる画像だったが、意味を入れ替えた',
+    ),
+    foregroundFit: ForegroundFitSchema.optional().describe(
+      '前景画像を盤面に当てはめる方法（アスペクト比は常に保つ。引き伸ばさない）。省略時は contain。' +
+        'contain = 画像全体が盤面に収まり、余白が出る。cover = 短辺を盤面いっぱいに合わせ、はみ出した部分は切る（CSS の object-fit と同じ）',
+    ),
+    foregroundAnchor: ForegroundAnchorSchema.optional().describe(
+      '前景画像の基準点。contain で出る余白、cover で切り取る部分を、どちら寄せにするか（CSS の object-position 相当。top = 上端に寄せる、など）。省略時は center',
+    ),
+    gridSize: Num.positive().describe(
+      'グリッドの基準サイズ（ピクセル）。サーバも標準クライアントも描画には使わず、保存するだけの値（グリッド線は width × height のマスごとに引く）。' +
+        '以前は「1 マスのピクセル数（背景画像上）」と説明していたが、前景画像（盤面の画像）の寸法と結び付いた規則は無い',
+    ),
     gridColor: Color.optional(),
     showGrid: z.boolean(),
     /** マップの幅・高さ（グリッド単位） */
     width: Num.positive(),
     height: Num.positive(),
   })
-  .meta({ id: 'MapState' });
+  .meta({
+    id: 'MapState',
+    description:
+      'background = 画面全体の背景、foreground = 盤面の画像。座標・寸法はグリッド（マス）単位。古い foregroundRect は廃止（PUT /state や snapshot では無視され、map.update の patch に含めると BAD_REQUEST）',
+  });
 export type MapState = z.infer<typeof MapStateSchema>;
 
 export const ChatTabSchema = z.object({ id: Id, name: Name }).meta({ id: 'ChatTab' });

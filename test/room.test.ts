@@ -84,7 +84,8 @@ test('キャラ・駒: add/update/remove、駒の既定値と移動、null で�
   const pid = p.reply.result!.id!;
   let piece = room.exportState().pieces[0]!;
   assert.deepEqual([piece.width, piece.height, piece.z], [1, 1, 1]);
-  const p2 = await room.handle(pl.id, { type: 'piece.add', piece: { x: 0, y: 0 } });
+  const c2 = await room.handle(pl.id, { type: 'character.add', character: { name: '助手' } });
+  const p2 = await room.handle(pl.id, { type: 'piece.add', piece: { characterId: c2.reply.result!.id!, x: 0, y: 0 } });
   assert.equal(room.exportState().pieces[1]!.z, 2);
   assert.equal(p2.events[0]!.event.type, 'piece.added');
 
@@ -105,6 +106,120 @@ test('キャラ・駒: add/update/remove、駒の既定値と移動、null で�
   const rm = await room.handle(pl.id, { type: 'character.remove', id: cid });
   assert.deepEqual(rm.events.map((e) => e.event.type), ['character.removed', 'piece.removed']);
   assert.equal(room.exportState().pieces.length, 1);
+});
+
+async function twoChars(s: ReturnType<typeof setup>) {
+  const a = (await s.room.handle(s.pl.id, { type: 'character.add', character: { name: 'A' } })).reply.result!.id!;
+  const b = (await s.room.handle(s.pl.id, { type: 'character.add', character: { name: 'B' } })).reply.result!.id!;
+  return { a, b };
+}
+
+test('駒とキャラの 1 対 1: piece.add の拒否（キャラ無し・存在しない・2 つ目）', async () => {
+  const s = setup();
+  const { a } = await twoChars(s);
+  const code = async (cmd: unknown) => (await s.room.handle(s.pl.id, cmd)).reply.error?.code;
+  const seq = s.room.currentSeq;
+  assert.equal(await code({ type: 'piece.add', piece: { x: 0, y: 0 } }), 'BAD_REQUEST'); // characterId 必須
+  assert.equal(await code({ type: 'piece.add', piece: { characterId: 'ghost', x: 0, y: 0 } }), 'NOT_FOUND');
+  assert.equal((await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: a, x: 0, y: 0 } })).reply.ok, true);
+  assert.equal(await code({ type: 'piece.add', piece: { characterId: a, x: 3, y: 3 } }), 'CONFLICT'); // 2 個目
+  assert.equal(s.room.exportState().pieces.length, 1);
+  assert.equal(s.room.currentSeq, seq + 1); // 拒否された分は seq を進めない
+});
+
+test('駒とキャラの 1 対 1: piece.update の拒否（他キャラへの付け替え・characterId 削除）と許容（同じキャラ・空いているキャラ）', async () => {
+  const s = setup();
+  const { a, b } = await twoChars(s);
+  const c = (await s.room.handle(s.pl.id, { type: 'character.add', character: { name: 'C' } })).reply.result!.id!;
+  const pa = (await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: a, x: 0, y: 0 } })).reply.result!.id!;
+  const pb = (await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: b, x: 1, y: 1 } })).reply.result!.id!;
+  const up = async (id: string, patch: unknown) => (await s.room.handle(s.pl.id, { type: 'piece.update', id, patch })).reply;
+  assert.equal((await up(pa, { characterId: b })).error?.code, 'CONFLICT'); // 駒を持つ他のキャラへ
+  assert.equal((await up(pa, { characterId: null })).error?.code, 'BAD_REQUEST'); // 外す
+  assert.equal((await up(pa, { characterId: 'ghost' })).error?.code, 'NOT_FOUND');
+  assert.equal((await up(pa, { characterId: a, x: 9 })).ok, true); // 自分のキャラのまま
+  assert.equal((await up(pa, { characterId: c })).ok, true); // 駒を持たないキャラへの付け替えは 1 対 1 を壊さない
+  const st = s.room.exportState();
+  assert.deepEqual(st.pieces.map((p) => p.characterId).sort(), [b, c].sort());
+  assert.equal(st.pieces.find((p) => p.id === pb)!.characterId, b);
+});
+
+test('駒とキャラの 1 対 1: character.remove で駒も消え、そのキャラに駒を置き直せない', async () => {
+  const s = setup();
+  const { a } = await twoChars(s);
+  await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: a, x: 0, y: 0 } });
+  const rm = await s.room.handle(s.pl.id, { type: 'character.remove', id: a });
+  assert.deepEqual(rm.events.map((e) => e.event.type), ['character.removed', 'piece.removed']);
+  assert.equal(s.room.exportState().pieces.length, 0);
+  assert.equal((await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: a, x: 0, y: 0 } })).reply.error?.code, 'NOT_FOUND');
+  // 駒を下げる（piece.remove）ではキャラは残り、置き直せる
+  const { b } = await twoChars(s);
+  const pid = (await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: b, x: 0, y: 0 } })).reply.result!.id!;
+  await s.room.handle(s.pl.id, { type: 'piece.remove', id: pid });
+  assert.equal(s.room.exportState().characters.some((c) => c.id === b), true);
+  assert.equal((await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: b, x: 2, y: 2 } })).reply.ok, true);
+});
+
+test('PUT /state（replaceState）: キャラ無しの駒・存在しないキャラの駒・同じキャラの駒が複数、は拒否して状態を変えない', async () => {
+  const a = setup();
+  const { a: ca, b: cb } = await twoChars(a);
+  await a.room.handle(a.pl.id, { type: 'piece.add', piece: { characterId: ca, x: 0, y: 0 } });
+  await a.room.handle(a.pl.id, { type: 'piece.add', piece: { characterId: cb, x: 1, y: 0 } });
+  const good = JSON.parse(JSON.stringify(a.room.exportState()));
+  const b = setup();
+  assert.equal(b.room.replaceState(b.gm.id, good).reply.ok, true);
+
+  const piece = (over: Record<string, unknown>) => ({ ...good.pieces[0], id: 'extra', ...over });
+  const noChar = { ...good, pieces: [{ ...good.pieces[0], characterId: undefined }] };
+  const ghost = { ...good, pieces: [piece({ characterId: 'ghost' })] };
+  const dup = { ...good, pieces: [good.pieces[0], piece({})] };
+  const before = JSON.stringify(b.room.exportState());
+  const seq = b.room.currentSeq;
+  for (const [label, bad] of [['キャラ無し', noChar], ['存在しないキャラ', ghost], ['同じキャラが複数', dup]] as const) {
+    const r = b.room.replaceState(b.gm.id, bad);
+    assert.equal(r.reply.ok, false, label);
+    assert.equal(r.reply.error?.code, 'BAD_REQUEST', label);
+    assert.equal(r.events.length, 0, label);
+  }
+  assert.equal(JSON.stringify(b.room.exportState()), before);
+  assert.equal(b.room.currentSeq, seq);
+  // 初期 state から作る Room も同じ検査を通る
+  assert.throws(() => new Room(makeDeps().deps, { state: dup }), /more than one piece/);
+});
+
+test('MapState: foregroundFit / foregroundAnchor は省略可（省略時の解釈は contain / center）・不正値は拒否・null で既定に戻る', async () => {
+  const { room, gm } = setup();
+  const m0 = room.exportState().map;
+  assert.equal(m0.foregroundFit, undefined); // 省略 = contain
+  assert.equal(m0.foregroundAnchor, undefined); // 省略 = center
+  const up = async (patch: unknown) => (await room.handle(gm.id, { type: 'map.update', patch })).reply;
+  assert.equal((await up({ foreground: sha('f'), foregroundFit: 'cover', foregroundAnchor: 'bottom-right' })).ok, true);
+  let m = room.exportState().map;
+  assert.deepEqual([m.foreground, m.foregroundFit, m.foregroundAnchor], [sha('f'), 'cover', 'bottom-right']);
+  for (const a of ['center', 'top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']) {
+    assert.equal((await up({ foregroundAnchor: a })).ok, true, a);
+  }
+  assert.equal((await up({ foregroundFit: 'stretch' })).error?.code, 'BAD_REQUEST');
+  assert.equal((await up({ foregroundFit: 'fill' })).error?.code, 'BAD_REQUEST');
+  assert.equal((await up({ foregroundAnchor: 'middle' })).error?.code, 'BAD_REQUEST');
+  assert.equal((await up({ foregroundAnchor: 'TOP' })).error?.code, 'BAD_REQUEST');
+  m = room.exportState().map;
+  assert.equal(m.foregroundFit, 'cover'); // 拒否では変わらない
+  assert.equal((await up({ foregroundFit: null, foregroundAnchor: null })).ok, true);
+  m = room.exportState().map;
+  assert.deepEqual([m.foregroundFit, m.foregroundAnchor], [undefined, undefined]);
+});
+
+test('foregroundRect は廃止: map.update の patch に含めると BAD_REQUEST、PUT /state・初期 state では無視（出力に残らない）', async () => {
+  const { room, gm } = setup();
+  const rect = { x: 1, y: 1, width: 2, height: 2 };
+  assert.equal((await room.handle(gm.id, { type: 'map.update', patch: { foregroundRect: rect } })).reply.error?.code, 'BAD_REQUEST');
+  assert.equal('foregroundRect' in room.exportState().map, false);
+  const old = JSON.parse(JSON.stringify(room.exportState()));
+  old.map.foregroundRect = rect;
+  assert.equal(room.replaceState(gm.id, old).reply.ok, true);
+  assert.equal('foregroundRect' in room.exportState().map, false);
+  assert.equal('foregroundRect' in new Room(makeDeps().deps, { state: old }).exportState().map, false);
 });
 
 test('パネル・マップ・タブ', async () => {
