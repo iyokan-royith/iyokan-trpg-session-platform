@@ -25,6 +25,7 @@ const png = (() => {
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(pixels)), pngChunk('IEND', Buffer.alloc(0))]);
 })();
 const evidence = join(process.cwd(), 'docs', 'evidence');
+async function mapAction(page, menu, action) { const summary=page.locator('.map-action-menu summary', { hasText: menu }); if (!(await summary.evaluate(el=>el.parentElement.open))) await summary.click(); await page.getByRole('button', { name: action }).click(); }
 
 test('v0 room flow: GM, PL, spectator, map, chat, backup and OBS', async ({ browser, baseURL }) => {
   await mkdir(evidence, { recursive: true });
@@ -84,16 +85,17 @@ test('v0 room flow: GM, PL, spectator, map, chat, backup and OBS', async ({ brow
     await expect(pl.getByRole('heading', { name: 'Astra' })).toBeVisible();
 
     // Create/map controls are exercised as persisted state and observed by both clients.
-    await gm.getByRole('button', { name: '駒を追加' }).click();
+    await mapAction(gm, '追加', '駒を追加');
     await expect(gm.getByText(/駒 1/)).toBeVisible();
     await expect(pl.getByText(/駒 1/)).toBeVisible();
-    await gm.getByRole('button', { name: 'パネルを追加' }).click();
+    await mapAction(gm, '追加', 'パネルを追加');
     await expect(gm.getByText(/パネル 1/)).toBeVisible();
     await expect(pl.getByText(/パネル 1/)).toBeVisible();
 
     // Upload an actual PNG as a room background; the asset is served back by hash.
     const fileInput = gm.getByLabel('画像をアップロード');
     await fileInput.setInputFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: png });
+    await gm.locator('.map-action-menu summary', { hasText: 'マップ設定' }).click();
     const imageLayer = gm.getByLabel('画像を背景/前景に設定');
     await expect(imageLayer.locator('option')).toHaveCount(3);
     await imageLayer.selectOption({ index: 1 });

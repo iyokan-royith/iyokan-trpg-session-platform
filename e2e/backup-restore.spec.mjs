@@ -13,6 +13,8 @@ const png = (() => { const w=32,h=20,ihdr=Buffer.alloc(13);ihdr.writeUInt32BE(w,
 // Source: https://docs.ccfolia.com/developer-api/clipboard-api.md
 const officialCcfoliaExample = { kind: 'character', data: { name: 'Chicken' } };
 
+async function mapAction(page, menu, action) { const summary=page.locator('.map-action-menu summary', { hasText: menu }); if (!(await summary.evaluate(el=>el.parentElement.open))) await summary.click(); await page.getByRole('button', { name: action }).click(); }
+
 async function createRoom(baseURL, name) {
   const response = await fetch(`${baseURL}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, system: 'DiceBot' }) });
   const created = await response.json();
@@ -51,10 +53,11 @@ test('PNG room exports and imports through UI; IndexedDB restores to a new room;
     await gm.getByRole('button', { name: '取り込む', exact: true }).click();
     await expect(gm.getByRole('heading', { name: 'Chicken' })).toBeVisible();
 
-    await gm.getByRole('button', { name: '駒を追加' }).click();
-    await gm.getByRole('button', { name: 'パネルを追加' }).click();
+    await mapAction(gm, '追加', '駒を追加');
+    await mapAction(gm, '追加', 'パネルを追加');
     const fileInput = gm.getByLabel('画像をアップロード');
     await fileInput.setInputFiles({ name: 'acceptance.png', mimeType: 'image/png', buffer: png });
+    await gm.locator('.map-action-menu summary', { hasText: 'マップ設定' }).click();
     const layer = gm.getByLabel('画像を背景/前景に設定');
     await expect(layer.locator('option')).toHaveCount(3);
     await layer.selectOption({ index: 1 });
@@ -63,6 +66,7 @@ test('PNG room exports and imports through UI; IndexedDB restores to a new room;
     await expect(gm.getByText('Backup chat survives')).toBeVisible();
     await expect(gm.getByText(/控えを保存しました/)).toBeVisible({ timeout: 15_000 });
 
+    await gm.locator('.map-action-menu summary', { hasText: '…' }).click();
     const downloadPromise = gm.waitForEvent('download');
     await gm.getByRole('button', { name: 'JSONを書き出す' }).click();
     const download = await downloadPromise;
