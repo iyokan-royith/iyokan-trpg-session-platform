@@ -129,6 +129,33 @@ dialog.wide label.f { display: grid; gap: 2px; }
 dialog.wide .rows > .row { margin-top: 4px; }
 dialog.wide textarea { width: 100%; }
 .sys-pick select { width: 100%; }
+/* 控えと復元・OBS 用 URL（S4） */
+.obs-url { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+.obs-url input[type=text] { width: 100%; }
+.obs-part { white-space: nowrap; }
+#rooms-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#rooms-list details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--bg); }
+.badge.ok { background: #dff3df; border-color: #8cc58c; color: #1d4d1d; }
+.badge.ng { background: #fbe0e0; border-color: #d99; color: #6b1d1d; }
+@media (prefers-color-scheme: dark) { .badge.ok { background: #1f3a1f; color: #bfe8bf; } .badge.ng { background: #4a2323; color: #ffc9c9; } }
+select[data-restore] { display: block; width: 100%; }
+/* OBS 観戦表示（?view=obs）: 背景は透明。操作 UI は出さない */
+html.obs, html.obs body { background: transparent !important; color-scheme: normal; overflow: hidden; }
+#obs { position: fixed; inset: 0; color: #f7f7f7; }
+#obs-status { position: absolute; top: 8px; right: 8px; z-index: 5; margin: 0; padding: 3px 8px; border-radius: 4px; background: #111a; font-size: 12px; }
+#obs-stage { position: absolute; inset: 0; }
+.obs-board { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: transparent; }
+#obs-chat { position: absolute; left: 8px; bottom: 8px; width: min(42vw, 560px); max-height: 46%; overflow: hidden; padding: 6px 10px; border-radius: 6px; background: #080a0dcc; display: flex; flex-direction: column; justify-content: flex-end; text-shadow: 0 1px 2px #000; }
+#obs-chat.nobg { background: transparent; }
+#obs-messages { list-style: none; margin: 0; padding: 0; }
+.obs-msg { margin: 3px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.obs-head { font-weight: 700; margin-right: 6px; }
+.obs-masked { opacity: .75; font-style: italic; }
+.obs-dice { display: block; font-weight: 700; white-space: pre-wrap; }
+.obs-dice[data-outcome=success] { color: #7ee07e; }
+.obs-dice[data-outcome=failure] { color: #ff8f8f; }
+.obs-dice[data-outcome=critical] { color: #ffd84d; }
+.obs-dice[data-outcome=fumble] { color: #d9a0ff; }
 @media (max-width: 800px) { .play { grid-template-columns: 1fr; grid-template-rows: auto minmax(360px, 1fr); overflow: auto; } .chat { border-left: 0; border-top: 1px solid var(--line); } .left { overflow: visible; } }
 </style>
 </head>
@@ -163,6 +190,21 @@ dialog.wide textarea { width: 100%; }
     <p>GM のリンクで入り、PL と観戦のリンクを配ってください。リンクには権限トークンが入っています。</p>
     <div id="invites"></div>
   </section>
+  <section id="restore" class="card stack" aria-labelledby="h-restore">
+    <h2 id="h-restore">4. 控えから復元（新しい部屋を作ります）</h2>
+    <p class="hint">サーバの部屋はメモリ上だけで、サーバが止まると消えます。書き出した JSON ファイル、またはこのブラウザの自動控え（GM が部屋にいる間に IndexedDB へ保存）から、<strong>新しい部屋</strong>を作って画像ごと戻せます。元の部屋の ID や招待トークンは引き継ぎません。</p>
+    <div id="restore-picker"></div>
+    <p id="restore-error" class="error" role="alert" hidden></p>
+    <div id="restore-ready" class="stack" hidden>
+      <p id="restore-summary"></p>
+      <div class="row"><button id="restore-go" type="button" class="primary">この内容で新しい部屋を作って復元</button><span id="restore-progress" class="hint" role="status"></span></div>
+    </div>
+  </section>
+  <section id="rooms" class="card stack" aria-labelledby="h-rooms" hidden>
+    <h2 id="h-rooms">作った部屋（このブラウザの記録）</h2>
+    <p class="hint">招待リンク（トークン）はこのブラウザの localStorage に残っています。サーバが止まった部屋は「終了」と出ます。</p>
+    <ul id="rooms-list"></ul>
+  </section>
 </main>
 
 <!-- 入室前: 表示名の入力 -->
@@ -182,6 +224,8 @@ dialog.wide textarea { width: 100%; }
     <span id="room-meta" class="hint"></span>
     <span id="conn-status" class="badge" role="status">未接続</span>
     <span class="grow"></span>
+    <span id="backup-state" class="badge" role="status" hidden>控え: —</span>
+    <button id="btn-backup" type="button" title="JSON の書き出し、控えからの復元（GM）、OBS 用 URL（GM）">控え・OBS</button>
     <button id="btn-resync" type="button" title="接続を切って snapshot を取り直す（同じ参加者として戻ります）">再接続</button>
     <button id="btn-room-settings" type="button" hidden title="部屋名と BCDice システムを変更します（GM のみ）">部屋の設定</button>
     <button id="btn-rename" type="button">名前を変更</button>
@@ -262,6 +306,13 @@ dialog.wide textarea { width: 100%; }
       </form>
     </section>
   </main>
+</div>
+
+<!-- OBS 観戦表示（?view=obs）。操作 UI は置かない -->
+<div id="obs" hidden>
+  <p id="obs-status" role="status"></p>
+  <div id="obs-stage"><div id="obs-board" class="obs-board" aria-label="マップ"></div></div>
+  <section id="obs-chat" aria-label="チャット"><ol id="obs-messages" aria-live="polite"></ol></section>
 </div>
 
 <script type="module">
@@ -438,6 +489,298 @@ function convertCcfolia(text) {
 }
 
 // ============================================================
+// 2d. 控えと復元の核（S4。純粋な関数と IndexedDB。画面に依存しない）
+//   使う spec: GET /api/rooms/{id}/state（RoomState = version/room/map/characters/pieces/panels/tabs/messages/images。全ロール可）、
+//   GET .../images/{hash}（生バイト）、POST /api/rooms（部屋作成）、POST .../images（GM・PL）、PUT .../state（GM のみ。接続中の全員に state.replaced）。
+//   復元の順序: 部屋を作る → 画像を先に再アップロード → PUT /state（サーバは未登録画像を参照する state も拒否せず、
+//   PUT のあと state.images は「登録済みかつ参照中」の画像だけに絞られる。実測。spec には無い → G15・G32）。
+//   ※ 控えファイルの形式そのものは spec に無い（G32）。このクライアントの形式:
+//     { format: 'trpg-standalone-backup', version: 1, exportedAt, state: RoomState, images: { [hash]: { mime, data(base64) } } }
+//     招待トークンは含めない（RoomState にトークンは無く、このファイルにも書かない）。
+// ============================================================
+const BACKUP_FORMAT = 'trpg-standalone-backup';
+const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+const shortHash = (hsh) => `${String(hsh).slice(0, 8)}…`;
+const bearer = (token) => `Bearer ${token}`;
+
+function b64encode(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function b64decode(text) {
+  if (typeof text !== 'string' || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(text)) throw new Error('base64 が壊れています');
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+/** SHA-256 の 16 進。crypto.subtle が無い環境では undefined（その場合ハッシュ照合は省く） */
+async function sha256Hex(bytes) {
+  if (!globalThis.crypto?.subtle) return undefined;
+  const d = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(d)].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+/** 画像の種類を先頭バイトから推定（GET /images の Content-Type が許可 5 種でなかったときの予備。G32） */
+function sniffMime(b) {
+  const at = (i, s) => [...s].every((c, k) => b[i + k] === c.charCodeAt(0));
+  if (b[0] === 0x89 && at(1, 'PNG')) return 'image/png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (at(0, 'GIF8')) return 'image/gif';
+  if (at(0, 'RIFF') && at(8, 'WEBP')) return 'image/webp';
+  if (new TextDecoder().decode(b.subarray(0, 512)).includes('<svg')) return 'image/svg+xml';
+  return undefined;
+}
+/** state が参照している画像の hash（背景・前景・キャラ・駒・パネル） */
+function referencedHashes(state) {
+  const set = new Set([state.map?.background, state.map?.foreground, ...(state.characters ?? []).map((c) => c.image), ...(state.pieces ?? []).map((p) => p.image), ...(state.panels ?? []).map((p) => p.image)]);
+  set.delete(undefined); set.delete(null);
+  return set;
+}
+const readJson = async (res) => { try { return JSON.parse(await res.text()); } catch { return undefined; } };
+const errText = (res, body) => (body?.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${res.status}`);
+
+/** 画像 1 枚の実体を取得（imageUrl は ?token= 付き）。mime は Content-Type（許可 5 種のとき）か先頭バイトから決める */
+async function fetchImageBytes(hsh) {
+  let res;
+  try { res = await fetch(imageUrl(hsh)); } catch (e) { throw new Error(`画像 ${shortHash(hsh)} を取得できません（${e.message}）`); }
+  if (!res.ok) throw new Error(`画像 ${shortHash(hsh)} を取得できません（HTTP ${res.status}）。サーバから失われた可能性があります`);
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  let mime = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (!IMAGE_TYPES.includes(mime)) mime = sniffMime(bytes);
+  if (!mime) throw new Error(`画像 ${shortHash(hsh)} の種類を判別できません`);
+  return { mime, bytes };
+}
+/** state の参照画像＋state.images の実体を集める。cache（hash → {mime, bytes}）に無いものだけ取得する */
+async function gatherImages(state, cache) {
+  const need = referencedHashes(state);
+  for (const m of state.images ?? []) need.add(m.hash);
+  const out = new Map();
+  for (const hsh of need) {
+    let ent = cache.get(hsh);
+    if (!ent) { ent = await fetchImageBytes(hsh); cache.set(hsh, ent); }
+    out.set(hsh, ent);
+  }
+  return out;
+}
+/** 控えオブジェクト（ファイルにも IndexedDB にも同じものを入れる）。state.images は実体のある画像だけにそろえる */
+function buildBackup(state, imgMap) {
+  const images = {}, metas = [];
+  for (const [hsh, { mime, bytes }] of imgMap) { images[hsh] = { mime, data: b64encode(bytes) }; metas.push({ hash: hsh, mime, size: bytes.length }); }
+  return { format: BACKUP_FORMAT, version: 1, exportedAt: new Date().toISOString(), state: { ...state, images: metas }, images };
+}
+/** GET /state（Bearer）で今の状態を取り、画像の実体を足して控えにする */
+async function exportRoomBackup(cache) {
+  const res = await fetch(`${server}/api/rooms/${encodeURIComponent(roomId)}/state`, { headers: { Authorization: bearer(roomToken) } });
+  const body = await readJson(res);
+  if (!res.ok) throw new Error(`状態を取得できませんでした: ${errText(res, body)}`);
+  return buildBackup(body, await gatherImages(body, cache));
+}
+const backupFileName = (name, id) => `otehon-backup-${(name || id).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 40)}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`;
+function downloadJson(obj, filename) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' }));
+  const a = h('a', { href: url, download: filename, hidden: true });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+/**
+ * 控え（ファイルから読んだ JSON・IndexedDB の中身）の検査。壊れていれば何がおかしいかを日本語で投げる。
+ * 戻り値: { state, images: Map(hash → {mime, bytes}) }。state が参照する画像と state.images の全部に実体が要る。
+ * 形式の違い: format が無くても、version=1 と state・images の形が合えば受ける（同梱 UI の控えファイルもこの形。G32）
+ */
+async function validateBackup(raw) {
+  if (!isObj(raw)) throw new Error('控えではありません（JSON のオブジェクトではありません）');
+  if (raw.format !== undefined && raw.format !== BACKUP_FORMAT) throw new Error(`控えの形式が違います（format: ${String(raw.format).slice(0, 40)}）`);
+  if (raw.version !== 1) throw new Error(`未対応の version です（${raw.version === undefined ? 'version がありません' : `version: ${String(raw.version).slice(0, 20)}`}）。控えファイルではないかもしれません`);
+  const st = raw.state;
+  if (!isObj(st)) throw new Error('state（部屋の状態）がありません');
+  if (st.version !== 1) throw new Error(`state.version が 1 ではありません（${String(st.version).slice(0, 20)}）`);
+  if (!isObj(st.room) || typeof st.room.name !== 'string' || typeof st.room.system !== 'string' || !st.room.system) throw new Error('state.room（部屋名・システム）が壊れています');
+  if (!isObj(st.map) || !(st.map.width > 0) || !(st.map.height > 0)) throw new Error('state.map（マップ）が壊れています');
+  for (const k of ['characters', 'pieces', 'panels', 'tabs', 'messages', 'images']) if (!Array.isArray(st[k])) throw new Error(`state.${k} が配列ではありません`);
+  if (st.tabs.length < 1) throw new Error('state.tabs が空です（チャットのタブが 1 枚以上要ります）');
+  if (!isObj(raw.images)) throw new Error('images（画像の実体）がありません');
+  const need = referencedHashes(st);
+  for (const m of st.images) { if (!isObj(m) || typeof m.hash !== 'string') throw new Error('state.images の要素が壊れています'); need.add(m.hash); }
+  const missing = [...need].filter((hsh) => !isObj(raw.images[hsh]));
+  if (missing.length > 0) throw new Error(`画像が ${missing.length} 枚欠けています（${missing.slice(0, 3).map(shortHash).join('、')}${missing.length > 3 ? ' ほか' : ''}）。画像ごと書き出したファイルを使ってください`);
+  const images = new Map();
+  for (const hsh of need) {
+    const e = raw.images[hsh];
+    if (!/^[0-9a-f]{64}$/.test(hsh)) throw new Error(`画像の hash が不正です（${String(hsh).slice(0, 20)}）`);
+    if (!IMAGE_TYPES.includes(e.mime)) throw new Error(`画像 ${shortHash(hsh)} の種類が使えません（${String(e.mime).slice(0, 30)}）`);
+    let bytes;
+    try { bytes = b64decode(e.data); } catch (err) { throw new Error(`画像 ${shortHash(hsh)} が壊れています（${err.message}）`); }
+    const real = await sha256Hex(bytes);
+    if (real !== undefined && real !== hsh) throw new Error(`画像 ${shortHash(hsh)} の中身がハッシュと一致しません（ファイルが壊れているか、書き換えられています）`);
+    const meta = st.images.find((m) => m.hash === hsh);
+    if (meta && meta.size !== bytes.length) throw new Error(`画像 ${shortHash(hsh)} の大きさが state.images と一致しません`);
+    images.set(hsh, { mime: e.mime, bytes });
+  }
+  return { state: { ...st, images: [...images].map(([hsh, v]) => ({ hash: hsh, mime: v.mime, size: v.bytes.length })) }, images };
+}
+/** 「部屋名／キャラ n／駒 n…」の 1 行 */
+function describeBackup({ state, images }) {
+  const bytes = [...images.values()].reduce((a, v) => a + v.bytes.length, 0);
+  return `「${state.room.name || '（名前なし）'}」（${state.room.system}）— キャラクター ${state.characters.length}・駒 ${state.pieces.length}・パネル ${state.panels.length}・発言 ${state.messages.length}・画像 ${images.size} 枚（${Math.ceil(bytes / 1024)} KB）`;
+}
+
+/** 画像を先に登録 → PUT /state。同じ部屋に何度でも流し込める（GM のトークンが要る） */
+async function restoreToRoom(srv, id, gmToken, { state, images }, progress = () => {}) {
+  let n = 0;
+  for (const [hsh, { mime, bytes }] of images) {
+    progress(`画像を登録しています（${++n}/${images.size}）…`);
+    let res;
+    try { res = await fetch(`${srv}/api/rooms/${encodeURIComponent(id)}/images`, { method: 'POST', headers: { Authorization: bearer(gmToken), 'Content-Type': mime }, body: bytes }); }
+    catch (e) { throw new Error(`画像 ${shortHash(hsh)} を登録できませんでした（${e.message}）`); }
+    const body = await readJson(res);
+    if (!res.ok) throw new Error(`画像 ${shortHash(hsh)} を登録できませんでした: ${errText(res, body)}`);
+    if (body?.hash !== hsh) throw new Error(`画像 ${shortHash(hsh)} の登録結果が合いません（サーバのハッシュ ${shortHash(body?.hash ?? '?')}）`);
+  }
+  progress('部屋の状態を流し込んでいます…');
+  let res;
+  try { res = await fetch(`${srv}/api/rooms/${encodeURIComponent(id)}/state`, { method: 'PUT', headers: { Authorization: bearer(gmToken), 'Content-Type': 'application/json' }, body: JSON.stringify(state) }); }
+  catch (e) { throw new Error(`状態を流し込めませんでした（${e.message}）`); }
+  const body = await readJson(res);
+  if (!res.ok) throw new Error(`状態を流し込めませんでした: ${errText(res, body)}`);
+}
+/** 新しい部屋を作って流し込む。失敗しても部屋は残るので、error.created に作った部屋（roomId・tokens）を付けて投げる */
+async function restoreAsNewRoom(parsed, progress = () => {}) {
+  progress('新しい部屋を作っています…');
+  const { name, system } = parsed.state.room;
+  const created = await api('POST', '/api/rooms', { ...(name ? { name } : {}), system });
+  rememberRoom({ server, roomId: created.roomId, name: name || '', tokens: created.tokens, createdAt: Date.now() });
+  try { await restoreToRoom(server, created.roomId, created.tokens.gm, parsed, progress); }
+  catch (e) { e.created = created; throw e; }
+  return created;
+}
+
+// ---------- IndexedDB の控え（G32）。meta（一覧用の小さい記録）と data（中身）を分け、一覧で中身を読まないようにする ----------
+//   注意: file:// で開いたページの IndexedDB は、サーバから配られる同梱 UI（http://…）の IndexedDB とは別の領域（実測）。互いの控えは見えない。
+const IDB_NAME = 'standalone-backups', IDB_KEEP = 12;
+const backupKey = (srv, id) => `${srv}|${id}`;
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) { reject(new Error('この環境では IndexedDB が使えません')); return; }
+    let r;
+    try { r = indexedDB.open(IDB_NAME, 1); } catch (e) { reject(new Error(`IndexedDB を開けません（${e.message}）`)); return; }
+    r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'key' }); r.result.createObjectStore('data', { keyPath: 'key' }); };
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error ?? new Error('IndexedDB を開けません'));
+    r.onblocked = () => reject(new Error('IndexedDB がブロックされています'));
+  });
+}
+const idbReq = (req) => new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error ?? new Error('IndexedDB の操作に失敗しました')); });
+const idbDone = (t) => new Promise((resolve, reject) => { t.oncomplete = () => resolve(); t.onerror = t.onabort = () => reject(t.error ?? new Error('IndexedDB の保存に失敗しました')); });
+async function idbSave(key, meta, backup) {
+  const db = await idbOpen();
+  try {
+    const t = db.transaction(['meta', 'data'], 'readwrite');
+    t.objectStore('meta').put({ key, ...meta }); t.objectStore('data').put({ key, backup });
+    const all = await idbReq(t.objectStore('meta').getAll()); // 古いものから消して IDB_KEEP 件に収める
+    for (const old of all.sort((a, b) => b.savedAt - a.savedAt).slice(IDB_KEEP)) { t.objectStore('meta').delete(old.key); t.objectStore('data').delete(old.key); }
+    await idbDone(t);
+  } finally { db.close(); }
+}
+async function idbList() {
+  const db = await idbOpen();
+  try { return (await idbReq(db.transaction('meta').objectStore('meta').getAll())).sort((a, b) => b.savedAt - a.savedAt); } finally { db.close(); }
+}
+async function idbLoad(key) {
+  const db = await idbOpen();
+  try { return (await idbReq(db.transaction('data').objectStore('data').get(key)))?.backup; } finally { db.close(); }
+}
+async function idbDelete(key) {
+  const db = await idbOpen();
+  try { const t = db.transaction(['meta', 'data'], 'readwrite'); t.objectStore('meta').delete(key); t.objectStore('data').delete(key); await idbDone(t); } finally { db.close(); }
+}
+const fmtDateTime = (ms) => new Date(ms).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// ---------- 作った部屋の一覧（localStorage。I3）。招待トークンもこのブラウザの localStorage に残る ----------
+const ROOMS_KEY = 'standalone.rooms', ROOMS_KEEP = 30;
+function loadRooms() { try { const v = JSON.parse(local.get(ROOMS_KEY) ?? '[]'); return Array.isArray(v) ? v.filter((r) => isObj(r) && r.roomId && isObj(r.tokens)) : []; } catch { return []; } }
+function rememberRoom(entry) {
+  const rest = loadRooms().filter((r) => !(r.server === entry.server && r.roomId === entry.roomId));
+  local.set(ROOMS_KEY, JSON.stringify([entry, ...rest].slice(0, ROOMS_KEEP)));
+}
+function forgetRoom(srv, id) { local.set(ROOMS_KEY, JSON.stringify(loadRooms().filter((r) => !(r.server === srv && r.roomId === id)))); }
+function savedSpectatorToken(srv, id) { return loadRooms().find((r) => r.server === srv && r.roomId === id)?.tokens.spectator; }
+
+// ---------- 控えの選択部品（ファイル or IndexedDB 一覧）。入口と部屋内の両方で使う ----------
+/** onPick(parsed) は検査済みの控え。壊れていれば onError(メッセージ)。select は選択中の IndexedDB キー */
+function backupPicker({ onPick, onError, preselectRoom }) {
+  const info = h('p', { class: 'hint', role: 'status' });
+  const file = h('input', { type: 'file', accept: 'application/json,.json', 'data-restore': 'file', 'aria-label': '控えの JSON ファイル' });
+  const list = h('select', { size: 4, 'data-restore': 'idb-list', 'aria-label': 'このブラウザの控え（IndexedDB）' });
+  const load = h('button', { type: 'button', 'data-restore': 'idb-load', disabled: true }, 'この控えを読み込む');
+  const del = h('button', { type: 'button', 'data-restore': 'idb-delete', disabled: true }, '控えを削除');
+  const guard = async (fn) => { try { onError(''); return await fn(); } catch (e) { onError(e.message); return undefined; } };
+  file.addEventListener('change', () => guard(async () => {
+    const f0 = file.files?.[0]; if (!f0) return;
+    let raw;
+    try { raw = JSON.parse(await f0.text()); } catch (e) { file.value = ''; throw new Error(`${f0.name} は JSON として読めません（${e.message}）`); }
+    const parsed = await validateBackup(raw).catch((e) => { throw new Error(`${f0.name}: ${e.message}`); });
+    file.value = ''; onPick(parsed, f0.name);
+  }));
+  const sync = () => { load.disabled = del.disabled = !list.value; };
+  list.addEventListener('change', sync);
+  load.addEventListener('click', () => guard(async () => {
+    const raw = await idbLoad(list.value);
+    if (!raw) throw new Error('控えが見つかりません（消えたようです）');
+    onPick(await validateBackup(raw).catch((e) => { throw new Error(`控えが壊れています: ${e.message}`); }), '控え');
+  }));
+  del.addEventListener('click', () => guard(async () => { await idbDelete(list.value); await refresh(); }));
+  async function refresh() {
+    try {
+      const rows = await idbList();
+      list.replaceChildren(...rows.map((m) => h('option', { value: m.key, selected: preselectRoom !== undefined && m.roomId === preselectRoom }, `${fmtDateTime(m.savedAt)} 保存 — ${m.name || '（名前なし）'}（${m.roomId}・画像 ${m.images} 枚・発言 ${m.messages}）`)));
+      info.textContent = rows.length ? `${rows.length} 件の控えがあります（GM が部屋にいる間、自動で保存されます）` : 'このブラウザにはまだ控えがありません';
+      sync();
+    } catch (e) { list.replaceChildren(); info.textContent = `IndexedDB の控えを読めません: ${e.message}`; }
+  }
+  void refresh();
+  return {
+    refresh,
+    el: h('div', { class: 'stack', 'data-restore': 'picker' },
+      h('div', { class: 'row' }, h('label', {}, 'ファイルから: '), file),
+      h('div', { class: 'stack' }, h('strong', {}, 'このブラウザの控え（IndexedDB）から'), list, h('div', { class: 'row' }, load, del), info),
+      h('p', { class: 'note' }, '※ file:// で開いたこのファイルの IndexedDB は、サーバから配られる同梱 UI（http://…）の IndexedDB とは別の領域です。互いの控えは見えません。持ち運ぶときは JSON ファイルを使ってください。')),
+  };
+}
+
+// ---------- OBS 用 URL（?view=obs。観戦トークンで開く） ----------
+//   観戦トークンは部屋作成の応答でしか手に入らない（GM の URL には GM トークンだけ。G33）ので、
+//   作った部屋の一覧に無いときは観戦の招待リンクを貼ってもらう
+const OBS_PARTS = [['map', 'マップ全体'], ['bg', '背景'], ['grid', 'グリッド'], ['pieces', '駒'], ['panels', 'パネル'], ['fg', '前景'], ['chat', 'チャット']];
+function tokenFromPaste(text) {
+  const s = text.trim();
+  if (!s) return '';
+  try { const t = new URL(s).searchParams.get('token'); if (t) return t; } catch { /* URL でなければトークンそのもの */ }
+  return s;
+}
+function obsUrlRow(srv, id, spectatorToken) {
+  const off = new Set();
+  let token = spectatorToken ?? '';
+  const url = h('input', { type: 'text', readOnly: true, 'data-obs': 'url', 'aria-label': 'OBS 用 URL', onfocus: (e) => e.target.select() });
+  const fb = h('span', { class: 'hint' });
+  const tokIn = spectatorToken ? null : h('input', { type: 'text', 'data-obs': 'token', class: 'grow', autocomplete: 'off', placeholder: '観戦の招待リンク（または観戦トークン）を貼り付け', 'aria-label': '観戦トークン' });
+  const refresh = () => {
+    if (tokIn) token = tokenFromPaste(tokIn.value);
+    const q = new URLSearchParams({ view: 'obs', server: srv, room: id, token });
+    for (const k of off) q.set(k, '0');
+    url.value = token ? `${selfBase}?${q}` : '';
+    url.placeholder = token ? '' : '観戦トークンを入れると URL ができます';
+  };
+  tokIn?.addEventListener('input', refresh);
+  const boxes = OBS_PARTS.map(([k, label]) => h('label', { class: 'obs-part' }, h('input', { type: 'checkbox', checked: true, 'data-obs-part': k, onchange: (e) => { e.target.checked ? off.delete(k) : off.add(k); refresh(); } }), ` ${label}`));
+  refresh();
+  return h('div', { class: 'obs-url stack', 'data-role': 'obs' },
+    h('div', {}, h('strong', {}, 'OBS 用 URL'), ' ', h('span', { class: 'hint' }, '背景が透過する観戦表示。OBS のブラウザソースに貼ります。観戦トークンで開きます（秘話・シークレットは出ません）。')),
+    tokIn ? h('div', { class: 'row' }, tokIn) : null,
+    h('div', { class: 'row' }, h('span', { class: 'grow' }, url),
+      h('button', { type: 'button', 'data-obs': 'copy', onclick: async () => { if (!url.value) { fb.textContent = '観戦トークンがありません'; return; } try { await navigator.clipboard.writeText(url.value); fb.textContent = 'コピーしました'; } catch { url.select(); fb.textContent = 'コピーできませんでした。選択したので Ctrl+C してください'; } } }, 'コピー'), fb),
+    h('div', { class: 'row' }, h('span', { class: 'hint' }, '表示する:'), ...boxes));
+}
+
+// ============================================================
 // 3. 状態の更新（使う spec: events.json の RoomEvent 全種。更新系は「更新後の完全なオブジェクト」を運ぶので差し替えるだけ）
 // ============================================================
 const upsert = (list, item) => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]);
@@ -486,11 +829,12 @@ function createConnection({ roomId, token, name, pid, onChange }) {
   let cs;                  // 最新の状態（snapshot を受けるまで undefined）
   let status = 'idle';     // idle | connecting | open | reconnecting | closed
   let closedMessage;       // status === 'closed' の理由
+  let closedCode;          // その close コード（部屋が終了したか等の判定用）
   let lastError;           // 利用者に見せてよい直近のエラー
   let attempt = 0, retryTimer, stopped = false, nextReq = 1;
   const pending = new Map(); // reqId → { resolve, reject, timer }
 
-  const emit = (ev) => onChange({ status, cs, closedMessage, lastError }, ev);
+  const emit = (ev) => onChange({ status, cs, closedMessage, closedCode, lastError }, ev);
 
   function url() {
     const q = new URLSearchParams({ token });
@@ -513,7 +857,7 @@ function createConnection({ roomId, token, name, pid, onChange }) {
       ws = undefined;
       failPending(new Error('接続が切れました'));
       if (TERMINAL_CLOSES[ev.code]) { // 再接続しても無駄なコード
-        stopped = true; status = 'closed'; closedMessage = TERMINAL_CLOSES[ev.code]; emit(); return;
+        stopped = true; status = 'closed'; closedMessage = TERMINAL_CLOSES[ev.code]; closedCode = ev.code; emit(); return;
       }
       if (!stopped) scheduleRetry();
     };
@@ -640,6 +984,7 @@ function mountEntrance() {
       const name = $('#room-name').value.trim();
       const res = await api('POST', '/api/rooms', { ...(name ? { name } : {}), system });
       $('#create-status').textContent = '';
+      rememberRoom({ server, roomId: res.roomId, name, tokens: res.tokens, createdAt: Date.now() });
       showInvites(res, name);
     } catch (e) {
       $('#create-status').className = 'error';
@@ -647,25 +992,75 @@ function mountEntrance() {
     } finally { btn.disabled = false; }
   });
 
-  /** 3 種のトークンを、このファイル自身への招待リンクにして見せる（G7: 形式は独自） */
-  function showInvites(res, name) {
+  /** 3 種のトークンを、このファイル自身への招待リンクにして見せる（G7: 形式は独自）。最後に OBS 用 URL（S4） */
+  function inviteRows(srv, id, tokens) {
     const rows = [['gm', 'GM（管理者）', '自分用。タブの管理などができます。'], ['pl', 'PL（プレイヤー）', '発言・ダイスができます。'], ['spectator', '観戦', '読み取り専用。']];
-    $('#invites').replaceChildren(
-      h('p', {}, `「${name || '（名前なし）'}」を作りました。`),
-      ...rows.map(([role, label, hint]) => {
-        const url = inviteUrl(server, res.roomId, res.tokens[role]);
-        const input = h('input', { type: 'text', readOnly: true, value: url, 'aria-label': `${label}の招待リンク`, onfocus: (e) => e.target.select() });
-        const fb = h('span', { class: 'hint' });
-        const copy = h('button', { type: 'button', onclick: async () => {
-          try { await navigator.clipboard.writeText(url); fb.textContent = 'コピーしました'; } catch { input.select(); fb.textContent = 'コピーできませんでした。選択したので Ctrl+C してください'; }
-        } }, 'コピー');
-        return h('div', { class: 'invite', 'data-role': role },
-          h('strong', {}, label), ' ', h('span', { class: 'hint' }, hint),
-          h('div', { class: 'row' }, h('span', { class: 'grow' }, input), copy, h('a', { href: url, 'data-open': role }, `${ROLE_LABEL[role]}で入る`), fb));
-      }));
+    return [...rows.map(([role, label, hint]) => {
+      const url = inviteUrl(srv, id, tokens[role]);
+      const input = h('input', { type: 'text', readOnly: true, value: url, 'aria-label': `${label}の招待リンク`, onfocus: (e) => e.target.select() });
+      const fb = h('span', { class: 'hint' });
+      const copy = h('button', { type: 'button', onclick: async () => {
+        try { await navigator.clipboard.writeText(url); fb.textContent = 'コピーしました'; } catch { input.select(); fb.textContent = 'コピーできませんでした。選択したので Ctrl+C してください'; }
+      } }, 'コピー');
+      return h('div', { class: 'invite', 'data-role': role },
+        h('strong', {}, label), ' ', h('span', { class: 'hint' }, hint),
+        h('div', { class: 'row' }, h('span', { class: 'grow' }, input), copy, h('a', { href: url, 'data-open': role }, `${ROLE_LABEL[role]}で入る`), fb));
+    }), obsUrlRow(srv, id, tokens.spectator)];
+  }
+  function showInvites(res, name) {
+    $('#invites').replaceChildren(h('p', {}, `「${name || '（名前なし）'}」を作りました。`), ...inviteRows(server, res.roomId, res.tokens));
     $('#result').hidden = false;
     $('#result').scrollIntoView({ block: 'nearest' });
+    renderRooms();
   }
+
+  // ---------- 作った部屋の一覧（localStorage。I3）。開いたときに招待リンクを作る（最初から全部は並べない） ----------
+  async function roomAlive(r) { // GET /api/rooms/{id}（RoomSummary）が引けるか。GM のトークンで見る
+    if (r.server !== server) return undefined;
+    try { return (await fetch(`${r.server}/api/rooms/${encodeURIComponent(r.roomId)}`, { headers: { Authorization: bearer(r.tokens.gm) } })).ok; } catch { return undefined; }
+  }
+  function renderRooms() {
+    const rooms = loadRooms();
+    $('#rooms').hidden = rooms.length === 0;
+    $('#rooms-list').replaceChildren(...rooms.map((r) => {
+      const state = h('span', { class: 'badge', 'data-alive': '' }, '確認中…');
+      void roomAlive(r).then((ok) => { state.textContent = ok === undefined ? '別のサーバ' : ok ? '稼働中' : '終了'; state.className = `badge ${ok === undefined ? '' : ok ? 'ok' : 'ng'}`; state.dataset.alive = String(ok); });
+      const body = h('div', { class: 'stack' });
+      const det = h('details', { 'data-room': r.roomId, ontoggle: () => { if (det.open && !body.firstChild) body.replaceChildren(...inviteRows(r.server, r.roomId, r.tokens)); } },
+        h('summary', {}, h('strong', {}, r.name || '（名前なし）'), ' ', h('span', { class: 'hint' }, `${r.server} ・ ${r.roomId} ・ ${fmtDateTime(r.createdAt)}`), ' ', state), body,
+        h('div', { class: 'row' }, h('button', { type: 'button', 'data-act': 'forget', onclick: () => { forgetRoom(r.server, r.roomId); renderRooms(); } }, '一覧から消す'), h('span', { class: 'hint' }, 'サーバの部屋は消えません')));
+      return h('li', {}, det);
+    }));
+  }
+  renderRooms();
+
+  // ---------- 控えから復元（新しい部屋を作る。A） ----------
+  let pending;
+  const errBox = $('#restore-error');
+  const showErr = (m) => { errBox.hidden = !m; errBox.textContent = m ?? ''; };
+  const picker = backupPicker({
+    preselectRoom: params.get('restore') ?? undefined,
+    onError: (m) => { showErr(m); if (m) $('#restore-ready').hidden = true; },
+    onPick: (parsed, label) => { pending = parsed; showErr(''); $('#restore-summary').textContent = `${label}: ${describeBackup(parsed)}`; $('#restore-ready').hidden = false; $('#restore-progress').textContent = ''; },
+  });
+  $('#restore-picker').replaceChildren(picker.el);
+  if (params.has('restore')) $('#restore').scrollIntoView({ block: 'start' });
+  $('#restore-go').addEventListener('click', async () => {
+    if (!pending) return;
+    server = normalizeServer(serverInput.value) || DEFAULT_SERVER;
+    local.set('standalone.server', server);
+    const btn = $('#restore-go'); btn.disabled = true; showErr('');
+    try {
+      const created = await restoreAsNewRoom(pending, (m) => { $('#restore-progress').textContent = m; });
+      $('#restore-progress').textContent = '復元しました。';
+      $('#restore-ready').hidden = true;
+      showInvites(created, pending.state.room.name);
+      $('#restore-progress').textContent = '';
+    } catch (e) {
+      showErr(`復元できませんでした: ${e.message}${e.created ? '（新しい部屋は作成済みです。招待リンクの GM で入り、「控え・OBS」からもう一度復元できます）' : ''}`);
+      if (e.created) showInvites(e.created, pending.state.room.name);
+    } finally { btn.disabled = false; }
+  });
   void loadSystems();
 }
 
@@ -690,6 +1085,43 @@ function mountJoin() {
     startRoom(name, savedPid);
   });
   $('#join-name').focus();
+}
+
+// ============================================================
+// 6b. 通常画面と OBS 表示で共通の表示規則（純粋な関数）
+//   使う spec: ChatMessage の to / secret / authorId / dice、Piece / Panel / Character の各項目。
+//   ※ 規則そのものは spec に無い → G1（秘話・secret の見せ方）・G26・G27（駒の絵・名前・バー）
+// ============================================================
+/** full=全文 / masked=シークレットダイスと表示 / hidden=出さない（self = 見ている人の Participant） */
+function messageVisibility(msg, self) {
+  const mine = msg.authorId === self.id;
+  if (msg.to && msg.to.length > 0 && !mine && !msg.to.includes(self.id)) return 'hidden'; // 秘話: 本人と宛先だけ（GM も例外にしない）
+  if (msg.secret && !mine && self.role !== 'gm') return 'masked';                          // secret: GM と本人以外はマスク（G3: dice.secret は見ない）
+  return 'full';
+}
+/** ダイス結果の種別。クリティカル/ファンブルを成功/失敗より優先 */
+const outcomeOf = (d) => (d.critical ? 'critical' : d.fumble ? 'fumble' : d.success ? 'success' : d.failure ? 'failure' : 'neutral');
+const OUTCOME_LABEL = { critical: 'クリティカル', fumble: 'ファンブル', success: '成功', failure: '失敗', neutral: '' };
+const nameOfObj = (kind, it, char) => (kind === 'piece' ? it.label || char?.name || '駒' : it.text || 'パネル');
+/** 駒・パネル 1 つの中身（画像・頭文字・名前・バー・文字）を el に入れる。読み取り専用の OBS 表示でも使う */
+function fillVisual(el, kind, it, char) {
+  const name = nameOfObj(kind, it, char);
+  if (kind === 'piece') {
+    const image = it.image ?? char?.image; // 駒の画像 → 無ければキャラクターの画像（G26）
+    if (image) { el.classList.add('has-image'); el.append(h('img', { class: 'face', src: imageUrl(image), alt: '', draggable: false })); }
+    else { el.style.setProperty('--piece-color', char?.color ?? '#d7a84a'); el.append(h('strong', { class: 'initial', 'aria-hidden': 'true' }, name.trim().slice(0, 1) || '駒')); }
+    el.append(h('span', { class: 'plabel' }, name));
+    const s0 = char?.status[0]; // バーはキャラクターの先頭のステータス（G27）
+    if (s0) {
+      const max = s0.max !== undefined && s0.max > 0 ? s0.max : Math.max(1, s0.value);
+      el.append(h('span', { class: 'pmeter', role: 'meter', 'aria-label': `${s0.label} ${s0.value}`, 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(s0.value) },
+        h('span', { style: `width:${Math.max(0, Math.min(100, s0.value / max * 100))}%` })));
+    }
+  } else {
+    if (it.color) el.style.backgroundColor = it.color;
+    if (it.image) el.append(h('img', { class: 'face', src: imageUrl(it.image), alt: '', draggable: false }));
+    if (it.text) el.append(h('span', { class: 'ptext' }, it.text));
+  }
 }
 
 // ============================================================
@@ -721,12 +1153,23 @@ function startRoom(name, pid) {
     const banner = $('#closed-banner');
     banner.hidden = view.status !== 'closed';
     if (view.status === 'closed') {
-      banner.replaceChildren(view.closedMessage ?? '切断しました。', ' ', h('a', { href: entranceUrl() }, '入口へ'), ' ', h('button', { type: 'button', onclick: () => location.reload() }, '再読み込み'));
+      const ended = [4404, 4410, 1001].includes(view.closedCode); // 部屋が失われたとき: 控えからの復元へ誘導（A）
+      const note = h('span', { class: 'hint', 'data-backup-note': '' });
+      banner.replaceChildren(view.closedMessage ?? '切断しました。', ' ',
+        ended ? h('a', { href: `${selfBase}?${new URLSearchParams({ server, restore: roomId })}`, 'data-act': 'restore' }, '控えから新しい部屋に復元') : null, ' ', note, ' ',
+        h('a', { href: entranceUrl() }, '入口へ'), ' ', h('button', { type: 'button', onclick: () => location.reload() }, '再読み込み'));
+      if (ended) {
+        idbList().then((rows) => {
+          const m = rows.find((r) => r.key === backupKey(server, roomId));
+          note.textContent = m ? `（この部屋の控えがあります: ${fmtDateTime(m.savedAt)} 保存）` : '（このブラウザにこの部屋の控えはありません。書き出した JSON ファイルからは復元できます）';
+        }, () => { note.textContent = '（IndexedDB の控えを読めません。JSON ファイルから復元できます）'; });
+      }
     }
     if (!view.cs) return;
     const first = !cs;
     cs = view.cs;
     session.set(pidKey, cs.self.id); // 次の再読み込み・再接続で同じ参加者に戻るため
+    if (cs.state !== backupSeenState) { backupSeenState = cs.state; markDirty(); } // 状態が変わった（snapshot・event・state.replaced）→ 控えを間引いて保存
     if (first) $('#chat-input').focus();
     if (ev?.type === 'chat.message') countUnread(ev.message);
     render();
@@ -734,12 +1177,7 @@ function startRoom(name, pid) {
 
   // ---------- 表示ルール（G1: spec に規則は無い。同梱 UI の規則を写した） ----------
   /** full=全文 / masked=シークレットダイスと表示 / hidden=出さない */
-  function visibilityOf(msg) {
-    const mine = msg.authorId === cs.self.id;
-    if (msg.to && msg.to.length > 0 && !mine && !msg.to.includes(cs.self.id)) return 'hidden'; // 秘話: 本人と宛先だけ（GM も例外にしない）
-    if (msg.secret && !mine && cs.self.role !== 'gm') return 'masked';                          // secret: GM と本人以外はマスク（G3: dice.secret は見ない）
-    return 'full';
-  }
+  const visibilityOf = (msg) => messageVisibility(msg, cs.self);
 
   // ---------- 未読 ----------
   function countUnread(msg) {
@@ -864,9 +1302,6 @@ function startRoom(name, pid) {
   log.addEventListener('scroll', () => { if (nearBottom()) $('#chat-new').hidden = true; });
 
   const nameOf = (id) => cs.participants.find((p) => p.id === id)?.name ?? '（不明）';
-  /** ダイス結果の種別。クリティカル/ファンブルを成功/失敗より優先 */
-  const outcomeOf = (d) => (d.critical ? 'critical' : d.fumble ? 'fumble' : d.success ? 'success' : d.failure ? 'failure' : 'neutral');
-  const OUTCOME_LABEL = { critical: 'クリティカル', fumble: 'ファンブル', success: '成功', failure: '失敗', neutral: '' };
 
   function messageEl(m, vis) {
     const time = h('time', { datetime: new Date(m.createdAt).toISOString() }, formatTime(m.createdAt));
@@ -1313,7 +1748,6 @@ function startRoom(name, pid) {
   const objEls = new Map();                                       // key → { el, sig }
   let selectedKey;
   let drag;                                                       // ドラッグ中: { key, kind, id, pid, sx, sy, x0, y0, moved, el, cx, cy }
-  const nameOfObj = (kind, it, char) => (kind === 'piece' ? it.label || char?.name || '駒' : it.text || 'パネル');
   /** 盤面の範囲内に収める（ドラッグ・矢印のとき。範囲外に出して見失うのを避けるクライアント側の選択。G28） */
   const clampPos = (x, y, w, h2) => { const m = cs.state.map; return { x: r3(Math.max(0, Math.min(x, m.width - w))), y: r3(Math.max(0, Math.min(y, m.height - h2))) }; };
 
@@ -1437,22 +1871,7 @@ function startRoom(name, pid) {
     const name = nameOfObj(kind, it, char);
     const el = h('div', { class: `map-obj ${kind}${it.locked ? ' locked' : ''}${canEdit ? '' : ' readonly'}`, 'data-kind': kind, 'data-id': it.id, role: 'button',
       tabindex: canEdit && !it.locked ? '0' : '-1', 'aria-label': `${KIND_LABEL[kind]} ${name}${it.locked ? '（ロック中）' : ''}` });
-    if (kind === 'piece') {
-      const image = it.image ?? char?.image; // 駒の画像 → 無ければキャラクターの画像（G26）
-      if (image) { el.classList.add('has-image'); el.append(h('img', { class: 'face', src: imageUrl(image), alt: '', draggable: false })); }
-      else { el.style.setProperty('--piece-color', char?.color ?? '#d7a84a'); el.append(h('strong', { class: 'initial', 'aria-hidden': 'true' }, name.trim().slice(0, 1) || '駒')); }
-      el.append(h('span', { class: 'plabel' }, name));
-      const s0 = char?.status[0]; // バーはキャラクターの先頭のステータス（G27）
-      if (s0) {
-        const max = s0.max !== undefined && s0.max > 0 ? s0.max : Math.max(1, s0.value);
-        el.append(h('span', { class: 'pmeter', role: 'meter', 'aria-label': `${s0.label} ${s0.value}`, 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(s0.value) },
-          h('span', { style: `width:${Math.max(0, Math.min(100, s0.value / max * 100))}%` })));
-      }
-    } else {
-      if (it.color) el.style.backgroundColor = it.color;
-      if (it.image) el.append(h('img', { class: 'face', src: imageUrl(it.image), alt: '', draggable: false }));
-      if (it.text) el.append(h('span', { class: 'ptext' }, it.text));
-    }
+    fillVisual(el, kind, it, char);
     el.addEventListener('dblclick', () => { const cur = findObj(kind, it.id); if (cur && editable()) openObjectDialog(kind, cur); }); // ロック中でも編集は開ける（ロックを外す手段が要るため。動かす・矢印は不可）
     el.addEventListener('contextmenu', (e) => { // 右クリック: 編集/削除などのメニュー
       e.preventDefault();
@@ -1663,6 +2082,75 @@ function startRoom(name, pid) {
   $('#chat-form').addEventListener('submit', (e) => { e.preventDefault(); void submit('chat'); });
   $('#chat-dice').addEventListener('click', () => void submit('dice'));
 
+  // ============================================================
+  // 控えと復元（S4-A）。使う spec: GET /state（書き出し）・GET /images/{hash}・POST /images・PUT /state（GM のみ）・E: state.replaced。
+  //   GM のブラウザだけが IndexedDB に自動控えする（状態が変わってから 2 秒静かなら保存、続けて変わっても 10 秒で保存。G32）。
+  //   書き出し（JSON）は全ロールで可（GET /state は全ロール可）。復元は GM のみ（PUT /state が GM のみ）。
+  // ============================================================
+  const imgCache = new Map();        // hash → { mime, bytes }（画像は hash が同じなら中身も同じ。取り直さない）
+  const bk = $('#backup-state');
+  const AUTOSAVE_QUIET_MS = 2000, AUTOSAVE_MAX_MS = 10000;
+  let backupSeenState, saveTimer, firstDirtyAt = 0, saving = false, dirty = false;
+  function setBackupState(text, cls = '', detail = '') { bk.hidden = false; bk.textContent = text; bk.className = `badge ${cls}`.trim(); bk.title = detail; }
+  function markDirty() {
+    if (!cs || cs.self.role !== 'gm') return;
+    dirty = true; if (!firstDirtyAt) firstDirtyAt = Date.now();
+    setBackupState('控え: 保存待ち');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => void autosave(), Math.max(200, Math.min(AUTOSAVE_QUIET_MS, firstDirtyAt + AUTOSAVE_MAX_MS - Date.now())));
+  }
+  async function autosave() {
+    if (saving) { saveTimer = setTimeout(() => void autosave(), 500); return; }
+    saving = true; dirty = false; firstDirtyAt = 0;
+    setBackupState('控え: 保存中…');
+    try {
+      const st = cs.state, seq = cs.seq;
+      const imgs = await gatherImages(st, imgCache);
+      await idbSave(backupKey(server, roomId), { server, roomId, name: st.room.name, savedAt: Date.now(), images: imgs.size, messages: st.messages.length }, buildBackup(st, imgs));
+      if (!dirty) { setBackupState(`控え: 保存済み ${formatTime(Date.now())}`, 'ok', 'このブラウザの IndexedDB に保存しました'); bk.dataset.savedSeq = String(seq); }
+    } catch (e) {
+      setBackupState('控え: 保存に失敗', 'ng', e.message);
+      if (!dirty) saveTimer = setTimeout(() => { dirty = true; void autosave(); }, 30000); // 失敗は 30 秒後にもう一度
+    } finally { saving = false; }
+  }
+
+  $('#btn-backup').addEventListener('click', () => {
+    const isGm = cs.self.role === 'gm';
+    const err = h('p', { class: 'error', role: 'alert', hidden: true });
+    const info = h('p', { class: 'hint', role: 'status', 'data-bk': 'info' });
+    const showErr = (m) => { err.hidden = !m; err.textContent = m ?? ''; };
+    const exportBtn = h('button', { type: 'button', class: 'primary', id: 'bk-export', onclick: async () => {
+      showErr(''); exportBtn.disabled = true; info.textContent = '書き出しています…';
+      try {
+        const b = await exportRoomBackup(imgCache);
+        downloadJson(b, backupFileName(b.state.room.name, roomId));
+        info.textContent = `書き出しました（画像 ${Object.keys(b.images).length} 枚）。招待トークンは含みません。`;
+      } catch (e) { info.textContent = ''; showErr(`書き出せませんでした: ${e.message}`); } finally { exportBtn.disabled = false; }
+    } }, 'JSON を書き出す');
+    let pending;
+    const ready = h('div', { class: 'stack', hidden: true }), summary = h('p', { 'data-bk': 'summary' }), prog = h('span', { class: 'hint', role: 'status' });
+    const go = h('button', { type: 'button', id: 'bk-restore-go', class: 'primary', onclick: async () => {
+      if (!pending || !(await ask({ title: 'この部屋を控えの内容で置き換えますか？', message: '今の部屋の状態（マップ・キャラクター・チャット）が丸ごと置き換わり、参加者全員に反映されます。元に戻せません。', confirmOnly: true, okLabel: '置き換える' }))) return;
+      go.disabled = true; showErr('');
+      try { await restoreToRoom(server, roomId, roomToken, pending, (m) => { prog.textContent = m; }); prog.textContent = ''; info.textContent = '復元しました。'; ready.hidden = true; }
+      catch (e) { prog.textContent = ''; showErr(`復元できませんでした: ${e.message}`); } finally { go.disabled = false; }
+    } }, 'この部屋に上書きして復元');
+    ready.append(summary, h('div', { class: 'row' }, go, prog));
+    const picker = isGm ? backupPicker({ onError: (m) => { showErr(m); if (m) ready.hidden = true; }, onPick: (parsed, label) => { pending = parsed; summary.textContent = `${label}: ${describeBackup(parsed)}`; ready.hidden = false; } }) : undefined;
+    const dialog = h('dialog', { class: 'wide', 'aria-label': '控えと OBS' }, h('div', { class: 'stack' },
+      h('h2', { style: 'font-size:16px' }, '控え・復元・OBS'),
+      h('p', { class: 'hint' }, `${isGm ? bk.textContent.replace(/^控え: /, '自動控え: ') : '自動控え: GM のブラウザだけが保存します'}。サーバの部屋はメモリ上だけで、サーバが止まると消えます。`),
+      h('div', { class: 'row' }, exportBtn, h('span', { class: 'hint' }, '画像ごと 1 つの JSON にします（招待トークンは入りません）')),
+      info, err,
+      isGm ? h('div', { class: 'stack', 'data-bk': 'restore' }, h('h3', { style: 'font-size:14px' }, 'この部屋を控えで置き換える（GM）'), picker.el, ready,
+        h('p', { class: 'hint' }, '新しい部屋に復元したいときは、入口の「控えから復元」を使います。')) : h('p', { class: 'hint' }, '復元は GM だけができます。'),
+      isGm ? obsUrlRow(server, roomId, savedSpectatorToken(server, roomId)) : null,
+      h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => dialog.close() }, '閉じる'))));
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.showModal();
+  });
+
   // ---------- ヘッダー操作（hello = 表示名の変更、再接続） ----------
   $('#btn-rename').addEventListener('click', async () => {
     const next = await ask({ title: '表示名の変更', label: '新しい名前', value: cs?.self.name ?? '', okLabel: '変更' });
@@ -1675,9 +2163,92 @@ function startRoom(name, pid) {
 }
 
 // ============================================================
-// 8. 起動: room と token があれば入室、無ければ入口
+// 9. OBS 観戦表示（?view=obs&server=&room=&token=<観戦トークン>）。S4-B
+//   使う spec: WS（snapshot / event。観戦トークンで接続。snapshot.self.role が spectator のときだけ表示）、state.map / pieces / panels / characters / messages、
+//   GET .../images/{hash}?token=（img タグ向けの代替認証）。読み取り専用: 操作 UI は 1 つも出さない。背景は透明。
+//   表示の選択（クエリ。'0' で隠す）: map=0 マップ全体 / bg=0 背景 / grid=0 グリッド / pieces=0 駒 / panels=0 パネル / fg=0 前景 / chat=0 チャット、
+//   chatbg=0 チャット枠の下地なし、lines=N チャットの最大行数（既定 30）。
+//   秘話は出さず、シークレットダイスは「シークレットダイス」とだけ出す（messageVisibility。G1）。
+//   ※ クエリ名・既定値・表示の細部は spec に無いクライアントの取り決め（G34）
 // ============================================================
-if (roomId && roomToken) mountJoin();
+function mountObs() {
+  document.documentElement.classList.add('obs');
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', 'normal');
+  document.title = 'TRPG — OBS 観戦';
+  $('#obs').hidden = false;
+  const on = (k) => params.get(k) !== '0';
+  const opt = { map: on('map'), bg: on('bg'), grid: on('grid'), pieces: on('pieces'), panels: on('panels'), fg: on('fg'), chat: on('chat'), chatbg: on('chatbg'), lines: Math.max(1, Math.min(200, Number.parseInt(params.get('lines') ?? '', 10) || 30)) };
+  const status = $('#obs-status'), board = $('#obs-board'), stage = $('#obs-stage'), chat = $('#obs-chat');
+  const say = (m) => { status.hidden = !m; status.textContent = m ?? ''; };
+  stage.hidden = !opt.map; chat.hidden = !opt.chat; chat.classList.toggle('nobg', !opt.chatbg);
+  if (!roomId || !roomToken) { say('観戦用の URL に room と token（観戦トークン）が必要です'); return; }
+  const pidKey = `standalone.pid.${server}.${roomId}.${roomToken}.obs`;
+  let cs, mapDim = { w: 1, h: 1 };
+  const conn = createConnection({ roomId, token: roomToken, name: 'OBS', pid: session.get(pidKey) ?? undefined, onChange: (view) => {
+    if (view.status === 'closed') say(view.closedMessage ?? '切断しました');
+    else if (view.status !== 'open') say(view.lastError ?? '接続中…');
+    else say('');
+    if (!view.cs) return;
+    cs = view.cs; session.set(pidKey, cs.self.id);
+    if (cs.self.role !== 'spectator') { // 観戦トークン以外では何も出さない（GM・PL の目に見える秘話などを配信に出さないため）
+      say('観戦トークンで開き直してください（この URL は観戦用です）');
+      board.replaceChildren(); $('#obs-messages').replaceChildren(); return;
+    }
+    render();
+  } });
+
+  function fit() { // 盤面をウィンドウに収める（縦横比はマス数のまま）
+    const W = stage.clientWidth, H = stage.clientHeight;
+    const cell = Math.min(W / mapDim.w, H / mapDim.h);
+    board.style.width = `${cell * mapDim.w}px`; board.style.height = `${cell * mapDim.h}px`;
+  }
+  new ResizeObserver(fit).observe(stage);
+
+  function render() {
+    const st = cs.state, m = st.map;
+    mapDim = { w: m.width, h: m.height };
+    const kids = [];
+    if (opt.bg && m.background) kids.push(h('img', { class: 'map-bg', src: imageUrl(m.background), alt: '', draggable: false }));
+    if (opt.grid && m.showGrid) {
+      const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+      svg.setAttribute('class', 'map-grid'); svg.setAttribute('viewBox', `0 0 ${m.width} ${m.height}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
+      let d = ''; for (let x = 0; x <= m.width; x++) d += `M${x} 0V${m.height}`; for (let y = 0; y <= m.height; y++) d += `M0 ${y}H${m.width}`;
+      path.setAttribute('d', d); path.setAttribute('fill', 'none'); path.setAttribute('stroke', m.gridColor || 'rgba(255,255,255,.4)'); path.setAttribute('stroke-width', '1'); path.setAttribute('vector-effect', 'non-scaling-stroke');
+      svg.append(path); kids.push(svg);
+    }
+    const items = [...(opt.panels ? st.panels.map((it) => ({ kind: 'panel', it })) : []), ...(opt.pieces ? st.pieces.map((it) => ({ kind: 'piece', it })) : [])]
+      .sort((a, b) => a.it.z - b.it.z || (a.kind === b.kind ? 0 : a.kind === 'panel' ? -1 : 1)); // 通常画面と同じ重ね順（G30）
+    items.forEach(({ kind, it }, i) => {
+      const char = kind === 'piece' && it.characterId ? st.characters.find((c) => c.id === it.characterId) : undefined;
+      const el = h('div', { class: `map-obj ${kind} readonly`, 'data-kind': kind, 'data-id': it.id });
+      fillVisual(el, kind, it, char);
+      el.style.cssText += `left:${it.x / m.width * 100}%;top:${it.y / m.height * 100}%;width:${it.width / m.width * 100}%;height:${it.height / m.height * 100}%;z-index:${i + 1};cursor:default`;
+      kids.push(el);
+    });
+    if (opt.fg && m.foreground) {
+      const r = m.foregroundRect ?? { x: 0, y: 0, width: m.width, height: m.height }; // 範囲の解釈は通常画面と同じ（G25）
+      kids.push(h('img', { class: 'map-fg', src: imageUrl(m.foreground), alt: '', draggable: false, style: `left:${r.x / m.width * 100}%;top:${r.y / m.height * 100}%;width:${r.width / m.width * 100}%;height:${r.height / m.height * 100}%;z-index:100000` }));
+    }
+    board.replaceChildren(...kids);
+    fit();
+    if (opt.chat) {
+      const shown = st.messages.map((msg) => ({ msg, vis: messageVisibility(msg, cs.self) })).filter((x) => x.vis !== 'hidden').slice(-opt.lines);
+      $('#obs-messages').replaceChildren(...shown.map(({ msg, vis }) => {
+        if (vis === 'masked') return h('li', { class: 'obs-msg obs-masked', 'data-masked': 'true' }, 'シークレットダイス');
+        const li = h('li', { class: 'obs-msg' }, h('span', { class: 'obs-head' }, msg.speaker.name), h('span', { class: 'obs-text', style: msg.color ? `color:${msg.color}` : null }, msg.text));
+        if (msg.dice) { const kind = outcomeOf(msg.dice); li.append(h('span', { class: 'obs-dice', 'data-outcome': kind }, OUTCOME_LABEL[kind] ? `${OUTCOME_LABEL[kind]} ` : '', msg.dice.result)); }
+        return li;
+      }));
+    }
+  }
+  conn.connect();
+}
+
+// ============================================================
+// 8. 起動: view=obs なら OBS 観戦表示、room と token があれば入室、無ければ入口
+// ============================================================
+if (params.get('view') === 'obs') mountObs();
+else if (roomId && roomToken) mountJoin();
 else mountEntrance();
 </script>
 </body>
