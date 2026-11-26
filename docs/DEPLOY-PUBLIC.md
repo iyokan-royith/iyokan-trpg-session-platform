@@ -107,7 +107,8 @@ sudo systemctl reload ssh
 CDN IP一覧は公式URLからIPv4/IPv6の両方を取得し、内容を確認してからルールへ反映します。以下はルール追加の例です。UFW有効化前にSSHを明示許可し、別接続で検証します。
 
 ```sh
-sudo apt install -y ufw curl python3
+sudo apt install -y nginx ufw curl python3
+sudo systemctl stop nginx
 # CDN公式配布の範囲を一時ファイルに取得
 curl -fsS https://example.com/cdn-docs -o /tmp/cdn-ips-v4
 curl -fsS https://example.com/cdn-docs -o /tmp/cdn-ips-v6
@@ -164,6 +165,8 @@ CDNのHTTP/HTTPSポート可否、証明書画面、DNS反映状態は設定時�
 
 ## 4. クエリを前段ログへ残さない nginx
 
+Ubuntuの既定サイトが有効な場合は無効化し、専用サイトだけを使います。nginxはインストール時に起動します。設定ファイルを書き込み、`nginx -t`が成功してから有効化・reloadしてください。
+
 招待 `?token=` は現仕様で継続します。nginxの通常access logは無効にし、nginx自身がリクエストURIを記録しない構成にします。アプリがURLやトークンをログに出さないこともテストしてください。nginxの error log を `crit` に抑えても、ログにURIが絶対に出ない保証ではありません。journald/nginx/アプリの出力を試験し、token値が記録されないことを確認します。
 
 ```sh
@@ -198,8 +201,10 @@ server {
     }
 }
 EOF
-sudo ln -s /etc/nginx/sites-available/trpg-public /etc/nginx/sites-enabled/trpg-public
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo ln -sfn /etc/nginx/sites-available/trpg-public /etc/nginx/sites-enabled/trpg-public
 sudo nginx -t
+sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 ```
 
@@ -350,7 +355,7 @@ User=trpg
 Group=trpg
 WorkingDirectory=/srv/trpg/app
 EnvironmentFile=/etc/trpg-public.env
-ExecStart=/usr/bin/npm start
+ExecStart=/usr/local/bin/npm start
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -368,7 +373,7 @@ sudo systemctl status trpg-public --no-pager
 sudo ss -ltnp | grep -E ':(8787|443|80)\b'
 ```
 
-Nodeが`127.0.0.1:8787`でのみlistenし、外部インターフェースの8787が開いていないことを確認します。`ExecStart`のnpm絶対パスは`command -v npm`で調べ、異なる場合はunitを実環境に合わせます。
+Nodeが`127.0.0.1:8787`でのみlistenし、外部インターフェースの8787が開いていないことを確認します。Nodeを`/usr/local/bin`へ導入する手順のため、`ExecStart=/usr/local/bin/npm start`を使用します。別の場所へ導入した場合は`command -v npm`の結果に合わせてunitを変更してください。
 
 ## 6. 安全な確認・監視
 
@@ -464,7 +469,7 @@ find dist/pages -maxdepth 2 -type f -print
 
 ## 9. 参考・未検証事項
 
-- アプリ環境変数・public既定値：固定版`scratch/trpg-b1-audit/src/server/config.ts`、`src/server/main.ts`、`package.json`（Node >=22、`npm start`）。
+- アプリ環境変数・public既定値：`src/server/config.ts`、`src/server/main.ts`、`package.json`（Node >=22、`npm start`）。
 - CDNのIP range、WebSocket、HTTP接続制限、ログフィールドとLogpushの仕様は[CDN公式IP一覧](https://example.com/cdn-docs)、[IPv6](https://example.com/cdn-docs)、[WebSockets](https://example.com/cdn-docs)、[Connection limits](https://example.com/cdn-docs)、[HTTP Requests dataset](https://example.com/cdn-docs)を設定時に再確認します。
 - CDN Logpushで`ClientRequestPath`はqueryなし、`ClientRequestURI`はqueryを含みます。Logpush機能はCDN内部の全ログ・Dashboard・別製品の記録を無効にするものではありません。CDN内部の保存・閲覧範囲は保証できません。
 - CDN Free WebSocket無通信切断の具体的秒数/最大接続時間、通常proxyの個別timeoutは未確定です。要検証[公式資料にFreeの適用値が明記されるか、対象構成の実接続で切断時刻が計測されたとき]

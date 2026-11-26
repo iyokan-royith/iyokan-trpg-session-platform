@@ -51,6 +51,18 @@ test('サーバ配信版: 初期のサーバアドレスは location.origin、�
     // ---- 1. サーバ配信版の入口: クエリ無しで開くとサーバ欄の初期値が location.origin。そのまま部屋を作れる ----
     const origin = new URL(baseURL).origin;
     const gm = await open(`${baseURL}/`);
+    const policyNav = gm.getByRole('navigation', { name: 'サービス情報' });
+    for (const file of ['terms.html', 'privacy.html', 'contact.html']) {
+      await expect(policyNav.getByRole('link', { name: file === 'terms.html' ? '利用規約・免責' : file === 'privacy.html' ? 'データ保持' : '連絡先' }))
+        .toHaveAttribute('href', `https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/${file}`);
+    }
+    const fileEntry = await browser.newPage();
+    await fileEntry.goto(clientFile);
+    const fileEntryNav = fileEntry.getByRole('navigation', { name: 'サービス情報' });
+    for (const file of ['terms.html', 'privacy.html', 'contact.html']) {
+      await expect(fileEntryNav.getByRole('link', { name: file === 'terms.html' ? '利用規約・免責' : file === 'privacy.html' ? 'データ保持' : '連絡先' }))
+        .toHaveAttribute('href', `https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/${file}`);
+    }
     await expect(gm.locator('#server-input')).toHaveValue(origin);
     await expect(gm.locator('#server-status')).toContainText('接続できました');
     await gm.locator('#room-name').fill('配信版の部屋');

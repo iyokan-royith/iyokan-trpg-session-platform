@@ -11,8 +11,8 @@
 - [ ] **公開用履歴の最終監査**：内部IP・端末名・ローカルパス・鍵・token様文字列・メール等を全履歴で検索し、秘密がないことを確認。公開用ディレクトリ以外からpushしない。
 - [ ] **GitHubリポジトリを作成しpush**：公開先`iyokan-royith/iyokan-trpg-session-platform`。Web作成または[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)の`gh repo create`手順を所有者が実行。push後に公開URL、既定ブランチ、MITライセンス、履歴を確認。
 - [ ] **GitHub Pages有効化**：Settings → Pages → Build and deployment → Source を`GitHub Actions`に設定。Build jobはNode 26 LTSを使用し、`node scripts/build-pages.mjs`で静的規約ページを含む`dist/pages/`を作り、同ディレクトリだけをartifactとしてdeploy。[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)
+- [ ] **Pages接続先の設定**：公開サーバURLが確定したら、`scripts/build-pages.mjs`の`endpoint`を実URLに差し替えてcommitし、Pages成果物を再ビルドする。URL未確定の間は`.invalid`の仮置きを維持し、公開しない。[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)
 - [ ] **Actions確認**：CIとPages workflowが成功し、公開された静的クライアントと利用規約・免責・データ保持説明・連絡先をブラウザで確認。Actionsのartifact対象、ローカル静的配信、Pages上の公開物が`dist/pages/`で一致すること。Pagesは静的クライアント配布だけに使う。
-- [ ] **成果物配置の統合**：Pages出力を`dist/pages/`に固定。`node scripts/build-pages.mjs`が規約ページ込みで生成し、最新CI workflowのartifact対象・ローカル配信・Pages公開物が同一と確認する。[§8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)
 - [ ] **公開前の文書確認**：利用規約、免責、データ保持説明、連絡先、CLIENT-GUIDE、llms.txt、SELF-HOSTING、CHANGELOGが公開物に含まれることを確認。
 
 ## VPS・ネットワーク・CDN
@@ -44,7 +44,7 @@
 - CDNログ/query露出：要検証[試験zoneでqueryを含むリクエストを行い、nginx/journal/Dashboard等の観測面と設定可能なフィールドを確認し、CDN内部は非記録と保証できない旨を告知へ反映したとき]
 - CDN WebSocket idle/最大時間：要検証[公式資料でFreeの適用値が明記されるか、対象実環境で無通信接続の切断時刻を計測したとき]
 - 2GB負荷：要検証[20部屋と画像上限を含む測定結果でRSS/システムメモリ余裕が確認され、推奨上限が決まったとき]
-- Pages成果物：要検証[別担当の成果物ディレクトリ名が確定し、Actions artifactと公開URLに同じ期待ファイルが届くと確認したとき]
+- Pages成果物：確認済み — `scripts/build-pages.mjs`と`.github/workflows/pages.yml`はいずれも`dist/pages/`を使用。公開後のartifact取得確認はActions確認項目で行う。
 
 ## 公開可否の最終判定
 

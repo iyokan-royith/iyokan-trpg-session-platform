@@ -13,7 +13,10 @@ if ([...html.matchAll(defaultPattern)].length !== 1) {
 }
 // Pages serves only the client: its origin is never the API default.
 const bundled = html.replace(defaultPattern, () => `const DEFAULT_SERVER = ${JSON.stringify(endpoint)};`);
+// Pages includes these documents beside index.html, so generated links can be
+// relative there. The source keeps repository URLs for HTTP and file:// use.
+const pageLinks = bundled.replaceAll('https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/', '');
 await rm(dist,{recursive:true,force:true}); await mkdir(dist,{recursive:true});
-await writeFile(resolve(dist,'index.html'),bundled);
+await writeFile(resolve(dist,'index.html'),pageLinks);
 for(const name of ['terms.html','privacy.html','contact.html']) await cp(resolve(root,'docs',name),resolve(dist,name));
 console.log(`Built ${dist}`);
