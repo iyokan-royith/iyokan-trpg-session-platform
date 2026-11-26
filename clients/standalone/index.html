@@ -1,0 +1,804 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>TRPG 単独クライアント（おてほん）</title>
+<!--
+  単独クライアント（おてほん）。1 ファイル・ビルド不要・外部依存なし。
+  根拠は spec/openapi.json と spec/events.json だけ（src/ や web/ は import しない）。
+  各節の先頭コメントに「どの spec 項目を使っているか」を書いてある。
+  ファイルをダブルクリックして開き（file://）、サーバのアドレスを入力して使う。
+-->
+<style>
+:root { --bg:#f6f6f4; --fg:#1d1d1f; --card:#fff; --line:#c9c9c4; --accent:#2457c5; --mute:#6b6b66; --warn:#a33; --soft:#eef1f8; }
+@media (prefers-color-scheme: dark) { :root { --bg:#17181b; --fg:#e8e8ea; --card:#202226; --line:#3a3d44; --accent:#7ea6ff; --mute:#9a9aa3; --warn:#ff8f8f; --soft:#262a33; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 14px/1.5 system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; background: var(--bg); color: var(--fg); }
+[hidden] { display: none !important; }
+h1, h2, h3 { margin: 0; line-height: 1.3; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled, input:disabled, select:disabled, textarea:disabled { opacity: .5; cursor: not-allowed; }
+input[type=text], input[type=search], select, textarea { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; background: var(--card); }
+.hint { color: var(--mute); font-size: 12px; margin: 2px 0; }
+.error { color: var(--warn); margin: 4px 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.stack > * + * { margin-top: 10px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.grow { flex: 1; min-width: 0; }
+.badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; background: var(--soft); border: 1px solid var(--line); }
+.badge.unread { background: var(--accent); border-color: var(--accent); color: #fff; margin-left: 4px; }
+.screen { max-width: 760px; margin: 0 auto; padding: 20px 14px; }
+.invite { margin: 6px 0; }
+.invite input { width: 100%; }
+/* 部屋画面: 左に将来のマップ領域・右にチャット */
+#room { height: 100%; display: flex; flex-direction: column; }
+.topbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--card); }
+.banner { padding: 8px 12px; background: #fde9d9; color: #5a2d00; border-bottom: 1px solid var(--line); }
+@media (prefers-color-scheme: dark) { .banner { background: #4a3320; color: #ffe2c2; } }
+.play { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 400px; }
+.left { padding: 12px; overflow: auto; }
+.map-area { min-height: 220px; border: 2px dashed var(--line); border-radius: 10px; display: grid; place-items: center; color: var(--mute); text-align: center; padding: 10px; }
+.people { list-style: none; margin: 6px 0 0; padding: 0; }
+.people li { padding: 2px 0; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3a3; margin-right: 6px; }
+.people li[data-connected=false] .dot { background: #999; }
+.chat { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--card); }
+.tabs { display: flex; gap: 4px; padding: 6px; flex-wrap: wrap; border-bottom: 1px solid var(--line); align-items: center; }
+.tabs [role=tab][aria-selected=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.log-wrap { position: relative; flex: 1; min-height: 0; }
+#chat-log { height: 100%; overflow: auto; padding: 8px; }
+.msgs { list-style: none; margin: 0; padding: 0; }
+.msg { padding: 5px 0; border-bottom: 1px solid var(--line); }
+.msg-head { font-size: 12px; color: var(--mute); display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.msg-head .who { font-weight: 700; color: var(--fg); }
+.msg-text { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg[data-secret=true] { background: var(--soft); }
+.msg-masked { color: var(--mute); font-style: italic; }
+.dice { margin-top: 3px; padding: 4px 8px; border-left: 4px solid var(--line); background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dice[data-outcome=success] { border-left-color: #2a8a2a; }
+.dice[data-outcome=failure] { border-left-color: #b33; }
+.dice[data-outcome=critical] { border-left-color: #d9a400; }
+.dice[data-outcome=fumble] { border-left-color: #7a1fa2; }
+.new-btn { position: absolute; right: 12px; bottom: 8px; }
+.form { border-top: 1px solid var(--line); padding: 8px; }
+.opts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.opts select { max-width: 150px; }
+.whisper-box { border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; margin-bottom: 6px; background: var(--card); }
+.whisper-box label { display: block; }
+.note { font-size: 11px; color: var(--mute); margin: 4px 0 0; }
+textarea#chat-input { width: 100%; resize: vertical; }
+dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); padding: 14px; max-width: 420px; }
+dialog::backdrop { background: rgba(0,0,0,.4); }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 800px) { .play { grid-template-columns: 1fr; grid-template-rows: auto minmax(360px, 1fr); overflow: auto; } .chat { border-left: 0; border-top: 1px solid var(--line); } .left { overflow: visible; } }
+</style>
+</head>
+<body>
+
+<!-- 入口: 部屋の作成（URL に room と token が無いときの画面） -->
+<main id="entrance" class="screen stack" hidden>
+  <h1>TRPG セッション — 単独クライアント</h1>
+  <p class="hint">この 1 ファイルだけで動くクライアントです。サーバと HTTP / WebSocket で話す以外のものには依存しません。</p>
+  <section class="card stack" aria-labelledby="h-server">
+    <h2 id="h-server">1. サーバのアドレス</h2>
+    <div class="row">
+      <label for="server-input">サーバ</label>
+      <input id="server-input" type="text" class="grow" autocomplete="off" spellcheck="false" placeholder="http://localhost:8787">
+      <button id="server-check" type="button">システム一覧を取得</button>
+    </div>
+    <p id="server-status" class="hint" role="status"></p>
+  </section>
+  <form id="create-form" class="card stack" aria-labelledby="h-create">
+    <h2 id="h-create">2. 部屋を作る</h2>
+    <div class="row"><label for="room-name">部屋の名前</label><input id="room-name" type="text" class="grow" maxlength="200" autocomplete="off"></div>
+    <div class="stack">
+      <label for="sys-search">システム（BCDice）</label>
+      <input id="sys-search" type="search" class="grow" style="width:100%" autocomplete="off" placeholder="例: クトゥルフ / Cthulhu">
+      <select id="sys-list" size="6" style="width:100%" aria-label="システムの候補"></select>
+      <p id="sys-count" class="hint" role="status"></p>
+    </div>
+    <div class="row"><button id="create-btn" type="submit" class="primary">部屋を作る</button><span id="create-status" class="hint" role="status"></span></div>
+  </form>
+  <section id="result" class="card stack" aria-labelledby="h-result" hidden>
+    <h2 id="h-result">3. 招待リンク</h2>
+    <p>GM のリンクで入り、PL と観戦のリンクを配ってください。リンクには権限トークンが入っています。</p>
+    <div id="invites"></div>
+  </section>
+</main>
+
+<!-- 入室前: 表示名の入力 -->
+<main id="join" class="screen" hidden>
+  <form id="join-form" class="card stack" aria-labelledby="h-join">
+    <h2 id="h-join">部屋に入る</h2>
+    <p id="join-server" class="hint"></p>
+    <div class="row"><label for="join-name">表示名</label><input id="join-name" type="text" class="grow" maxlength="200" autocomplete="off" required></div>
+    <div class="row"><button id="join-btn" type="submit" class="primary">入室</button><a id="join-back" href="#">入口へ</a></div>
+  </form>
+</main>
+
+<!-- 部屋画面 -->
+<div id="room" hidden>
+  <header class="topbar">
+    <h1 id="room-title" style="font-size:16px">接続中…</h1>
+    <span id="room-meta" class="hint"></span>
+    <span id="conn-status" class="badge" role="status">未接続</span>
+    <span class="grow"></span>
+    <button id="btn-resync" type="button" title="接続を切って snapshot を取り直す（同じ参加者として戻ります）">再接続</button>
+    <button id="btn-rename" type="button">名前を変更</button>
+    <a id="leave-link" href="#">入口へ</a>
+  </header>
+  <div id="closed-banner" class="banner" role="alert" hidden></div>
+  <p id="global-error" class="banner" role="status" hidden></p>
+  <main class="play">
+    <section class="left" aria-label="マップと参加者">
+      <div class="map-area" id="map-area"><p>ここにマップを置きます（S3 で実装）。<br>今は空です。</p></div>
+      <section class="card" style="margin-top:12px" aria-labelledby="h-people">
+        <h2 id="h-people" style="font-size:14px">参加者 <span id="people-count" class="badge">0</span></h2>
+        <ul id="people" class="people"></ul>
+      </section>
+    </section>
+    <section class="chat" aria-label="チャット">
+      <div class="tabs">
+        <div id="chat-tabs" role="tablist" aria-label="チャットタブ" class="row" style="gap:4px"></div>
+        <span id="tab-tools" class="row" style="gap:4px" hidden>
+          <button id="btn-tab-add" type="button" title="タブを追加">＋</button>
+          <button id="btn-tab-rename" type="button">改名</button>
+          <button id="btn-tab-remove" type="button">削除</button>
+        </span>
+      </div>
+      <div class="log-wrap">
+        <div id="chat-log" role="log" aria-label="チャットログ" aria-relevant="additions" tabindex="0"></div>
+        <button id="chat-new" type="button" class="primary new-btn" hidden>新着 ↓</button>
+      </div>
+      <form id="chat-form" class="form" aria-label="発言">
+        <div class="opts">
+          <label class="visually-hidden" for="chat-speaker">発言者</label>
+          <select id="chat-speaker"></select>
+          <label title="文字色"><span class="visually-hidden">文字色</span><input id="chat-color" type="color" value="#888888"></label>
+          <button id="chat-color-reset" type="button" aria-label="文字色を既定に戻す" disabled>↺</button>
+          <button id="chat-whisper-btn" type="button" aria-expanded="false" aria-controls="chat-whisper">宛先</button>
+          <label title="シークレットダイス"><input type="checkbox" id="chat-secret"> 秘匿</label>
+        </div>
+        <div id="chat-whisper" class="whisper-box" hidden>
+          <strong>秘話の宛先</strong>（選ぶと、宛先と自分にだけ表示されます）
+          <div id="chat-whisper-list"></div>
+        </div>
+        <label for="chat-input" class="visually-hidden">発言内容</label>
+        <textarea id="chat-input" rows="2" maxlength="10000" placeholder="発言・ダイス（例: 2d6, CC&lt;=60）— Enter で送信、Shift+Enter で改行" enterkeyhint="send"></textarea>
+        <div class="row" style="margin-top:4px">
+          <button id="chat-send" type="submit" class="primary">送信</button>
+          <button id="chat-dice" type="button" title="入力をダイスコマンドとして振る（dice.roll）。ダイスでなければエラーになります">ダイスとして振る</button>
+          <span id="chat-state" class="hint grow" role="status"></span>
+        </div>
+        <p id="chat-error" class="error" role="alert" hidden></p>
+        <p class="note">※ 秘話・シークレットダイスは<strong>この画面が隠すだけ</strong>です。内容は通信上は全員に届いており、秘匿性はありません（spec の記載どおり）。</p>
+      </form>
+    </section>
+  </main>
+</div>
+
+<script type="module">
+// ============================================================
+// 0. 小道具（DOM 組み立て・保存・ダイアログ）。spec とは無関係
+// ============================================================
+const $ = (sel, root = document) => root.querySelector(sel);
+
+/** h('button', {class:'x', onclick: fn}, '子', ...) */
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el) el[k] = v;
+    else el.setAttribute(k, v === true ? '' : String(v));
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid);
+  return el;
+}
+
+// file:// でも localStorage / sessionStorage は使える（実測済み）。使えない環境でも落ちないようにしておく
+const store = (area) => ({
+  get(k) { try { return window[area].getItem(k); } catch { return null; } },
+  set(k, v) { try { window[area].setItem(k, v); } catch { /* 保存できなくても動作は続ける */ } },
+});
+const local = store('localStorage');
+const session = store('sessionStorage');
+
+/** <dialog> での入力・確認（window.prompt は使わない） */
+function ask({ title, label, value = '', okLabel = 'OK', confirmOnly = false, message = '' }) {
+  return new Promise((resolve) => {
+    const input = confirmOnly ? null : h('input', { type: 'text', value, maxLength: 200, autocomplete: 'off', required: true, 'aria-label': label ?? title });
+    const form = h('form', { method: 'dialog', class: 'stack' },
+      h('h2', { style: 'font-size:16px' }, title),
+      message ? h('p', {}, message) : null,
+      input ? h('div', { class: 'row' }, h('span', {}, label ?? ''), input) : null,
+      h('div', { class: 'row' },
+        h('button', { type: 'submit', value: 'ok', class: 'primary' }, okLabel),
+        h('button', { type: 'submit', value: 'cancel', formnovalidate: true }, 'キャンセル')));
+    const dialog = h('dialog', {}, form);
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => {
+      const ok = dialog.returnValue === 'ok';
+      dialog.remove();
+      resolve(ok ? (input ? input.value.trim() : true) : null);
+    });
+    dialog.showModal();
+    input?.focus();
+  });
+}
+
+const formatTime = (ms) => new Date(ms).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit' });
+const ROLE_LABEL = { gm: 'GM', pl: 'PL', spectator: '観戦' };
+
+// ============================================================
+// 1. サーバのアドレスと URL（招待リンクの形式はこのクライアントの独自形式: ?server=&room=&token=）
+//    → spec には招待 URL の形式も既定のサーバアドレスも無い（STANDALONE-PLAN の G7・G9）
+// ============================================================
+const params = new URLSearchParams(location.search);
+const servedOverHttp = location.protocol === 'http:' || location.protocol === 'https:';
+// file:// には origin が無いので入力してもらう。初期値は README の既定ポート
+const DEFAULT_SERVER = servedOverHttp ? location.origin : 'http://localhost:8787';
+
+function normalizeServer(raw) {
+  let s = (raw ?? '').trim();
+  if (!s) return '';
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `http://${s}`;
+  return s.replace(/\/+$/, '');
+}
+let server = normalizeServer(params.get('server')) || normalizeServer(local.get('standalone.server')) || DEFAULT_SERVER;
+const roomId = params.get('room') ?? '';
+const roomToken = params.get('token') ?? '';
+
+/** このファイル自身への URL（クエリなし）。招待リンクの土台 */
+const selfBase = location.href.split('#')[0].split('?')[0];
+const inviteUrl = (srv, id, token) => `${selfBase}?${new URLSearchParams({ server: srv, room: id, token })}`;
+const entranceUrl = () => `${selfBase}?${new URLSearchParams({ server })}`;
+
+// ============================================================
+// 2. REST（使う spec: openapi.json の GET /api/systems, POST /api/rooms）
+//    エラー本文は { error: { code, message } }（ErrorResponse）
+// ============================================================
+async function api(method, path, json) {
+  const res = await fetch(server + path, {
+    method,
+    ...(json !== undefined ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(json) } : {}),
+  });
+  const text = await res.text();
+  let body;
+  try { body = JSON.parse(text); } catch { body = undefined; }
+  if (!res.ok) throw new Error(body?.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${res.status}`);
+  return body;
+}
+
+// ============================================================
+// 3. 状態の更新（使う spec: events.json の RoomEvent 全種。更新系は「更新後の完全なオブジェクト」を運ぶので差し替えるだけ）
+// ============================================================
+const upsert = (list, item) => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]);
+const without = (list, id) => list.filter((x) => x.id !== id);
+
+/** cs = { state, self, participants, seq }。新しいオブジェクトを返す */
+function reduceEvent(cs, ev) {
+  const st = cs.state;
+  const set = (patch) => ({ ...cs, state: { ...st, ...patch } });
+  switch (ev.type) {
+    case 'chat.message': return set({ messages: [...st.messages, ev.message] });
+    case 'character.added': case 'character.updated': return set({ characters: upsert(st.characters, ev.character) });
+    case 'character.removed': return set({ characters: without(st.characters, ev.id) });
+    case 'piece.added': case 'piece.updated': return set({ pieces: upsert(st.pieces, ev.piece) });
+    case 'piece.removed': return set({ pieces: without(st.pieces, ev.id) });
+    case 'panel.added': case 'panel.updated': return set({ panels: upsert(st.panels, ev.panel) });
+    case 'panel.removed': return set({ panels: without(st.panels, ev.id) });
+    case 'map.updated': return set({ map: ev.map });
+    case 'tab.added': case 'tab.updated': return set({ tabs: upsert(st.tabs, ev.tab) });
+    case 'tab.removed': return set({ tabs: without(st.tabs, ev.id) }); // 発言は消さない（G5）
+    case 'room.updated': return set({ room: ev.room });
+    case 'participant.joined': case 'participant.updated': {
+      const p = ev.participant;
+      return { ...cs, participants: upsert(cs.participants, p), self: p.id === cs.self.id ? p : cs.self };
+    }
+    case 'participant.left': // 「切断中にする」と解釈（G6）
+      return { ...cs, participants: cs.participants.map((p) => (p.id === ev.id ? { ...p, connected: false } : p)), self: ev.id === cs.self.id ? { ...cs.self, connected: false } : cs.self };
+    case 'state.replaced': return { ...cs, state: ev.state }; // 参加者は state に含まれないので保持
+    default: return cs; // 知らないイベントは無視（将来の追加に壊れない）
+  }
+}
+
+// ============================================================
+// 4. WebSocket 接続（使う spec: GET /api/rooms/{roomId}/ws?token=&pid=&name=、snapshot / event(seq) / reply(reqId)、close コード）
+// ============================================================
+// 再接続しない close コード（openapi の connectWebSocket の summary）
+const TERMINAL_CLOSES = {
+  4401: 'この招待リンクは無効です（トークンが違います）。',
+  4404: '部屋が見つかりません。終了したか、リンクが違います。',
+  4410: '部屋が終了しました（全員が抜けて一定時間が経ちました）。',
+  1001: 'サーバが停止しました。部屋は失われました。',
+};
+
+function createConnection({ roomId, token, name, pid, onChange }) {
+  let ws;                  // 今の WebSocket
+  let cs;                  // 最新の状態（snapshot を受けるまで undefined）
+  let status = 'idle';     // idle | connecting | open | reconnecting | closed
+  let closedMessage;       // status === 'closed' の理由
+  let lastError;           // 利用者に見せてよい直近のエラー
+  let attempt = 0, retryTimer, stopped = false, nextReq = 1;
+  const pending = new Map(); // reqId → { resolve, reject, timer }
+
+  const emit = (ev) => onChange({ status, cs, closedMessage, lastError }, ev);
+
+  function url() {
+    const q = new URLSearchParams({ token });
+    if (name) q.set('name', name);
+    if (pid) q.set('pid', pid); // 再接続: 前回の snapshot.self.id（同じロールの既存参加者なら id が引き継がれる）
+    return `${server.replace(/^http/, 'ws')}/api/rooms/${encodeURIComponent(roomId)}/ws?${q}`;
+  }
+
+  function open(nextStatus) {
+    status = nextStatus;
+    lastError = undefined;
+    emit();
+    let sock;
+    try { sock = new WebSocket(url()); } catch (e) { lastError = `接続を開始できません: ${e.message}`; scheduleRetry(); return; }
+    ws = sock;
+    sock.onmessage = (ev) => { if (ws === sock) onMessage(ev.data); };
+    sock.onerror = () => { /* ブラウザの error は情報を持たない。詳細は close で扱う */ };
+    sock.onclose = (ev) => {
+      if (ws !== sock) return;
+      ws = undefined;
+      failPending(new Error('接続が切れました'));
+      if (TERMINAL_CLOSES[ev.code]) { // 再接続しても無駄なコード
+        stopped = true; status = 'closed'; closedMessage = TERMINAL_CLOSES[ev.code]; emit(); return;
+      }
+      if (!stopped) scheduleRetry();
+    };
+  }
+
+  function scheduleRetry() {
+    const delay = Math.min(10000, 500 * 2 ** attempt) * (0.75 + Math.random() * 0.5); // 指数バックオフ
+    attempt++;
+    status = 'reconnecting';
+    emit();
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(() => { if (!stopped) open('reconnecting'); }, delay);
+  }
+
+  function onMessage(data) {
+    let msg;
+    try { msg = JSON.parse(typeof data === 'string' ? data : String(data)); } catch { return resync('サーバから JSON でないメッセージが届きました'); }
+    switch (msg?.type) {
+      case 'snapshot': // 接続直後に 1 回。state・self・participants・seq を丸ごと採用する
+        pid = msg.self.id; name = msg.self.name; attempt = 0;
+        cs = { state: msg.state, self: msg.self, participants: msg.participants, seq: msg.seq };
+        status = 'open'; lastError = undefined; emit();
+        return;
+      case 'event': { // seq は snapshot.seq + 1 から連番。欠番があれば取り直す
+        if (!cs) return resync('snapshot より先に event が届きました');
+        if (msg.seq <= cs.seq) return;                       // 重複（適用済み）
+        if (msg.seq !== cs.seq + 1) return resync(`イベントの欠番を検出しました（期待 ${cs.seq + 1} / 受信 ${msg.seq}）。取り直します`);
+        cs = { ...reduceEvent(cs, msg.event), seq: msg.seq };
+        emit(msg.event);
+        return;
+      }
+      case 'reply': { // コマンドの結果。画面の更新は reply ではなく event で行う
+        const p = msg.reqId ? pending.get(msg.reqId) : undefined;
+        if (!p) return;
+        clearTimeout(p.timer); pending.delete(msg.reqId);
+        if (msg.ok) p.resolve(msg.result ?? {});
+        else p.reject(new Error(msg.error ? `${msg.error.message}（${msg.error.code}）` : '失敗しました'));
+        return;
+      }
+      default: return resync(`知らない種類のメッセージが届きました: ${msg?.type}`);
+    }
+  }
+
+  /** 状態が信用できないとき: 接続し直して snapshot を取り直す */
+  function resync(reason) {
+    const old = ws;
+    ws = undefined;
+    if (old) { old.onclose = null; old.close(4000, 'client resync'); }
+    failPending(new Error('再接続のため中断しました'));
+    clearTimeout(retryTimer);
+    attempt = 0;
+    open('reconnecting');
+    lastError = reason; emit();
+  }
+
+  function failPending(err) { for (const p of pending.values()) { clearTimeout(p.timer); p.reject(err); } pending.clear(); }
+
+  return {
+    connect() { stopped = false; open('connecting'); },
+    resync: () => resync('接続を取り直しました'),
+    getName: () => name,
+    /** コマンドを送り reply を待つ。reqId はクライアントが付ける（最大 100 文字） */
+    send(cmd, timeoutMs = 15000) {
+      if (!ws || ws.readyState !== 1) return Promise.reject(new Error('接続されていません'));
+      const reqId = `c${nextReq++}`;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => { pending.delete(reqId); reject(new Error('サーバの応答がありません（タイムアウト）')); }, timeoutMs);
+        pending.set(reqId, { resolve, reject, timer });
+        ws.send(JSON.stringify({ ...cmd, reqId }));
+      });
+    },
+    /** hello: 表示名の変更。再接続でも新しい名前を使う */
+    async rename(newName) { await this.send({ type: 'hello', name: newName }); name = newName; },
+  };
+}
+
+// ============================================================
+// 5. 入口: システム一覧の取得と部屋作成（GET /api/systems → { systems:[{id,name,sortKey}] }、POST /api/rooms {name?,system?} → { roomId, tokens:{gm,pl,spectator} }）
+// ============================================================
+function mountEntrance() {
+  $('#entrance').hidden = false;
+  const serverInput = $('#server-input');
+  serverInput.value = server;
+  let systems = [], system = 'DiceBot'; // 既定の名前は慣習。spec には無い（G13）
+  const norm = (s) => s.normalize('NFKC').toLowerCase();
+
+  function renderSystems() {
+    const words = norm($('#sys-search').value).split(/\s+/).filter(Boolean);
+    const shown = systems.filter((s) => words.every((w) => norm(`${s.name} ${s.id}`).includes(w)));
+    $('#sys-list').replaceChildren(...shown.map((s) => h('option', { value: s.id, selected: s.id === system }, s.name === s.id ? s.name : `${s.name}（${s.id}）`)));
+    $('#sys-count').textContent = systems.length === 0 ? 'サーバに接続できると一覧が出ます' : `${shown.length} 件 / 現在: ${systems.find((s) => s.id === system)?.name ?? system}`;
+  }
+  async function loadSystems() {
+    server = normalizeServer(serverInput.value) || DEFAULT_SERVER;
+    local.set('standalone.server', server);
+    $('#server-status').className = 'hint';
+    $('#server-status').textContent = `${server} に接続しています…`;
+    try {
+      const res = await api('GET', '/api/systems');
+      systems = res.systems;
+      if (!systems.some((s) => s.id === system)) system = systems[0]?.id ?? system;
+      $('#server-status').textContent = `接続できました（システム ${systems.length} 件）`;
+    } catch (e) {
+      systems = [];
+      $('#server-status').className = 'error';
+      $('#server-status').textContent = `サーバに接続できません: ${e.message}（アドレスと、サーバが起動しているかを確認してください）`;
+    }
+    renderSystems();
+  }
+  $('#server-check').addEventListener('click', loadSystems);
+  serverInput.addEventListener('change', loadSystems);
+  $('#sys-search').addEventListener('input', renderSystems);
+  $('#sys-list').addEventListener('change', () => { system = $('#sys-list').value; renderSystems(); });
+
+  $('#create-form').addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const btn = $('#create-btn');
+    btn.disabled = true;
+    $('#create-status').className = 'hint';
+    $('#create-status').textContent = '作成中…';
+    try {
+      server = normalizeServer(serverInput.value) || DEFAULT_SERVER;
+      local.set('standalone.server', server);
+      const name = $('#room-name').value.trim();
+      const res = await api('POST', '/api/rooms', { ...(name ? { name } : {}), system });
+      $('#create-status').textContent = '';
+      showInvites(res, name);
+    } catch (e) {
+      $('#create-status').className = 'error';
+      $('#create-status').textContent = `作成できませんでした: ${e.message}`;
+    } finally { btn.disabled = false; }
+  });
+
+  /** 3 種のトークンを、このファイル自身への招待リンクにして見せる（G7: 形式は独自） */
+  function showInvites(res, name) {
+    const rows = [['gm', 'GM（管理者）', '自分用。タブの管理などができます。'], ['pl', 'PL（プレイヤー）', '発言・ダイスができます。'], ['spectator', '観戦', '読み取り専用。']];
+    $('#invites').replaceChildren(
+      h('p', {}, `「${name || '（名前なし）'}」を作りました。`),
+      ...rows.map(([role, label, hint]) => {
+        const url = inviteUrl(server, res.roomId, res.tokens[role]);
+        const input = h('input', { type: 'text', readOnly: true, value: url, 'aria-label': `${label}の招待リンク`, onfocus: (e) => e.target.select() });
+        const fb = h('span', { class: 'hint' });
+        const copy = h('button', { type: 'button', onclick: async () => {
+          try { await navigator.clipboard.writeText(url); fb.textContent = 'コピーしました'; } catch { input.select(); fb.textContent = 'コピーできませんでした。選択したので Ctrl+C してください'; }
+        } }, 'コピー');
+        return h('div', { class: 'invite', 'data-role': role },
+          h('strong', {}, label), ' ', h('span', { class: 'hint' }, hint),
+          h('div', { class: 'row' }, h('span', { class: 'grow' }, input), copy, h('a', { href: url, 'data-open': role }, `${ROLE_LABEL[role]}で入る`), fb));
+      }));
+    $('#result').hidden = false;
+    $('#result').scrollIntoView({ block: 'nearest' });
+  }
+  void loadSystems();
+}
+
+// ============================================================
+// 6. 入室: 表示名 → 接続。pid は sessionStorage（タブ単位）に覚え、再読み込みで同じ参加者に戻る（G8）
+// ============================================================
+function mountJoin() {
+  const pidKey = `standalone.pid.${server}.${roomId}.${roomToken}`;
+  const savedName = (local.get('standalone.name') ?? '').trim();
+  const savedPid = session.get(pidKey) ?? undefined;
+  $('#join-back').href = entranceUrl();
+  if (savedName && savedPid) return void startRoom(savedName, savedPid); // 再読み込み: 聞かずに戻る
+  $('#join').hidden = false;
+  $('#join-server').textContent = `接続先: ${server}`;
+  $('#join-name').value = savedName;
+  $('#join-form').addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const name = $('#join-name').value.trim();
+    if (!name) return;
+    local.set('standalone.name', name);
+    $('#join').hidden = true;
+    startRoom(name, savedPid);
+  });
+  $('#join-name').focus();
+}
+
+// ============================================================
+// 7. 部屋画面（参加者・接続状態・チャット）
+// ============================================================
+function startRoom(name, pid) {
+  $('#room').hidden = false;
+  $('#leave-link').href = entranceUrl();
+  const pidKey = `standalone.pid.${server}.${roomId}.${roomToken}`;
+  let cs;                       // 最新の状態
+  let activeTab;                // 選択中のタブ id（chat.send の tabId に使う。G11）
+  let unread = new Map();       // tabId → 未読数
+  let pageUnread = 0;           // タブが裏にいる間の未読（document.title 用）
+  let color;                    // 文字色（未選択なら送らない）
+  let whisperTo = new Set();    // 秘話の宛先（participant id）
+  let rendered = [];            // 描画済みのログのキー（差分追記用）
+  let sending = false;
+
+  const conn = createConnection({ roomId, token: roomToken, name, pid, onChange });
+
+  const STATUS_LABEL = { idle: '未接続', connecting: '接続中…', open: '接続済み', reconnecting: '再接続中…', closed: '切断' };
+
+  function onChange(view, ev) {
+    $('#conn-status').textContent = STATUS_LABEL[view.status];
+    $('#conn-status').dataset.status = view.status;
+    const err = $('#global-error');
+    err.hidden = !view.lastError; err.textContent = view.lastError ?? '';
+    if (view.status === 'open') err.hidden = true;
+    const banner = $('#closed-banner');
+    banner.hidden = view.status !== 'closed';
+    if (view.status === 'closed') {
+      banner.replaceChildren(view.closedMessage ?? '切断しました。', ' ', h('a', { href: entranceUrl() }, '入口へ'), ' ', h('button', { type: 'button', onclick: () => location.reload() }, '再読み込み'));
+    }
+    if (!view.cs) return;
+    const first = !cs;
+    cs = view.cs;
+    session.set(pidKey, cs.self.id); // 次の再読み込み・再接続で同じ参加者に戻るため
+    if (first) $('#chat-input').focus();
+    if (ev?.type === 'chat.message') countUnread(ev.message);
+    render();
+  }
+
+  // ---------- 表示ルール（G1: spec に規則は無い。同梱 UI の規則を写した） ----------
+  /** full=全文 / masked=シークレットダイスと表示 / hidden=出さない */
+  function visibilityOf(msg) {
+    const mine = msg.authorId === cs.self.id;
+    if (msg.to && msg.to.length > 0 && !mine && !msg.to.includes(cs.self.id)) return 'hidden'; // 秘話: 本人と宛先だけ（GM も例外にしない）
+    if (msg.secret && !mine && cs.self.role !== 'gm') return 'masked';                          // secret: GM と本人以外はマスク（G3: dice.secret は見ない）
+    return 'full';
+  }
+
+  // ---------- 未読 ----------
+  function countUnread(msg) {
+    if (msg.authorId === cs.self.id || visibilityOf(msg) === 'hidden') return;
+    if (msg.tabId !== activeTab) unread.set(msg.tabId, (unread.get(msg.tabId) ?? 0) + 1);
+    if (document.hidden) pageUnread++;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { pageUnread = 0; if (cs) render(); } });
+
+  // ---------- 参加者（snapshot.participants / participant.*） ----------
+  function renderPeople() {
+    $('#people-count').textContent = String(cs.participants.length);
+    const order = { gm: 0, pl: 1, spectator: 2 };
+    const sorted = [...cs.participants].sort((a, b) => order[a.role] - order[b.role] || Number(b.connected) - Number(a.connected));
+    $('#people').replaceChildren(...sorted.map((p) =>
+      h('li', { 'data-connected': String(p.connected), 'data-pid': p.id },
+        h('span', { class: 'dot', 'aria-hidden': 'true' }), p.name, p.id === cs.self.id ? h('span', { class: 'hint' }, '（あなた）') : null, ' ',
+        h('span', { class: 'badge' }, ROLE_LABEL[p.role]), ' ', h('span', { class: 'hint' }, p.connected ? '接続中' : '切断'))));
+  }
+
+  // ---------- タブ（state.tabs、tab.add / tab.update / tab.remove） ----------
+  function renderTabs() {
+    const tabs = cs.state.tabs;
+    $('#chat-tabs').replaceChildren(...tabs.map((t) => {
+      const n = unread.get(t.id) ?? 0;
+      return h('button', { type: 'button', role: 'tab', 'aria-selected': String(t.id === activeTab), 'data-tab': t.id, onclick: () => selectTab(t.id) },
+        t.name, n > 0 ? h('span', { class: 'badge unread' }, String(n), h('span', { class: 'visually-hidden' }, '件の新着')) : null);
+    }));
+    $('#tab-tools').hidden = cs.self.role !== 'gm'; // G4: README の記述に従い GM にだけ出す
+    $('#btn-tab-remove').disabled = tabs.length <= 1;
+  }
+  function selectTab(id) {
+    if (id === activeTab) return;
+    activeTab = id; unread.delete(id); rendered = [];
+    render(true);
+  }
+  $('#chat-tabs').addEventListener('keydown', (e) => {
+    const tabs = cs?.state.tabs ?? [];
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || tabs.length < 2) return;
+    const i = tabs.findIndex((t) => t.id === activeTab);
+    const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+    e.preventDefault(); selectTab(next.id);
+    $(`[data-tab="${CSS.escape(next.id)}"]`)?.focus();
+  });
+  const report = (msg) => { const el = $('#global-error'); el.hidden = !msg; el.textContent = msg ?? ''; };
+  $('#btn-tab-add').addEventListener('click', async () => {
+    const tabName = await ask({ title: 'タブを追加', label: 'タブの名前', okLabel: '追加' });
+    if (!tabName) return;
+    try { await conn.send({ type: 'tab.add', name: tabName }); } catch (e) { report(`タブを追加できませんでした: ${e.message}`); }
+  });
+  $('#btn-tab-rename').addEventListener('click', async () => {
+    const t = cs?.state.tabs.find((x) => x.id === activeTab);
+    if (!t) return;
+    const tabName = await ask({ title: 'タブの改名', label: 'タブの名前', value: t.name, okLabel: '改名' });
+    if (!tabName || tabName === t.name) return;
+    try { await conn.send({ type: 'tab.update', id: t.id, patch: { name: tabName } }); } catch (e) { report(`改名できませんでした: ${e.message}`); }
+  });
+  $('#btn-tab-remove').addEventListener('click', async () => {
+    const t = cs?.state.tabs.find((x) => x.id === activeTab);
+    if (!t) return;
+    if (!(await ask({ title: `タブ「${t.name}」を削除しますか？`, confirmOnly: true, okLabel: '削除する' }))) return;
+    try { await conn.send({ type: 'tab.remove', id: t.id }); } catch (e) { report(`削除できませんでした: ${e.message}`); }
+  });
+
+  // ---------- 発言者・色・秘話 ----------
+  function renderSpeakers() {
+    const sel = $('#chat-speaker');
+    const cur = sel.value;
+    sel.replaceChildren(h('option', { value: 'p' }, `${cs.self.name}（プレイヤー）`), ...cs.state.characters.map((c) => h('option', { value: `c:${c.id}` }, c.name)));
+    sel.value = [...sel.options].some((o) => o.value === cur) ? cur : 'p';
+  }
+  /** chat.send の speaker: { kind:'player'|'character', characterId?, name }（G12） */
+  function currentSpeaker() {
+    const v = $('#chat-speaker').value;
+    const c = v.startsWith('c:') ? cs.state.characters.find((x) => x.id === v.slice(2)) : undefined;
+    return c ? { kind: 'character', characterId: c.id, name: c.name } : { kind: 'player', name: cs.self.name };
+  }
+  $('#chat-color').addEventListener('input', () => { color = $('#chat-color').value; $('#chat-color-reset').disabled = false; });
+  $('#chat-color-reset').addEventListener('click', () => { color = undefined; $('#chat-color').value = '#888888'; $('#chat-color-reset').disabled = true; });
+
+  function renderWhisper() {
+    const others = cs.participants.filter((p) => p.id !== cs.self.id);
+    whisperTo = new Set([...whisperTo].filter((id) => others.some((p) => p.id === id)));
+    const box = $('#chat-whisper-list');
+    // 操作中のチェックを壊さないよう、構成が変わったときだけ作り直す
+    const sig = JSON.stringify(others.map((p) => [p.id, p.name, p.connected]));
+    if (box.dataset.sig !== sig) {
+      box.dataset.sig = sig;
+      box.replaceChildren(...others.map((p) => h('label', {}, h('input', { type: 'checkbox', 'data-to': p.id, checked: whisperTo.has(p.id), onchange: (e) => { e.target.checked ? whisperTo.add(p.id) : whisperTo.delete(p.id); updateWhisperLabel(); } }), ` ${p.name}（${ROLE_LABEL[p.role]}）`, p.connected ? '' : '（切断中）')));
+      if (others.length === 0) box.replaceChildren(h('p', { class: 'hint' }, '他に参加者がいません'));
+    }
+    updateWhisperLabel();
+  }
+  function updateWhisperLabel() {
+    const names = cs.participants.filter((p) => whisperTo.has(p.id)).map((p) => p.name);
+    $('#chat-whisper-btn').textContent = names.length ? `秘話: ${names.join('、')}` : '宛先';
+    $('#chat-state').textContent = names.length ? `秘話の宛先: ${names.join('、')}` : '';
+  }
+  $('#chat-whisper-btn').addEventListener('click', () => {
+    const box = $('#chat-whisper');
+    box.hidden = !box.hidden;
+    $('#chat-whisper-btn').setAttribute('aria-expanded', String(!box.hidden));
+  });
+
+  // ---------- ログ（chat.message。ダイスは message.dice） ----------
+  const log = $('#chat-log');
+  const nearBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 32;
+  $('#chat-new').addEventListener('click', () => { log.scrollTop = log.scrollHeight; $('#chat-new').hidden = true; log.focus(); });
+  log.addEventListener('scroll', () => { if (nearBottom()) $('#chat-new').hidden = true; });
+
+  const nameOf = (id) => cs.participants.find((p) => p.id === id)?.name ?? '（不明）';
+  /** ダイス結果の種別。クリティカル/ファンブルを成功/失敗より優先 */
+  const outcomeOf = (d) => (d.critical ? 'critical' : d.fumble ? 'fumble' : d.success ? 'success' : d.failure ? 'failure' : 'neutral');
+  const OUTCOME_LABEL = { critical: 'クリティカル', fumble: 'ファンブル', success: '成功', failure: '失敗', neutral: '' };
+
+  function messageEl(m, vis) {
+    const time = h('time', { datetime: new Date(m.createdAt).toISOString() }, formatTime(m.createdAt));
+    if (vis === 'masked') return h('li', { class: 'msg msg-masked', 'data-masked': 'true' }, 'シークレットダイス ', time);
+    const head = h('div', { class: 'msg-head' }, h('span', { class: 'who' }, m.speaker.name), m.speaker.kind === 'character' ? h('span', { class: 'badge' }, 'キャラ') : null);
+    if (m.to && m.to.length > 0) head.append(h('span', { class: 'badge' }, `秘話 → ${m.to.map(nameOf).join('、')}`));
+    if (m.secret) head.append(h('span', { class: 'badge' }, 'シークレットダイス'));
+    head.append(time);
+    const li = h('li', { class: 'msg', 'data-secret': m.secret || (m.to && m.to.length > 0) ? 'true' : null }, head, h('p', { class: 'msg-text', style: m.color ? `color:${m.color}` : null }, m.text));
+    if (m.dice) {
+      const kind = outcomeOf(m.dice);
+      li.append(h('div', { class: 'dice', 'data-outcome': kind }, OUTCOME_LABEL[kind] ? h('strong', {}, `${OUTCOME_LABEL[kind]} `) : null, h('span', { class: 'dice-result' }, m.dice.result)));
+    }
+    return li;
+  }
+
+  function renderLog(forceBottom) {
+    const items = [];
+    for (const m of cs.state.messages) {
+      if (m.tabId !== activeTab) continue;
+      const vis = visibilityOf(m);
+      if (vis !== 'hidden') items.push({ m, vis });
+    }
+    const keys = items.map((i) => `${i.m.id}:${i.vis}`);
+    const stick = forceBottom || nearBottom();
+    const isAppend = rendered.length > 0 && rendered.length <= keys.length && rendered.every((k, i) => keys[i] === k);
+    if (isAppend) {
+      const added = items.slice(rendered.length);
+      const list = log.querySelector('ol');
+      for (const it of added) list.append(messageEl(it.m, it.vis));
+      rendered = keys;
+      if (added.length > 0 && !stick) $('#chat-new').hidden = false;
+      if (added.length > 0 && stick) log.scrollTop = log.scrollHeight;
+    } else {
+      log.replaceChildren(h('ol', { class: 'msgs' }, ...items.map((it) => messageEl(it.m, it.vis))));
+      if (items.length === 0) log.append(h('p', { class: 'hint' }, 'まだ発言がありません。'));
+      rendered = keys;
+      if (stick) log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  // ---------- 全体の描画 ----------
+  function render(forceBottom = false) {
+    if (!cs) return;
+    if (!activeTab || !cs.state.tabs.some((t) => t.id === activeTab)) { // 最初の選択、またはタブが消えたとき
+      activeTab = cs.state.tabs[0]?.id; rendered = []; forceBottom = true;
+    }
+    if (unread.has(activeTab)) unread.delete(activeTab);
+    unread = new Map([...unread].filter(([id]) => cs.state.tabs.some((t) => t.id === id)));
+    $('#room-title').textContent = cs.state.room.name || '（名前のない部屋）';
+    $('#room-meta').textContent = `システム: ${cs.state.room.system} ／ あなたは ${ROLE_LABEL[cs.self.role]}（${cs.self.name}）`;
+    const total = [...unread.values()].reduce((a, b) => a + b, 0) + pageUnread;
+    document.title = `${total > 0 ? `(${total}) ` : ''}${cs.state.room.name || '部屋'} — TRPG`;
+    renderPeople(); renderTabs(); renderSpeakers(); renderWhisper(); renderLog(forceBottom);
+    const canSpeak = cs.self.role !== 'spectator'; // 観戦は発言不可（権限表は spec に無い。G4）
+    for (const el of ['#chat-speaker', '#chat-color', '#chat-whisper-btn', '#chat-secret', '#chat-input', '#chat-dice']) $(el).disabled = !canSpeak;
+    $('#chat-send').disabled = !canSpeak || sending;
+    $('#chat-input').placeholder = canSpeak ? '発言・ダイス（例: 2d6, CC<=60）— Enter で送信、Shift+Enter で改行' : '観戦者は発言できません';
+  }
+
+  // ---------- 送信（chat.send / dice.roll。IME 変換中の Enter は送らない） ----------
+  $('#chat-input').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    e.preventDefault();
+    if (e.isComposing || e.keyCode === 229) return; // 変換確定の Enter（Safari は isComposing が false になるので keyCode も見る）
+    $('#chat-form').requestSubmit();
+  });
+  async function submit(kind) {
+    const text = $('#chat-input').value.trim();
+    if (!cs || !activeTab || !text || sending) return;
+    sending = true; render();
+    const err = $('#chat-error'); err.hidden = true;
+    const common = {
+      tabId: activeTab, speaker: currentSpeaker(),
+      ...(color ? { color } : {}),
+      ...(whisperTo.size > 0 ? { to: [...whisperTo] } : {}),
+      ...($('#chat-secret').checked ? { secret: true } : {}),
+    };
+    try {
+      await conn.send(kind === 'dice' ? { type: 'dice.roll', command: text, ...common } : { type: 'chat.send', text, ...common });
+      $('#chat-input').value = '';
+      whisperTo = new Set(); $('#chat-whisper-list').dataset.sig = ''; // 秘話・秘匿は送るたびに解除（うっかり続けて秘匿にしない）
+      $('#chat-secret').checked = false;
+    } catch (e) {
+      err.hidden = false; err.textContent = `送信できませんでした: ${e.message}`; // NOT_DICE など
+    } finally { sending = false; render(); $('#chat-input').focus(); }
+  }
+  $('#chat-form').addEventListener('submit', (e) => { e.preventDefault(); void submit('chat'); });
+  $('#chat-dice').addEventListener('click', () => void submit('dice'));
+
+  // ---------- ヘッダー操作（hello = 表示名の変更、再接続） ----------
+  $('#btn-rename').addEventListener('click', async () => {
+    const next = await ask({ title: '表示名の変更', label: '新しい名前', value: cs?.self.name ?? '', okLabel: '変更' });
+    if (!next) return;
+    try { await conn.rename(next); local.set('standalone.name', next); } catch (e) { report(`名前を変更できませんでした: ${e.message}`); }
+  });
+  $('#btn-resync').addEventListener('click', () => conn.resync());
+
+  conn.connect();
+}
+
+// ============================================================
+// 8. 起動: room と token があれば入室、無ければ入口
+// ============================================================
+if (roomId && roomToken) mountJoin();
+else mountEntrance();
+</script>
+</body>
+</html>
