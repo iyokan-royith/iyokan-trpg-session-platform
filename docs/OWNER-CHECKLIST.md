@@ -2,7 +2,6 @@
 
 この表は**所有者が実施する未完了作業**です。チェックを付ける前に、該当する手順書で実操作と読み戻し確認を行ってください。エージェントは契約・支払い・GitHub push・Pages/Actions有効化・VPS配置・DNS/CDN変更・管理鍵操作をしていません。
 
-**配置時の相対リンク注意**：scratch内の2ファイルは同じディレクトリに置いた状態を前提に相互リンクしています。`OWNER-CHECKLIST.md`を製品の`docs/`へ置く場合と開発ノートの`coding/trpg-session-platform/`へ置く場合では、`DEPLOY-PUBLIC.md`への相対パスが異なります。ファイル移動後、各markdown linkの実在先と見出しanchorを移動先の配置で点検し、scratch用相対パスをそのまま残さないでください。
 
 詳細な手順は [DEPLOY-PUBLIC.md](./DEPLOY-PUBLIC.md) の節番号を参照してください。
 
