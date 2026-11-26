@@ -2,7 +2,7 @@
 
 > **この文書は実行していない手順書です。** 契約、支払い、DNS/CDN変更、GitHub作成・push、サーバ配置は所有者が実施してください。まず「ロックアウト防止ゲート」を満たすまで SSH 設定を変更しないでください。
 >
-> 対象は Ubuntu LTS の VPS事業者 VPS Ver.3.0、2GB、**Node.js 26 LTS**、systemd、nginx、CDN Proxy を用いる構成です。Node 22 では Docker 実測で BCDice named export の起動失敗が確認され、互換修正担当が対応中のため、22系を本番条件にしません。**この互換修正が統合・検証済みになるまではNode 26固定**とし、修正後もCI・Docker・実機の全ゲート成功を確認してから採用Nodeを見直します。Node は `127.0.0.1:8787` のみで待受けます。コンテナ構成ではありません。
+> 対象は Ubuntu LTS の VPS事業者 VPS Ver.3.0、2GB、**Node.js 26 LTS**、systemd、nginx、CDN Proxy を用いる構成です。旧版のNode 22で発生したBCDice named importの起動問題は、default importによる互換修正を統合済みです。修正候補の隔離コピーではNode 22/26双方の起動・API一覧・WS実ダイスを検証しました。本手順の配備例はNode 26に固定し、最終公開用履歴のfresh clone・Docker試験は別途行います。Node は `127.0.0.1:8787` のみで待受けます。コンテナ構成ではありません。
 
 ## 0. 先に読む：壊さない・戻れることを確認する
 
@@ -213,7 +213,7 @@ nginx `access_log off`はnginxアクセスログを抑止しますが、CDN側�
 
 ### Node.js 26 LTSの導入（公式配布物を固定し、shell scriptをpipe実行しない）
 
-Node公式サイトでNode.js 26 LTS「Lithium」の配布一覧と、Linux x64/arm64の圧縮バイナリが公開されていることを確認しています。確認時点の固定例は26.13.1 LTS（2026-11-11公開）です。Node 22のBCDice named export問題が修正・統合されるまでは26系を使い、次の固定版は導入当日にNode公式のRelease/Archiveと公式SHA-256一覧で確認してください。バージョン、Linuxアーキテクチャ、SHA-256を保守記録へ記録します。[Node.js 26.13.1 LTS release](https://nodejs.org/en/blog/release/v26.13.1)・[公式配布一覧](https://nodejs.org/en/download/archive/v26.13.1)・[公式SHA-256一覧](https://nodejs.org/dist/v26.13.1/SHASUMS256.txt)。
+Node公式サイトでNode.js 26 LTS「Lithium」の配布一覧と、Linux x64/arm64の圧縮バイナリが公開されていることを確認しています。確認時点の固定例は26.13.1 LTS（2026-11-11公開）です。Node 22互換修正は統合済みですが、本手順では検証した26系の配備例を使います。次の固定版は導入当日にNode公式のRelease/Archiveと公式SHA-256一覧で確認してください。バージョン、Linuxアーキテクチャ、SHA-256を保守記録へ記録します。[Node.js 26.13.1 LTS release](https://nodejs.org/en/blog/release/v26.13.1)・[公式配布一覧](https://nodejs.org/en/download/archive/v26.13.1)・[公式SHA-256一覧](https://nodejs.org/dist/v26.13.1/SHASUMS256.txt)。
 
 以下は公式Node配布物を個別に取得し、同じ公式リリースディレクトリのSHA-256ファイルで検査してから展開する手順です。`curl | sh`、`curl | bash`は使いません。SSH接続したCPUアーキテクチャがamd64/x64またはarm64か確認し、対応する公式資材がない場合は中断します。
 

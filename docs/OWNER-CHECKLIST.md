@@ -31,7 +31,7 @@
 
 ## サービス配置・管理鍵・検証
 
-- [ ] **公開用コードを配置**：監査済み公開リポジトリから所有者がclone。Node.js 26 LTS（本手順の固定例26.13.1）と依存関係を確認する。Node 22はDocker実測でBCDice named export起動失敗が確認され互換修正中のため、修正統合・CI/Docker/実機検証が済むまで採用しない。[DEPLOY-PUBLIC.md §5](./DEPLOY-PUBLIC.md#5-nodejssystemd)
+- [ ] **公開用コードを配置**：監査済み公開リポジトリから所有者がclone。Node.js 26 LTS（本手順の固定例26.13.1）と依存関係を確認する。Node 22のBCDice互換修正は統合済み。本手順の配備例はNode 26を使い、最終公開用履歴の検証結果と一致する版を採用する。[DEPLOY-PUBLIC.md §5](./DEPLOY-PUBLIC.md#5-nodejssystemd)
 - [ ] **設定と管理鍵を安全に作成**：EnvironmentFileをroot所有・0600にし、`SERVER_PROFILE=public`、`HOST=127.0.0.1`、`CLIENT_IP_HEADER=x-real-ip`、必要な`ADMIN_KEY`、寿命値等を設定。鍵は生成コマンドで作り、出力・CLI引数・Git・ログへ露出させず、安全なパスワードマネージャに保管。**`env`全体やEnvironmentFile全文を出力せず**、[DEPLOY-PUBLIC.md §5の安全な解決値検査](./DEPLOY-PUBLIC.md#public-profileの解決済み設定公開時の合格値)で20部屋/10MiB/100MiB/1.2GiB/10分/24時間/30分/APIのみ/WebP・JPEG/sniffを確認。個別env上書き時は理由・変更前後の値・負荷/セキュリティ試験根拠・戻し条件を運用記録へ残す。[§5](./DEPLOY-PUBLIC.md#5-nodejssystemd)
 - [ ] **systemd/nginx起動**：nginx構文検査後にreload。systemd serviceを有効化し、Nodeがloopbackの8787のみで待ち受けることを確認。[§5](./DEPLOY-PUBLIC.md#5-nodejssystemd)
 - [ ] **API/HTTPS疎通**：`/`が404、`/api/systems`が200、TLS検証成功、HTTP→HTTPS redirect、WebSocket接続・再接続、部屋/会話/画像アップロードを確認。[§6](./DEPLOY-PUBLIC.md#6-安全な確認監視)
