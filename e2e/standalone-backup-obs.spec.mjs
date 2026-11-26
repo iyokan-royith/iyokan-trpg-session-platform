@@ -317,6 +317,22 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     await pl.locator('.char [data-delta="-1"]').click();
     await expect(piece.locator('.pmeter')).toHaveAttribute('aria-valuenow', '5');
 
+    // 盤面の外（負座標・width/height 超え）の駒も切れずに描かれる: ウィンドウに収まり、盤面に対する位置はサーバの値どおり
+    const setPos = async (x, y) => { await gm.locator('#map-fit').click(); await objOf(gm, 'piece', 'アリス').dblclick(); await gm.locator('#ob-x').fill(String(x)); await gm.locator('#ob-y').fill(String(y)); await gm.locator('#ob-save').click(); };
+    for (const [x, y] of [[-4, -2], [18, 12]]) {
+      await setPos(x, y);
+      await expect.poll(async () => piece.evaluate((el) => el.style.left)).toBe(`${(x / 16) * 100}%`);
+      const b2 = await obs.locator('#obs-board').boundingBox(), p2 = await piece.boundingBox();
+      const k2 = b2.width / 16;
+      expect((p2.x - b2.x) / k2).toBeCloseTo(x, 1); expect((p2.y - b2.y) / k2).toBeCloseTo(y, 1);
+      expect(p2.x).toBeGreaterThanOrEqual(-1); expect(p2.y).toBeGreaterThanOrEqual(-1);
+      expect(p2.x + p2.width).toBeLessThanOrEqual(1280 + 1); expect(p2.y + p2.height).toBeLessThanOrEqual(720 + 1);
+      expect(b2.width).toBeLessThan(box.width); // 外側の分だけ全体が縮む
+    }
+    await setPos(8, 3);
+    await expect.poll(async () => piece.evaluate((el) => el.style.left)).toBe(`${(8 / 16) * 100}%`);
+    await expect.poll(async () => (await obs.locator('#obs-board').boundingBox()).width).toBeCloseTo(box.width, 0); // 外が無くなれば盤面だけに戻る
+
     // クエリで表示を選ぶ: map=0（チャットだけ）、chat=0 & bg=0 & fg=0 & pieces=0（パネルだけ）、panels=0（駒だけ）、lines=1・chatbg=0
     const o2 = await open(obsCtx, obsQuery({ map: '0' }));
     await expect(o2.locator('#obs-chat')).toContainText('こんにちは-GM');

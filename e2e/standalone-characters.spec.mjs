@@ -139,6 +139,30 @@ test('standalone client S2: 部屋設定・キャラ作成と画像・ステー�
     await expect(card(pl, '探索者アリス').locator('.palette-line').nth(1)).toHaveText('1d100<=10');
     await expect(card(pl, '探索者アリス').locator('details[data-part="palette"]')).toHaveJSProperty('open', true);
 
+    // ダブルクリックで即送信: そのキャラを発言者にして、今のタブへダイス結果つきで 1 件だけ届く。入力欄は空のまま。観戦は送らない
+    await pl.locator('#chat-input').fill('');
+    await pl.locator('#chat-speaker').selectOption({ label: 'PL花子（プレイヤー）' });
+    const dice2d6 = (p) => log(p).locator('.msg', { has: p.locator('.dice-result', { hasText: /2D6/i }) });
+    const n2d6 = await dice2d6(gm).count();
+    await lines.first().dblclick();
+    await expect(dice2d6(gm)).toHaveCount(n2d6 + 1);
+    await expect(dice2d6(gm).last().locator('.who')).toHaveText('探索者アリス');
+    await expect(dice2d6(spec)).toHaveCount(n2d6 + 1);
+    await expect(pl.locator('#chat-input')).toHaveValue('');
+    await expect(pl.locator('#chat-speaker option:checked')).toHaveText('探索者アリス');
+    await pl.waitForTimeout(700);
+    await expect(dice2d6(gm)).toHaveCount(n2d6 + 1); // 二重送信されない
+    // 打ちかけの文があれば、ダブルクリックのあとも残る
+    await pl.locator('#chat-input').fill('打ちかけ');
+    await lines.nth(2).dblclick();
+    await expect(log(gm).locator('.msg', { hasText: 'CC<=60' })).toHaveCount(1);
+    await expect(pl.locator('#chat-input')).toHaveValue('打ちかけ');
+    await pl.locator('#chat-input').fill('');
+    // 観戦者は送れない（ボタンは無効。イベントを直接投げても送らない）
+    await spec.locator('.palette-line').first().dispatchEvent('dblclick');
+    await spec.waitForTimeout(500);
+    await expect(dice2d6(gm)).toHaveCount(n2d6 + 1);
+
     // ---- 6. ココフォリア取り込み: 公式の最小例 ----
     await pl.locator('#btn-char-import').click();
     await pl.locator('#import-text').fill('{"kind":"character","data":{"name":"Chicken"}}');

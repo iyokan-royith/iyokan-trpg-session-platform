@@ -159,6 +159,46 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
       await p.mouse.move(c.x + dxCells * k, c.y + dyCells * k, { steps: 5 });
       await p.mouse.up();
     };
+    // ---- 2b. グリッドスナップ（既定 ON。自分の画面だけの設定）: 離した位置・矢印・新規配置が整数マスになる。OFF にすると小数も取れる ----
+    const isInt = (v) => Number.isInteger(v);
+    await expect(pl.locator('#btn-snap')).toHaveText('スナップ: ON');
+    await expect(pl.locator('#btn-snap')).toHaveAttribute('aria-pressed', 'true');
+    const s0 = await pieceNow();
+    expect(isInt(s0.x) && isInt(s0.y)).toBe(true); // 新規配置（「駒を置く」）が整数マス
+    await dragBy(pl, objOf(pl, 'piece', 'アリス'), 2.4, 1.3); // 2.4 → 2、1.3 → 1 に吸着
+    await expect.poll(async () => (await pieceNow()).x).toBe(s0.x + 2);
+    expect(await pieceNow()).toMatchObject({ x: s0.x + 2, y: s0.y + 1 });
+    for (const p of all) await expect(objOf(p, 'piece', 'アリス')).toHaveAttribute('data-x', String(s0.x + 2));
+    await objOf(pl, 'piece', 'アリス').click();
+    await pl.keyboard.press('ArrowRight'); await pl.keyboard.press('ArrowDown'); // スナップ ON の矢印は 1 マス
+    await expect.poll(async () => (await pieceNow()).x).toBe(s0.x + 3);
+    expect(await pieceNow()).toMatchObject({ x: s0.x + 3, y: s0.y + 2 });
+    // パネル: ダイアログの直接入力は丸めない（1.5）。ドラッグで離すと整数へ
+    await pl.locator('#btn-panel-add').click();
+    await pl.locator('#ob-text').fill('スナップ板');
+    await pl.locator('#ob-x').fill('1.5'); await pl.locator('#ob-y').fill('1.5');
+    await pl.locator('#ob-save').click();
+    await expect(objOf(pl, 'panel', 'スナップ板')).toBeVisible();
+    expect((await state()).panels[0]).toMatchObject({ x: 1.5, y: 1.5 });
+    await dragBy(pl, objOf(pl, 'panel', 'スナップ板'), 0.4, 0.4);
+    await expect.poll(async () => (await state()).panels[0].x).toBe(2);
+    expect((await state()).panels[0]).toMatchObject({ x: 2, y: 2 });
+    await objOf(pl, 'panel', 'スナップ板').click();
+    await pl.keyboard.press('Delete');
+    await pl.getByRole('button', { name: '削除する' }).click();
+    await expect.poll(async () => (await state()).panels.length).toBe(0);
+    // OFF（個人設定。localStorage に保存。他の人の設定は変わらない）
+    await pl.locator('#btn-snap').click();
+    await expect(pl.locator('#btn-snap')).toHaveText('スナップ: OFF');
+    expect(await pl.evaluate(() => localStorage.getItem('standalone.snap'))).toBe('0');
+    await expect(gm.locator('#btn-snap')).toHaveText('スナップ: ON');
+    const o0 = await pieceNow();
+    await dragBy(pl, objOf(pl, 'piece', 'アリス'), 0.5, 0.25);
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(o0.x + 0.5, 1);
+    expect(isInt((await pieceNow()).x)).toBe(false); // OFF では小数のまま
+    await dragBy(pl, objOf(pl, 'piece', 'アリス'), -0.5, -0.25);
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(o0.x, 1);
+
     const before = await pieceNow();
     await dragBy(pl, objOf(pl, 'piece', 'アリス'), 3, 2);
     await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(before.x + 3, 1);
@@ -181,12 +221,36 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     await pl.mouse.move(c0.x, c0.y); await pl.mouse.down(); await pl.mouse.up();
     await pl.waitForTimeout(300);
     expect(await pieceNow()).toMatchObject({ x: afterFree.x, y: afterFree.y });
-    // 範囲外へドラッグしても盤面の中に収まる
-    const kk = await cellPx(pl);
-    const c1 = await centerOf(objOf(pl, 'piece', 'アリス'));
-    await pl.mouse.move(c1.x, c1.y); await pl.mouse.down(); await pl.mouse.move(c1.x - 40 * kk, c1.y - 40 * kk, { steps: 4 }); await pl.mouse.up();
+    // 盤面の外（負座標と width/height 超え）へも置ける。外側も描かれ、「全体」で全部が見える
+    const mp = (await state()).map;
+    for (let i = 0; i < 4; i++) await pl.locator('#map-zoom-out').click(); // 余白が見えるところまで縮小
+    const cur0 = await pieceNow();
+    await dragBy(pl, objOf(pl, 'piece', 'アリス'), -3 - cur0.x, -3 - cur0.y);
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(-3, 1);
+    const neg = await pieceNow();
+    near(neg.y, -3);
+    for (const p of all) { const pos = await domPos(p, objOf(p, 'piece', 'アリス')); near(pos.x, neg.x, 1); near(pos.y, neg.y, 1); }
+    await dragBy(pl, objOf(pl, 'piece', 'アリス'), mp.width + 3 - neg.x, mp.height + 3 - neg.y);
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(mp.width + 3, 1);
+    const far = await pieceNow();
+    near(far.y, mp.height + 3);
+    for (const p of all) { const pos = await domPos(p, objOf(p, 'piece', 'アリス')); near(pos.x, far.x, 1); near(pos.y, far.y, 1); }
+    const inViewport = async (p, loc) => { const v = await p.locator('#map-viewport').boundingBox(), b = await loc.boundingBox(); return b.x >= v.x - 1 && b.y >= v.y - 1 && b.x + b.width <= v.x + v.width + 1 && b.y + b.height <= v.y + v.height + 1; };
+    for (const p of all) { // 「全体」: 盤面と外の駒の両方が viewport に収まる
+      await p.locator('#map-fit').click();
+      expect(await inViewport(p, objOf(p, 'piece', 'アリス'))).toBe(true);
+      expect(await inViewport(p, p.locator('#map-board'))).toBe(true);
+    }
+    await dragBy(pl, objOf(pl, 'piece', 'アリス'), -2 - far.x, -2 - far.y); // 左上の外へも「全体」の見え方のまま動かせる
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(-2, 1);
+    // 盤面の中へ戻す（ダイアログの直接入力）。外が無くなれば「全体」は元の見え方
+    await pl.locator('#map-fit').click();
+    await objOf(pl, 'piece', 'アリス').dblclick();
+    await pl.locator('#ob-x').fill('0'); await pl.locator('#ob-y').fill('0');
+    await pl.locator('#ob-save').click();
     await expect.poll(async () => (await pieceNow()).x).toBe(0);
     expect((await pieceNow()).y).toBe(0);
+    for (const p of all) await p.locator('#map-fit').click();
 
     // ---- 4. パネル: 追加（GM）・編集（PL）・削除の確認 ----
     await gm.locator('#btn-panel-add').click();
@@ -477,6 +541,15 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
       await gm.screenshot({ path: resolve(process.env.STANDALONE_SHOT_DIR, 's3-gm-1280.png') });
       await spec.locator('#map-zoom-in').click(); await spec.locator('#map-zoom-in').click();
       await spec.screenshot({ path: resolve(process.env.STANDALONE_SHOT_DIR, 's3-spectator-zoomed-1280.png') });
+    }
+
+    if (process.env.STANDALONE_SHOT_DIR) { // 盤面の外に駒がある画面（P8）
+      await objOf(gm, 'piece', 'ボス').dblclick();
+      await gm.locator('#ob-x').fill('-3'); await gm.locator('#ob-y').fill('14');
+      await gm.locator('#ob-save').click();
+      await gm.locator('#map-fit').click();
+      await gm.locator('#map-viewport').scrollIntoViewIfNeeded();
+      await gm.screenshot({ path: resolve(process.env.STANDALONE_SHOT_DIR, 's8-outside-gm-1280.png') });
     }
 
     // ---- 99. コンソールエラー 0 件 ----

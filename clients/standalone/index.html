@@ -46,7 +46,7 @@ input[type=text], input[type=search], select, textarea { border: 1px solid var(-
 .map-toolbar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
 .map-viewport { position: relative; height: clamp(320px, 58vh, 700px); overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #252b34; cursor: grab; touch-action: none; user-select: none; }
 .map-viewport.panning { cursor: grabbing; }
-.map-board { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #38404b; }
+.map-board { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #38404b; outline: 2px solid rgba(255,255,255,.75); box-shadow: 0 0 0 4px rgba(0,0,0,.35); } /* 盤面の境界（外側にも駒・パネルを置ける。P8） */
 .map-bg, .map-fg { position: absolute; pointer-events: none; display: block; }
 .map-bg { left: 0; top: 0; width: 100%; height: 100%; }
 .map-grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -239,6 +239,7 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
         <div id="map-tools" class="map-toolbar" role="toolbar" aria-label="マップ操作" hidden>
           <button id="btn-piece-add" type="button" title="駒を追加します（キャラクターに紐づけられます）">駒を追加</button>
           <button id="btn-panel-add" type="button" title="文字や色・画像のパネルを追加します">パネルを追加</button>
+          <button id="btn-snap" type="button" aria-pressed="true" title="駒・パネルをマスの整数座標に吸着します（自分の画面だけの設定。同期しません）">スナップ: ON</button>
           <button id="btn-map-settings" type="button" hidden title="マップの大きさ・グリッド・背景・前景（GM のみ）">マップ設定</button>
         </div>
         <div id="map-viewport" class="map-viewport" tabindex="0" role="application" aria-label="マップ。ホイールでズーム、ドラッグでパン。駒は選んで矢印キーでも動かせます">
@@ -1391,6 +1392,16 @@ function startRoom(name, pid) {
     $('#chat-input').value = text;
     $('#chat-input').focus();
   }
+  /** パレット 1 行のダブルクリック: そのキャラを発言者にして、展開した文を今のタブへ即送信する（入力欄は触らない）。送信先・秘話・シークレットは通常の送信と同じ（G19）。連打は 600ms 無視 */
+  let paletteDraft = '', paletteSentAt = 0;
+  function sendPalette(c, text) {
+    if (!cs || cs.self.role === 'spectator' || Date.now() - paletteSentAt < 600) return;
+    paletteSentAt = Date.now();
+    $('#chat-speaker').value = `c:${c.id}`;
+    syncColor();
+    $('#chat-input').value = paletteDraft; // 1 回目のクリックで入った文を戻す（打ちかけの文があれば残す）
+    void submit('chat', text);
+  }
   function speakAs(c) { $('#chat-speaker').value = `c:${c.id}`; syncColor(); $('#chat-input').focus(); }
 
   function charCard(c, canEdit) {
@@ -1408,7 +1419,7 @@ function startRoom(name, pid) {
       c.status.length ? h('div', { class: 'stats' }, ...c.status.map((_, i) => statRow(c, i, canEdit))) : null,
       lines.length ? detail('palette', `チャットパレット（${lines.length}）`, h('ul', { class: 'palette-list' }, ...lines.map((line) => {
         const text = expandPalette(line, c);
-        return h('li', {}, h('button', { type: 'button', class: 'palette-line', 'data-palette': '1', title: text === line ? null : line, disabled: !canEdit, onclick: () => usePalette(c, text) }, text));
+        return h('li', {}, h('button', { type: 'button', class: 'palette-line', 'data-palette': '1', disabled: !canEdit, title: `${text === line ? '' : `${line}　`}ダブルクリックで送信`, onclick: (e) => { if (e.detail >= 2) return; paletteDraft = $('#chat-input').value; usePalette(c, text); }, ondblclick: () => sendPalette(c, text) }, text));
       }))) : null,
       c.params.length ? detail('params', `パラメータ（${c.params.length}）`, h('dl', { class: 'params' }, ...c.params.flatMap((p) => [h('dt', {}, p.label), h('dd', {}, p.value)]))) : null,
       c.memo ? detail('memo', 'メモ', h('p', { class: 'memo' }, c.memo)) : null);
@@ -1758,8 +1769,12 @@ function startRoom(name, pid) {
   const objEls = new Map();                                       // key → { el, sig }
   let selectedKey;
   let drag;                                                       // ドラッグ中: { key, kind, id, pid, sx, sy, x0, y0, moved, el, cx, cy }
-  /** 盤面の範囲内に収める（ドラッグ・矢印のとき。範囲外に出して見失うのを避けるクライアント側の選択。G28） */
-  const clampPos = (x, y, w, h2) => { const m = cs.state.map; return { x: r3(Math.max(0, Math.min(x, m.width - w))), y: r3(Math.max(0, Math.min(y, m.height - h2))) }; };
+  /** グリッドスナップ（個人設定。同期しない。既定 ON）。左上座標をマスの整数に丸める。OFF は 1/1000 マスの丸めだけ。盤面の外も許す（G28） */
+  let snapOn = (() => { try { return localStorage.getItem('standalone.snap') !== '0'; } catch { return true; } })();
+  const placePos = (x, y) => (snapOn ? { x: Math.round(x) || 0, y: Math.round(y) || 0 } : { x: r3(x), y: r3(y) });
+  const syncSnapBtn = () => { const b = $('#btn-snap'); b.setAttribute('aria-pressed', String(snapOn)); b.textContent = `スナップ: ${snapOn ? 'ON' : 'OFF'}`; };
+  $('#btn-snap').addEventListener('click', () => { snapOn = !snapOn; try { localStorage.setItem('standalone.snap', snapOn ? '1' : '0'); } catch { /* 保存できなくても今の画面では効く */ } syncSnapBtn(); });
+  syncSnapBtn();
 
   /** 画面（clientX/Y）→ マス座標。ズーム・パンを逆算するので、拡大中・パン後でも正しい */
   function toMap(clientX, clientY) {
@@ -1802,9 +1817,9 @@ function startRoom(name, pid) {
   /** 見えている範囲の中央あたりの空き位置（重なっていたら少しずらす） */
   function spotFor(w, h2) {
     const c = toMap(viewport.getBoundingClientRect().left + viewport.clientLeft + vw / 2, viewport.getBoundingClientRect().top + viewport.clientTop + vh / 2);
-    let { x, y } = clampPos(c.x - w / 2, c.y - h2 / 2, w, h2);
+    let { x, y } = placePos(c.x - w / 2, c.y - h2 / 2);
     const taken = () => [...cs.state.pieces, ...cs.state.panels].some((o) => Math.abs(o.x - x) < 0.01 && Math.abs(o.y - y) < 0.01);
-    for (let i = 0; i < 12 && taken(); i++) ({ x, y } = clampPos(x + 0.5, y + 0.5, w, h2));
+    for (let i = 0; i < 12 && taken(); i++) ({ x, y } = placePos(x + (snapOn ? 1 : 0.5), y + (snapOn ? 1 : 0.5)));
     return { x, y };
   }
   async function addPieceFor(c) { // キャラクターに紐づいた駒を、見えている範囲の中央に置く
@@ -1903,7 +1918,7 @@ function startRoom(name, pid) {
       if (!drag || drag.key !== key || e.pointerId !== drag.pid) return;
       if (!drag.moved && Math.hypot(e.clientX - drag.px, e.clientY - drag.py) < 3) return; // 3px 未満はクリック（選択だけ）
       drag.moved = true; el.classList.add('dragging');
-      const p = toMap(e.clientX, e.clientY), t = clampPos(drag.x0 + (p.x - drag.sx), drag.y0 + (p.y - drag.sy), drag.w, drag.h);
+      const p = toMap(e.clientX, e.clientY), t = placePos(drag.x0 + (p.x - drag.sx), drag.y0 + (p.y - drag.sy));
       el.style.left = `${t.x / cs.state.map.width * 100}%`; el.style.top = `${t.y / cs.state.map.height * 100}%`; // 指に付いてくる見た目（送るのは離したとき）
     });
     const finish = (e, commit) => {
@@ -1911,7 +1926,7 @@ function startRoom(name, pid) {
       const d = drag; drag = undefined;
       el.classList.remove('dragging');
       if (commit && d.moved) {
-        const p = toMap(e.clientX, e.clientY), t = clampPos(d.x0 + (p.x - d.sx), d.y0 + (p.y - d.sy), d.w, d.h);
+        const p = toMap(e.clientX, e.clientY), t = placePos(d.x0 + (p.x - d.sx), d.y0 + (p.y - d.sy));
         void moveObj(kind, d.id, t.x, t.y);
       } else renderObjects();
     };
@@ -1961,7 +1976,7 @@ function startRoom(name, pid) {
   //   使う spec は B と同じ（piece.update / panel.update の x,y、*.remove）。ズーム・パンはクライアント側だけで、サーバには何も送らない。
   //   矢印 1 回 = 0.25 マス（同梱 UI の慣習。spec には無い）
   // ============================================================
-  const ZMIN = 0.25, ZMAX = 4;
+  const ZMIN = 0.1, ZMAX = 4;
   /** (ax, ay)（viewport 内の座標）を動かさずに倍率を変える */
   function setZoom(next, ax = vw / 2, ay = vh / 2) {
     const z = Math.max(ZMIN, Math.min(ZMAX, next));
@@ -1972,7 +1987,17 @@ function startRoom(name, pid) {
   }
   $('#map-zoom-in').addEventListener('click', () => setZoom(view.z * 1.2));
   $('#map-zoom-out').addEventListener('click', () => setZoom(view.z / 1.2));
-  $('#map-fit').addEventListener('click', () => { view = { z: 1, panX: 0, panY: 0 }; layoutMap(); });
+  $('#map-fit').addEventListener('click', () => { // 盤面と、盤面の外にある駒・パネルの全部が収まる倍率・位置にする（G28）
+    if (cell <= 0) return;
+    const m = cs.state.map;
+    let x0 = 0, y0 = 0, x1 = m.width, y1 = m.height;
+    for (const o of [...cs.state.pieces, ...cs.state.panels]) { x0 = Math.min(x0, o.x); y0 = Math.min(y0, o.y); x1 = Math.max(x1, o.x + o.width); y1 = Math.max(y1, o.y + o.height); }
+    const out = x0 < 0 || y0 < 0 || x1 > m.width || y1 > m.height, pad = out ? 0.5 : 0;
+    x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+    const z = out ? Math.max(ZMIN, Math.min(1, (vw - 16) / ((x1 - x0) * cell), (vh - 16 - 44) / ((y1 - y0) * cell))) : 1; // 下の 44px は右下の操作ボタンに隠れないための余白
+    view = { z, panX: z * cell * (m.width / 2 - (x0 + x1) / 2), panY: z * cell * (m.height / 2 - (y0 + y1) / 2) - (out ? 22 : 0) };
+    layoutMap();
+  });
   viewport.addEventListener('wheel', (e) => { // ホイール: カーソルを中心にズーム
     e.preventDefault();
     const r = viewport.getBoundingClientRect();
@@ -2031,14 +2056,16 @@ function startRoom(name, pid) {
     if (t instanceof Element && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return; // 文字入力中
     if (document.querySelector('dialog[open]')) return;
     if (!(t === document.body || $('#map-section').contains(t))) return;       // チャットのタブなど、他の場所の矢印は奪わない
-    const STEP = 0.25, dir = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[e.key];
+    const STEP = snapOn ? 1 : 0.25, dir = { ArrowLeft: [-STEP, 0], ArrowRight: [STEP, 0], ArrowUp: [0, -STEP], ArrowDown: [0, STEP] }[e.key];
     if (!dir && e.key !== 'Delete') return;
     if (!selectedKey) return;
     const i = selectedKey.indexOf(':'), kind = selectedKey.slice(0, i), id = selectedKey.slice(i + 1), it = findObj(kind, id);
     if (!it || !editable() || it.locked) return; // ロック中・観戦は動かせない
     e.preventDefault();
     if (e.key === 'Delete') { void removeObj(kind, it); return; }
-    const at = optimistic.get(selectedKey) ?? it, to = clampPos(at.x + dir[0], at.y + dir[1], it.width, it.height);
+    const at = optimistic.get(selectedKey) ?? it;
+    const step = (v, d) => (!snapOn || d === 0 ? v + d : d > 0 ? Math.floor(v) + 1 : Math.ceil(v) - 1); // スナップ中は次の整数マスへ（小数位置からは近い方の整数へ）
+    const to = placePos(step(at.x, dir[0]), step(at.y, dir[1]));
     if (to.x !== at.x || to.y !== at.y) void moveObj(kind, id, to.x, to.y);
   });
 
@@ -2069,8 +2096,8 @@ function startRoom(name, pid) {
     if (e.isComposing || e.keyCode === 229) return; // 変換確定の Enter（Safari は isComposing が false になるので keyCode も見る）
     $('#chat-form').requestSubmit();
   });
-  async function submit(kind) {
-    const text = $('#chat-input').value.trim();
+  async function submit(kind, override) {
+    const text = (override ?? $('#chat-input').value).trim();
     if (!cs || !activeTab || !text || sending) return;
     sending = true; render();
     const err = $('#chat-error'); err.hidden = true;
@@ -2082,7 +2109,7 @@ function startRoom(name, pid) {
     };
     try {
       await conn.send(kind === 'dice' ? { type: 'dice.roll', command: text, ...common } : { type: 'chat.send', text, ...common });
-      $('#chat-input').value = '';
+      if (override === undefined) $('#chat-input').value = '';
       whisperTo = new Set(); $('#chat-whisper-list').dataset.sig = ''; // 秘話・秘匿は送るたびに解除（うっかり続けて秘匿にしない）
       $('#chat-secret').checked = false;
     } catch (e) {
@@ -2193,7 +2220,7 @@ function mountObs() {
   stage.hidden = !opt.map; chat.hidden = !opt.chat; chat.classList.toggle('nobg', !opt.chatbg);
   if (!roomId || !roomToken) { say('観戦用の URL に room と token（観戦トークン）が必要です'); return; }
   const pidKey = `standalone.pid.${server}.${roomId}.${roomToken}.obs`;
-  let cs, mapDim = { w: 1, h: 1 };
+  let cs, mapDim = { w: 1, h: 1, x0: 0, y0: 0, x1: 1, y1: 1 };
   const conn = createConnection({ roomId, token: roomToken, name: 'OBS', pid: session.get(pidKey) ?? undefined, onChange: (view) => {
     if (view.status === 'closed') say(view.closedMessage ?? '切断しました');
     else if (view.status !== 'open') say(view.lastError ?? '接続中…');
@@ -2207,16 +2234,20 @@ function mountObs() {
     render();
   } });
 
-  function fit() { // 盤面をウィンドウに収める（縦横比はマス数のまま）
-    const W = stage.clientWidth, H = stage.clientHeight;
-    const cell = Math.min(W / mapDim.w, H / mapDim.h);
-    board.style.width = `${cell * mapDim.w}px`; board.style.height = `${cell * mapDim.h}px`;
+  function fit() { // 盤面と盤面の外の駒・パネル（表示するもの）をウィンドウに収める（縦横比はマス数のまま。外が無ければ盤面だけ）
+    const W = stage.clientWidth, H = stage.clientHeight, b = mapDim;
+    const pad = b.x0 < 0 || b.y0 < 0 || b.x1 > b.w || b.y1 > b.h ? 0.5 : 0;
+    const x0 = Math.min(0, b.x0) - pad, y0 = Math.min(0, b.y0) - pad, x1 = Math.max(b.w, b.x1) + pad, y1 = Math.max(b.h, b.y1) + pad;
+    const cell = Math.min(W / (x1 - x0), H / (y1 - y0));
+    board.style.width = `${cell * b.w}px`; board.style.height = `${cell * b.h}px`; board.style.transform = 'none';
+    board.style.left = `${(W - cell * (x1 - x0)) / 2 - x0 * cell}px`; board.style.top = `${(H - cell * (y1 - y0)) / 2 - y0 * cell}px`;
   }
   new ResizeObserver(fit).observe(stage);
 
   function render() {
     const st = cs.state, m = st.map;
-    mapDim = { w: m.width, h: m.height };
+    const shownObjs = [...(opt.panels ? st.panels : []), ...(opt.pieces ? st.pieces : [])];
+    mapDim = { w: m.width, h: m.height, x0: Math.min(0, ...shownObjs.map((o) => o.x)), y0: Math.min(0, ...shownObjs.map((o) => o.y)), x1: Math.max(m.width, ...shownObjs.map((o) => o.x + o.width)), y1: Math.max(m.height, ...shownObjs.map((o) => o.y + o.height)) };
     const kids = [];
     if (opt.bg && m.background) kids.push(h('img', { class: 'map-bg', src: imageUrl(m.background), alt: '', draggable: false }));
     if (opt.grid && m.showGrid) {
