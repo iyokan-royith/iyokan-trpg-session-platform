@@ -9,7 +9,7 @@ export default defineConfig({
   reporter: 'list',
   use: { trace: 'retain-on-failure', baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', headless: true },
   webServer: {
-    command: 'npm run build:web && npm start',
+    command: 'npm start',
     url: `http://127.0.0.1:${port}`,
     env: { PORT: String(port), HOST: '127.0.0.1' },
     reuseExistingServer: false,

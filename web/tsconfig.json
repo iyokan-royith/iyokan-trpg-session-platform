@@ -1,9 +1,0 @@
-{
-  "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "types": ["vite/client", "node"],
-    "noEmit": true
-  },
-  "include": ["src", "vite.config.ts", "../src/protocol", "../src/core/ccfolia.ts"]
-}

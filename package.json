@@ -10,11 +10,8 @@
   "scripts": {
     "start": "tsx src/server/main.ts",
     "test": "tsx --test \"test/**/*.test.ts\"",
-    "typecheck": "tsc --noEmit && tsc -p web --noEmit",
+    "typecheck": "tsc --noEmit",
     "spec:gen": "tsx scripts/gen-spec.ts",
-    "build:web": "vite build --config web/vite.config.ts",
-    "dev:web": "vite --config web/vite.config.ts",
-    "dev": "tsx scripts/dev.ts",
     "test:e2e": "node scripts/test-e2e.mjs"
   },
   "dependencies": {
@@ -28,7 +25,6 @@
     "@types/node": "^26.6.10",
     "@types/ws": "^8.18.2",
     "ajv": "^8.20.0",
-    "typescript": "^7.0.2",
-    "vite": "^8.3.8"
+    "typescript": "^7.0.2"
   }
 }
