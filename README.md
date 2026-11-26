@@ -68,7 +68,7 @@ npm run test:e2e
 
 スクリーンショットは、環境変数 `STANDALONE_SHOT_DIR` にディレクトリを指定したときだけ、`standalone-map`・`standalone-backup-obs`・`standalone-foreground` がそこへ出力します（追跡対象の画面証跡はありません）。
 
-現在（2026-11-27 実測、Node 26 / Chromium）は単体・統合 44 件、ブラウザ E2E 8 件が成功。独立監査は [`docs/AUDIT-v0-final.md`](docs/AUDIT-v0-final.md)（削除前の同梱 UI に対する記録）。OBS ソフト実機、ココフォリア実ルームからのコピー出力は未検証です。既知の制約と再検証条件は [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) に記録しています。
+現在（2026-11-27 実測、Node 26 / Chromium）は単体・統合 50 件、ブラウザ E2E 11 件が成功。独立監査は [`docs/AUDIT-v0-final.md`](docs/AUDIT-v0-final.md)（削除前の同梱 UI に対する記録）。OBS ソフト実機、ココフォリア実ルームからのコピー出力は未検証です。既知の制約と再検証条件は [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) に記録しています。
 
 ## 重要な制約
 
