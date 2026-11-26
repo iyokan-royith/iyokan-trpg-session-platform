@@ -160,6 +160,24 @@ interface Ctx {
 }
 type Handler = (ctx: Ctx) => Promise<void> | void;
 
+function parseRequestUrl(raw: string): URL {
+  try {
+    return new URL(raw, 'http://localhost');
+  } catch (error) {
+    if (error instanceof TypeError) throw new HttpError('BAD_REQUEST', 'malformed request URL');
+    throw error;
+  }
+}
+
+function decodePathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch (error) {
+    if (error instanceof URIError) throw new HttpError('BAD_REQUEST', 'malformed URL path encoding');
+    throw error;
+  }
+}
+
 function compilePath(path: string): { re: RegExp; names: string[] } {
   const names: string[] = [];
   const src = path
@@ -345,7 +363,7 @@ export function createApp(opts: AppOptions = {}): App {
   }
 
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    const url = parseRequestUrl(req.url ?? '/');
     const method = (req.method ?? 'GET').toUpperCase();
     if (method === 'OPTIONS') {
       res.writeHead(204, CORS);
@@ -363,7 +381,7 @@ export function createApp(opts: AppOptions = {}): App {
       const effective = method === 'HEAD' ? 'GET' : method;
       if (effective.toLowerCase() !== c.ep.method) continue;
       const params: Record<string, string> = {};
-      c.names.forEach((n, i) => (params[n] = decodeURIComponent(m[i + 1]!)));
+      c.names.forEach((n, i) => (params[n] = decodePathSegment(m[i + 1]!)));
 
       rateCheck(c.ep.operationId, req); // 認証・ボディ読み込みより前（巨大な画像を読む前に断る）
       let room: ServerRoom | undefined;
@@ -436,29 +454,30 @@ export function createApp(opts: AppOptions = {}): App {
   const aliveness = new WeakMap<WebSocket, boolean>();
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    const m = wsRe.exec(url.pathname);
-    if (!m) {
-      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
-      socket.destroy();
-      return;
-    }
     try {
+      const url = parseRequestUrl(req.url ?? '/');
+      const m = wsRe.exec(url.pathname);
+      if (!m) {
+        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+        return;
+      }
       rateCheck('connectWebSocket', req); // upgrade の前に断る（429 を普通の HTTP 応答で返す）
-    } catch (e) {
-      if (!(e instanceof HttpError)) throw e;
-      const text = JSON.stringify({ error: { code: e.code, message: e.message } });
-      socket.write(
-        `HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${e.headers['Retry-After'] ?? '1'}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: Retry-After\r\n` +
-          `Content-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(text)}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n${text}`,
-      );
+      const roomId = decodePathSegment(m[1]!);
+      wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, roomId, url));
+    } catch (error) {
+      if (error instanceof HttpError) {
+        const status = STATUS[error.code];
+        const reason = status === 400 ? 'Bad Request' : status === 429 ? 'Too Many Requests' : 'Request Rejected';
+        const body = JSON.stringify({ error: { code: error.code, message: error.message } });
+        const headers = Object.entries(error.headers).map(([key, value]) => `${key}: ${value}\r\n`).join('');
+        const expose = error.headers['Retry-After'] ? 'Access-Control-Expose-Headers: Retry-After\r\n' : '';
+        socket.end(`HTTP/1.1 ${status} ${reason}\r\n${headers}${expose}Access-Control-Allow-Origin: *\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n${body}`);
+        return;
+      }
+      log('unhandled upgrade error', error);
       socket.destroy();
-      return;
     }
-    const roomId = decodeURIComponent(m[1]!);
-    wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, roomId, url));
   });
-
   function onConnection(ws: WebSocket, roomId: string, url: URL): void {
     const room = registry.get(roomId);
     if (!room) return void ws.close(CLOSE.ROOM_NOT_FOUND, 'room not found');
