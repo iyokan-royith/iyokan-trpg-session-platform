@@ -35,6 +35,7 @@ import {
   MapStateSchema,
   ChatTabSchema,
   PROTOCOL_VERSION,
+  ROOM_STATE_LIMITS,
 } from '../protocol/index.ts';
 import type {
   Character,
@@ -75,6 +76,14 @@ export interface RoomDeps {
   dice: DiceRoller;
   /** チャット保持上限（既定 5000。超えたら古い順に落とす。落としたことは配らない） */
   maxMessages?: number;
+  /** PUT /state と constructor state の UTF-8 JSON バイト上限 */
+  maxRoomStateBytes?: number;
+  maxRoomCharacters?: number;
+  maxRoomPieces?: number;
+  maxRoomPanels?: number;
+  maxRoomTabs?: number;
+  maxRoomMessages?: number;
+  maxCharacterExtBytes?: number;
 }
 
 export const DEFAULT_MAX_MESSAGES = 5000;
@@ -149,6 +158,7 @@ function parseOrThrow<S extends z.ZodType>(schema: S, value: unknown, what: stri
 export class Room {
   private readonly deps: RoomDeps;
   private readonly maxMessages: number;
+  private readonly stateLimits: Required<Pick<RoomDeps, 'maxRoomStateBytes' | 'maxRoomCharacters' | 'maxRoomPieces' | 'maxRoomPanels' | 'maxRoomTabs' | 'maxRoomMessages' | 'maxCharacterExtBytes'>>;
   private seq = 0;
   private room: RoomState['room'];
   private map: MapState;
@@ -163,9 +173,21 @@ export class Room {
   constructor(deps: RoomDeps, init: RoomInit) {
     this.deps = deps;
     this.maxMessages = deps.maxMessages ?? DEFAULT_MAX_MESSAGES;
+    this.stateLimits = {
+      maxRoomStateBytes: deps.maxRoomStateBytes ?? 64 * 1024 * 1024,
+      maxRoomCharacters: deps.maxRoomCharacters ?? ROOM_STATE_LIMITS.characters,
+      maxRoomPieces: deps.maxRoomPieces ?? ROOM_STATE_LIMITS.pieces,
+      maxRoomPanels: deps.maxRoomPanels ?? ROOM_STATE_LIMITS.panels,
+      maxRoomTabs: deps.maxRoomTabs ?? ROOM_STATE_LIMITS.tabs,
+      maxRoomMessages: deps.maxRoomMessages ?? ROOM_STATE_LIMITS.messages,
+      maxCharacterExtBytes: deps.maxCharacterExtBytes ?? ROOM_STATE_LIMITS.extBytes,
+    };
     if ('state' in init) {
+      this.checkRawStateLimits(init.state);
       const s = parseOrThrow(RoomStateSchema, init.state, 'state');
       this.checkIntegrity(s);
+      const normalized = { ...s, room: { ...s.room } };
+      this.checkStateBytes(normalized);
       this.room = clone(s.room);
       this.map = clone(s.map);
       this.load(s);
@@ -299,9 +321,15 @@ export class Room {
       const role = typeof actor === 'string' ? this.participants.get(actor)?.role : actor.role;
       if (!role) throw new RoomError('UNAUTHORIZED', 'not joined');
       if (!REPLACE_STATE_ROLES.includes(role)) throw new RoomError('FORBIDDEN', `${role} cannot replace state`);
+      this.checkRawStateLimits(raw);
       const s = parseOrThrow(RoomStateSchema, raw, 'state');
       this.checkIntegrity(s);
-      this.room = { ...clone(s.room), id: this.room.id, createdAt: this.room.createdAt };
+      const normalized: RoomState = {
+        ...s,
+        room: { ...s.room, id: this.room.id, createdAt: this.room.createdAt },
+      };
+      this.checkStateBytes(normalized);
+      this.room = normalized.room;
       this.map = clone(s.map);
       this.load(s);
       return { events: this.commit([{ type: 'state.replaced', state: this.exportState() }]), reply: this.ok(undefined) };
@@ -311,6 +339,44 @@ export class Room {
   }
 
   // ---- 内部 ----
+  private checkRawStateLimits(raw: unknown): void {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+    const state = raw as Record<string, unknown>;
+    const ceilings: Array<[string, number]> = [
+      ['characters', this.stateLimits.maxRoomCharacters],
+      ['pieces', this.stateLimits.maxRoomPieces],
+      ['panels', this.stateLimits.maxRoomPanels],
+      ['tabs', this.stateLimits.maxRoomTabs],
+      ['messages', this.stateLimits.maxRoomMessages],
+    ];
+    for (const [key, max] of ceilings) {
+      const value = state[key];
+      if (Array.isArray(value) && value.length > max) {
+        throw new RoomError('STATE_LIMIT', `部屋の${key}数が上限（${max}）を超えています。`);
+      }
+    }
+    if (Array.isArray(state.characters)) {
+      for (const entry of state.characters) {
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+        const ext = (entry as Record<string, unknown>).ext;
+        if (ext === undefined) continue;
+        let bytes: number;
+        try { bytes = Buffer.byteLength(JSON.stringify(ext)); }
+        catch { throw new RoomError('BAD_REQUEST', 'state: character ext is not JSON serializable'); }
+        if (bytes > this.stateLimits.maxCharacterExtBytes) {
+          throw new RoomError('STATE_LIMIT', `キャラクター ext は上限（${this.stateLimits.maxCharacterExtBytes} bytes）を超えています。`);
+        }
+      }
+    }
+  }
+
+  private checkStateBytes(state: RoomState): void {
+    const bytes = Buffer.byteLength(JSON.stringify(state));
+    if (bytes > this.stateLimits.maxRoomStateBytes) {
+      throw new RoomError('STATE_LIMIT', `部屋状態は上限（${this.stateLimits.maxRoomStateBytes} bytes）を超えています。`);
+    }
+  }
+
   private checkIntegrity(s: RoomState): void {
     const dup = (label: string, ids: string[]) => {
       if (new Set(ids).size !== ids.length) throw new RoomError('BAD_REQUEST', `state: duplicate ${label} id`);

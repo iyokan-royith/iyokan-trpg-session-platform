@@ -257,6 +257,7 @@ export function createApp(opts: AppOptions = {}): App {
     ...(opts.expiryWarningMs !== undefined ? { expiryWarningMs: opts.expiryWarningMs } : {}),
     ...(opts.limits ? { limits: opts.limits } : {}),
     ...(opts.selfHostUrl !== undefined ? { selfHostUrl: opts.selfHostUrl } : {}),
+    ...(opts.maxRoomStateBytes !== undefined ? { maxRoomStateBytes: opts.maxRoomStateBytes } : {}),
     ...(opts.log ? { log: opts.log } : {}),
   });
   const log = opts.log ?? ((m: string, e?: unknown) => console.error(`[server] ${m}`, e));

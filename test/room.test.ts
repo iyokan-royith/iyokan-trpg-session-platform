@@ -160,6 +160,49 @@ test('駒とキャラの 1 対 1: character.remove で駒も消え、そのキ�
   assert.equal((await s.room.handle(s.pl.id, { type: 'piece.add', piece: { characterId: b, x: 2, y: 2 } })).reply.ok, true);
 });
 
+test('F2: replaceState rejects over-limit bytes, counts and ext atomically; constructor applies same limits', () => {
+  const { deps } = makeDeps({ maxRoomStateBytes: 800 });
+  const room = new Room(deps, { id: 'r', name: 'test', system: 'DiceBot' });
+  const gm = room.join({ role: 'gm', name: 'GM' });
+  const before = JSON.stringify(room.exportState());
+  const seq = room.currentSeq;
+  const tooLarge = { ...room.exportState(), characters: [{ id: 'c', name: 'C', status: [], params: [], memo: 'x'.repeat(900), commands: '', ext: {} }] };
+  const bytes = room.replaceState({ role: 'gm' }, tooLarge);
+  assert.equal(bytes.reply.error?.code, 'STATE_LIMIT');
+  assert.equal(JSON.stringify(room.exportState()), before);
+  assert.equal(room.currentSeq, seq);
+
+  const normalizedInput = room.exportState();
+  normalizedInput.room.id = 'i'.repeat(100);
+  normalizedInput.room.createdAt = 123456;
+  const normalizedOutput = { ...normalizedInput, room: { ...normalizedInput.room, id: room.id, createdAt: room.roomInfo().createdAt } };
+  const normalizedBytes = Buffer.byteLength(JSON.stringify(normalizedOutput));
+  const normalizedRoom = new Room(makeDeps({ maxRoomStateBytes: normalizedBytes }).deps, { id: 'r', name: 'test', system: 'DiceBot' });
+  assert.equal(normalizedRoom.replaceState({ role: 'gm' }, normalizedInput).reply.ok, true);
+
+  const countLimited = new Room(makeDeps({ maxRoomStateBytes: 1, maxRoomCharacters: 0 }).deps, { id: 'r', name: 'test', system: 'DiceBot' });
+  const rejectedCount = countLimited.replaceState({ role: 'gm' }, countLimited.exportState());
+  assert.equal(rejectedCount.reply.error?.code, 'STATE_LIMIT');
+  assert.throws(
+    () => new Room(makeDeps({ maxRoomCharacters: 0 }).deps, { state: { ...room.exportState(), characters: [{ id: 'c', name: 'C', status: [], params: [], memo: '', commands: '', ext: {} }] } }),
+    (err: unknown) => err instanceof Error && 'code' in err && err.code === 'STATE_LIMIT',
+  );
+
+  const extRoom = new Room(makeDeps({ maxCharacterExtBytes: 8 }).deps, { id: 'r', name: 'test', system: 'DiceBot' });
+  const extState = { ...extRoom.exportState(), characters: [{ id: 'c', name: 'C', status: [], params: [], memo: '', commands: '', ext: { note: '長い文字列' } }] };
+  assert.equal(extRoom.replaceState({ role: 'gm' }, extState).reply.error?.code, 'STATE_LIMIT');
+  assert.equal(extRoom.exportState().characters.length, 0);
+  assert.equal(extRoom.currentSeq, 0);
+  assert.throws(
+    () => new Room(makeDeps({ maxCharacterExtBytes: 8 }).deps, { state: extState }),
+    (err: unknown) => err instanceof Error && 'code' in err && err.code === 'STATE_LIMIT',
+  );
+  assert.throws(
+    () => new Room(makeDeps({ maxRoomStateBytes: 800 }).deps, { state: tooLarge }),
+    (err: unknown) => err instanceof Error && 'code' in err && err.code === 'STATE_LIMIT',
+  );
+});
+
 test('PUT /state（replaceState）: キャラ無しの駒・存在しないキャラの駒・同じキャラの駒が複数、は拒否して状態を変えない', async () => {
   const a = setup();
   const { a: ca, b: cb } = await twoChars(a);

@@ -75,6 +75,7 @@ export interface RegistryDeps {
   limits?: Partial<Limits>;
   /** 満室・容量超過のエラー文に載せる、セルフデプロイの案内先 */
   selfHostUrl?: string;
+  maxRoomStateBytes?: number;
   /** ID（room id / participant id / message id…）と招待トークンの生成。テストで差し替え可 */
   randomId?: () => string;
   randomToken?: () => string;
@@ -346,6 +347,7 @@ export class RoomRegistry {
   readonly idleTtlMs: number;
   readonly maxLifetimeMs: number;
   readonly expiryWarningMs: number;
+  readonly maxRoomStateBytes: number;
   private readonly clock: Clock;
   private readonly randomId: () => string;
   private readonly randomToken: () => string;
@@ -362,6 +364,7 @@ export class RoomRegistry {
     this.idleTtlMs = deps.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
     this.maxLifetimeMs = deps.maxLifetimeMs ?? 0;
     this.expiryWarningMs = deps.expiryWarningMs ?? DEFAULT_EXPIRY_WARNING_MS;
+    this.maxRoomStateBytes = deps.maxRoomStateBytes ?? 64 * 1024 * 1024;
     this.limits = { ...DEFAULT_LIMITS, ...deps.limits };
     this.randomId = deps.randomId ?? (() => b64(9));
     this.randomToken = deps.randomToken ?? (() => b64(24));
@@ -402,7 +405,7 @@ export class RoomRegistry {
     let id = this.randomId();
     while (this.rooms.has(id)) id = this.randomId();
     const room = new Room(
-      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice },
+      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice, maxRoomStateBytes: this.maxRoomStateBytes },
       { id, ...(opts.name !== undefined ? { name: opts.name } : {}), ...(opts.system !== undefined ? { system: opts.system } : {}) },
     );
     const tokens: Tokens = { gm: this.randomToken(), pl: this.randomToken(), spectator: this.randomToken() };
