@@ -61,9 +61,9 @@ npx playwright install chromium   # 初回のみ
 npm run test:e2e
 ```
 
-`npm run test:e2e` は空きローカルポートを選び、ビルド後に実サーバと Chromium を起動します。既存4件の試験で GM / PL / 観戦の基本フロー、駒・パネルの移動・編集・削除と同期、PNG入りJSONの実ダウンロードと別部屋への復元、IndexedDB控えからの復元、画像bytes一致、招待トークンのexport非包含、公式ココフォリア最小例の取込、観戦ページの透過CSSを確認します。5件目の `e2e/standalone-chat.spec.mjs` は単独クライアントを file:// で開き、部屋作成・招待入室・チャット・秘話・シークレットダイス・タブ・再接続・同梱 UI との相互送信を確認します。6件目の `e2e/standalone-characters.spec.mjs` は同じクライアントで、部屋名・システム変更、PL によるキャラ作成と画像の割り当て、ステータス増減、キャラ発言、チャットパレット、ココフォリア JSON の取り込み、観戦者の編集不可を確認します。スクリーンショットは通常 `test-results/evidence/`（gitignore 済み）に出力され、追跡対象の [`docs/evidence/`](docs/evidence/) は変わりません。証跡を更新したいときだけ `UPDATE_EVIDENCE=1` を付けて実行します（PowerShell: `$env:UPDATE_EVIDENCE = "1"; npm run test:e2e`、bash: `UPDATE_EVIDENCE=1 npm run test:e2e`）。更新後は画像を目視確認してからコミットしてください。
+`npm run test:e2e` は空きローカルポートを選び、ビルド後に実サーバと Chromium を起動します。既存4件の試験で GM / PL / 観戦の基本フロー、駒・パネルの移動・編集・削除と同期、PNG入りJSONの実ダウンロードと別部屋への復元、IndexedDB控えからの復元、画像bytes一致、招待トークンのexport非包含、公式ココフォリア最小例の取込、観戦ページの透過CSSを確認します。5件目の `e2e/standalone-chat.spec.mjs` は単独クライアントを file:// で開き、部屋作成・招待入室・チャット・秘話・シークレットダイス・タブ・再接続・同梱 UI との相互送信を確認します。6件目の `e2e/standalone-characters.spec.mjs` は同じクライアントで、部屋名・システム変更、PL によるキャラ作成と画像の割り当て、ステータス増減、キャラ発言、チャットパレット、ココフォリア JSON の取り込み、観戦者の編集不可を確認します。7件目の `e2e/standalone-map.spec.mjs` は同じクライアントで、GM のマップ設定（背景・前景・グリッド）、駒・パネルの追加/編集/削除、ドラッグ・矢印キー移動（座標は `GET /state` でも照合）、ズーム・パン後のドラッグ、ロック、観戦者の閲覧のみ、同梱 UI との相互反映を確認します。スクリーンショットは通常 `test-results/evidence/`（gitignore 済み）に出力され、追跡対象の [`docs/evidence/`](docs/evidence/) は変わりません。証跡を更新したいときだけ `UPDATE_EVIDENCE=1` を付けて実行します（PowerShell: `$env:UPDATE_EVIDENCE = "1"; npm run test:e2e`、bash: `UPDATE_EVIDENCE=1 npm run test:e2e`）。更新後は画像を目視確認してからコミットしてください。
 
-現在（2026-11-26 実測、Node 26 / Chromium）は単体・統合 69 件、ブラウザ E2E 6 件が成功。受入れ時点（`a4ab7bc`）は単体・統合 65 件、E2E 3 件でした。独立監査は [`docs/AUDIT-v0-final.md`](docs/AUDIT-v0-final.md)。OBSソフト実機、ココフォリア実ルームからのコピー出力は未検証です。既知の制約と再検証条件は [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) に記録しています。
+現在（2026-11-26 実測、Node 26 / Chromium）は単体・統合 69 件、ブラウザ E2E 7 件が成功。受入れ時点（`a4ab7bc`）は単体・統合 65 件、E2E 3 件でした。独立監査は [`docs/AUDIT-v0-final.md`](docs/AUDIT-v0-final.md)。OBSソフト実機、ココフォリア実ルームからのコピー出力は未検証です。既知の制約と再検証条件は [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) に記録しています。
 
 ## 重要な制約
 
