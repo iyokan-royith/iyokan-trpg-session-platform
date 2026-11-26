@@ -3,7 +3,7 @@
 // 座標は DOM の位置だけでなく GET /state の値でも照合する。
 import { test, expect } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const clientFile = pathToFileURL(join(process.cwd(), 'clients', 'standalone', 'index.html')).href;
 // 1x1 の PNG（赤）
@@ -445,6 +445,39 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     for (const p of all) await expect(p.locator('#map-board .map-obj.panel')).toHaveCount(1);
     const bp = (await state()).panels[0];
     for (const p of all) await expect(p.locator('#map-board .map-obj.panel')).toHaveAttribute('data-x', String(bp.x));
+
+
+    // ---- 10. キャラクターに紐づけない駒（名前だけ）と、画像つきパネル。見た目の確認用の盤面も作る ----
+    await gm.locator('#btn-piece-add').click();
+    await gm.locator('#ob-label').fill('ボス');
+    await gm.locator('#ob-w').fill('2');
+    await gm.locator('#ob-h').fill('2');
+    await gm.locator('#ob-x').fill('13');
+    await gm.locator('#ob-y').fill('4');
+    await gm.locator('#ob-save').click();
+    for (const p of all) {
+      await expect(objOf(p, 'piece', 'ボス')).toBeVisible();
+      await expect(objOf(p, 'piece', 'ボス').locator('.initial')).toHaveText('ボ');
+    }
+    expect((await state()).pieces.find((x) => x.label === 'ボス')).toMatchObject({ x: 13, y: 4, width: 2, height: 2 });
+    await pl.locator('#btn-panel-add').click();
+    await pl.locator('#ob-text').fill('宿屋');
+    await pl.locator('#ob-x').fill('2');
+    await pl.locator('#ob-y').fill('8');
+    await pl.locator('[data-pick="file"]').setInputFiles({ name: 'p.png', mimeType: 'image/png', buffer: PNG });
+    await expect(pl.locator('dialog[open] .img-pick img')).toBeVisible();
+    await pl.locator('#ob-save').click();
+    for (const p of all) {
+      await expect(objOf(p, 'panel', '宿屋')).toBeVisible();
+      await expect.poll(() => imageLoaded(objOf(p, 'panel', '宿屋').locator('img.face'))).toBe(true);
+    }
+    // 見た目の確認用スクリーンショット（STANDALONE_SHOT_DIR を指定したときだけ。リポジトリには入れない）
+    if (process.env.STANDALONE_SHOT_DIR) {
+      await gm.locator('#map-viewport').scrollIntoViewIfNeeded();
+      await gm.screenshot({ path: resolve(process.env.STANDALONE_SHOT_DIR, 's3-gm-1280.png') });
+      await spec.locator('#map-zoom-in').click(); await spec.locator('#map-zoom-in').click();
+      await spec.screenshot({ path: resolve(process.env.STANDALONE_SHOT_DIR, 's3-spectator-zoomed-1280.png') });
+    }
 
     // ---- 99. コンソールエラー 0 件 ----
     expect(errors).toEqual([]);

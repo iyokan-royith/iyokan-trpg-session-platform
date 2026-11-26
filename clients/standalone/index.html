@@ -56,7 +56,7 @@ input[type=text], input[type=search], select, textarea { border: 1px solid var(-
 .map-obj.readonly { cursor: default; }
 .map-obj.selected { outline: 3px solid var(--accent); outline-offset: 1px; }
 .map-obj.dragging { cursor: grabbing; opacity: .85; }
-.map-obj img.face { width: 100%; height: 100%; object-fit: cover; pointer-events: none; border-radius: inherit; }
+.map-obj img.face { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; border-radius: inherit; }
 .map-obj .initial { font-size: 20px; font-weight: 700; color: #15181d; text-shadow: 0 1px #fff7; pointer-events: none; }
 .map-obj.piece:not(.has-image) { background: var(--piece-color, #d7a84a); }
 .map-obj .ptext { position: absolute; inset: 0; display: grid; place-items: center; padding: 2px; text-align: center; font-size: 12px; line-height: 1.2; color: #fff; text-shadow: 0 1px 2px #000c; overflow: hidden; overflow-wrap: anywhere; pointer-events: none; }
@@ -64,7 +64,7 @@ input[type=text], input[type=search], select, textarea { border: 1px solid var(-
 .map-obj .pmeter { position: absolute; left: 8%; right: 8%; bottom: -6px; height: 4px; border-radius: 3px; background: #161a20; box-shadow: 0 0 0 1px #fff9; overflow: hidden; pointer-events: none; }
 .map-obj .pmeter > span { display: block; height: 100%; background: #66cf7a; }
 .map-view-controls { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; align-items: center; background: rgba(16,19,24,.8); padding: 3px 6px; border-radius: 8px; color: #fff; }
-.map-view-controls button { padding: 0 8px; }
+.map-view-controls button { padding: 0 8px; background: #2d333d; color: #fff; border-color: #5a6270; }
 .map-view-controls output { min-width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; }
 .map-menu { position: fixed; z-index: 100000; min-width: 150px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.35); display: grid; gap: 2px; }
 .map-menu button { text-align: left; border: 0; background: transparent; }
