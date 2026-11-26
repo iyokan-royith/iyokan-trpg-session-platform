@@ -1886,11 +1886,19 @@ function startRoom(name, pid) {
     const prev = optimistic.get(key);
     optimistic.set(key, { x, y, n: (prev?.n ?? 0) + 1 });
     renderObjects();
-    try { await conn.send({ type: `${kind}.update`, id, patch: { x, y } }); }
+    let ok = false;
+    try { await conn.send({ type: `${kind}.update`, id, patch: { x, y } }); ok = true; }
     catch (e) { report(`${KIND_LABEL[kind]}を動かせませんでした: ${e.message}`); }
     finally {
       const cur = optimistic.get(key);
-      if (cur) { if (cur.n <= 1) optimistic.delete(key); else cur.n--; }
+      if (cur) {
+        if (cur.n > 1) cur.n--;
+        else if (!ok || (cs && findObj(kind, id)?.x === cur.x && findObj(kind, id)?.y === cur.y)) optimistic.delete(key);
+        else { // 返事は event より先に届く。状態が追いつく前に外すと、その間の次の矢印キーが古い位置から計算されて 1 回分消える。renderObjects が追いついたら外す（念のため 2 秒で外す）
+          cur.n = 0;
+          setTimeout(() => { if (optimistic.get(key) === cur && cur.n === 0) { optimistic.delete(key); if (cs) renderObjects(); } }, 2000);
+        }
+      }
       if (cs) renderObjects();
     }
   }
@@ -2068,6 +2076,8 @@ function startRoom(name, pid) {
         rec = { el, sig }; objEls.set(key, rec);
         rec.el.classList.toggle('selected', key === selectedKey);
       }
+      const o = optimistic.get(key);
+      if (o && o.n === 0 && o.x === it.x && o.y === it.y) optimistic.delete(key); // 返事のあと、イベントで状態が追いついたので先行表示を外す
       const at = optimistic.get(key) ?? it, m = st.map;
       rec.el.style.left = `${at.x / m.width * 100}%`; rec.el.style.top = `${at.y / m.height * 100}%`;
       rec.el.style.width = `${it.width / m.width * 100}%`; rec.el.style.height = `${it.height / m.height * 100}%`;
@@ -2211,7 +2221,10 @@ function startRoom(name, pid) {
   async function submit(kind, override) {
     const text = (override ?? $('#chat-input').value).trim();
     if (!cs || !activeTab || !text || sending) return;
-    sending = true; render();
+    sending = true;
+    // 入力欄は reply を待たずに今ここで空にする（reply 後に空にすると、待っている間に打ち足した次の発言まで消える）。失敗時は空のままなら戻す
+    if (override === undefined) $('#chat-input').value = '';
+    render();
     const err = $('#chat-error'); err.hidden = true;
     const common = {
       tabId: activeTab, speaker: currentSpeaker(),
@@ -2221,10 +2234,10 @@ function startRoom(name, pid) {
     };
     try {
       await conn.send(kind === 'dice' ? { type: 'dice.roll', command: text, ...common } : { type: 'chat.send', text, ...common });
-      if (override === undefined) $('#chat-input').value = '';
       whisperTo = new Set(); $('#chat-whisper-list').dataset.sig = ''; // 秘話・秘匿は送るたびに解除（うっかり続けて秘匿にしない）
       $('#chat-secret').checked = false;
     } catch (e) {
+      if (override === undefined && !$('#chat-input').value) $('#chat-input').value = text;
       err.hidden = false; err.textContent = `送信できませんでした: ${e.message}`; // NOT_DICE など
     } finally { sending = false; render(); $('#chat-input').focus(); }
   }
