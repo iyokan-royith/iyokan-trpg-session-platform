@@ -4,3 +4,4 @@ playwright-report/
 test-results/
 *.log
 .env
+tools/load-public/measurements/
