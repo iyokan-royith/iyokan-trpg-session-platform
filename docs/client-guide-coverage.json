@@ -1,0 +1,2788 @@
+{
+  "source_revision": "81d274e",
+  "sources": [
+    "spec/openapi.json",
+    "spec/events.json",
+    "docs/STANDALONE-PLAN.md"
+  ],
+  "coverage": {
+    "endpoint": {
+      "total": 9,
+      "covered": 9,
+      "missing": []
+    },
+    "openapi_schema": {
+      "total": 30,
+      "covered": 30,
+      "missing": []
+    },
+    "ws_schema": {
+      "total": 37,
+      "covered": 37,
+      "missing": []
+    },
+    "command": {
+      "total": 17,
+      "covered": 17,
+      "missing": []
+    },
+    "event": {
+      "total": 20,
+      "covered": 20,
+      "missing": []
+    },
+    "gap": {
+      "total": 36,
+      "covered": 36,
+      "missing": []
+    }
+  },
+  "items": [
+    {
+      "category": "endpoint",
+      "id": "POST /api/rooms",
+      "mapped": true
+    },
+    {
+      "category": "endpoint",
+      "id": "GET /api/rooms/{roomId}",
+      "mapped": true
+    },
+    {
+      "category": "endpoint",
+      "id": "GET /api/rooms/{roomId}/state",
+      "mapped": true
+    },
+    {
+      "category": "endpoint",
+      "id": "PUT /api/rooms/{roomId}/state",
+      "mapped": true
+    },
+    {
+      "category": "endpoint",
+      "id": "POST /api/rooms/{roomId}/images",
+      "mapped": true
+    },
+    {
+      "category": "endpoint",
+      "id": "GET /api/rooms/{roomId}/images/{hash}",
+      "mapped": true
+    },
+    {
+      "category": "endpoint",
+      "id": "GET /api/rooms/{roomId}/ws",
+      "mapped": true
+    },
+    {
+      "category": "endpoint",
+      "id": "GET /api/systems",
+      "mapped": true
+    },
+    {
+      "category": "endpoint",
+      "id": "DELETE /api/admin/rooms/{roomId}",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Character",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ChatMessage",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ChatTab",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "CreateRoomRequest",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "CreateRoomResponse",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "DiceRand",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "DiceResult",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ErrorBody",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ErrorCode",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ErrorResponse",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ForegroundAnchor",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ForegroundFit",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Id",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ImageMeta",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "ImageUploadResponse",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "MapState",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "OkResponse",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Panel",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Param",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Participant",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Piece",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Role",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Room",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "RoomState",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "RoomSummary",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Sha256",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Speaker",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "Status",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "SystemInfo",
+      "mapped": true
+    },
+    {
+      "category": "openapi_schema",
+      "id": "SystemsResponse",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Character",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "CharacterInput",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "CharacterPatch",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ChatMessage",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ChatTab",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ClientMessage",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "DiceRand",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "DiceResult",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ErrorBody",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ErrorCode",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "EventMessage",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ForegroundAnchor",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ForegroundFit",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Id",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ImageMeta",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "MapPatch",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "MapState",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Panel",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "PanelInput",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "PanelPatch",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Param",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Participant",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Piece",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "PieceInput",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "PiecePatch",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Reply",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Role",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Room",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "RoomEvent",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "RoomPatch",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "RoomState",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "ServerMessage",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Sha256",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "SnapshotMessage",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Speaker",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "Status",
+      "mapped": true
+    },
+    {
+      "category": "ws_schema",
+      "id": "TabPatch",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "hello",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "chat.send",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "dice.roll",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "character.add",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "character.update",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "character.remove",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "piece.add",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "piece.update",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "piece.remove",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "panel.add",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "panel.update",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "panel.remove",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "map.update",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "tab.add",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "tab.update",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "tab.remove",
+      "mapped": true
+    },
+    {
+      "category": "command",
+      "id": "room.update",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "chat.message",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "character.added",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "character.updated",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "character.removed",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "piece.added",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "piece.updated",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "piece.removed",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "panel.added",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "panel.updated",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "panel.removed",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "map.updated",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "tab.added",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "tab.updated",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "tab.removed",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "room.updated",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "participant.joined",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "participant.left",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "participant.updated",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "state.replaced",
+      "mapped": true
+    },
+    {
+      "category": "event",
+      "id": "room.expiring",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G1",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G2",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G3",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G4",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G5",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G6",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G7",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G8",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G9",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G10",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G11",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G12",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G13",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G14",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G15",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G16",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G17",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G18",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G19",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G20",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G21",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G22",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G23",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G24",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G25",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G26",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G27",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G28",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G29",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G30",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G31",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G32",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G33",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G34",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G35",
+      "mapped": true
+    },
+    {
+      "category": "gap",
+      "id": "G36",
+      "mapped": true
+    }
+  ],
+  "totals": {
+    "total": 149,
+    "covered": 149,
+    "missing": 0
+  },
+  "field_coverage": {
+    "extraction": "OpenAPI components.schemas + events.json $defs properties",
+    "total": 284,
+    "covered": 284,
+    "missing": [],
+    "items": [
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "キャラクターの表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.status",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ステータス一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.params",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "文字列パラメータ一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.memo",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "自由記述メモ"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.commands",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "改行区切りのチャットパレット"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.initiative",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "イニシアティブ値"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.ext",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "サーバが解釈しない拡張データ"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Character.owner",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "所有者の参加者ID（v0では表示用で、権限強制には使わない）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.tabId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "所属チャットタブのID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.speaker",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "発言者の種別・名前・任意キャラクターID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.text",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "本文または表示テキスト"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.to",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "秘話の宛先参加者ID一覧（全員に配信される）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.secret",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "シークレットダイス表示用フラグ（全員に配信される）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.dice",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ダイス結果詳細"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.createdAt",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "作成時刻（epochミリ秒）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatMessage.authorId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "発言者の参加者ID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatTab.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ChatTab.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "チャットタブの表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.CreateRoomRequest.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "作成する部屋の表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.CreateRoomRequest.system",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "BCDiceシステムID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.CreateRoomResponse.roomId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "対象部屋のID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.CreateRoomResponse.tokens",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "tokensの値"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceRand.kind",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "種別識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceRand.sides",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ダイスの面数"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceRand.value",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "このダイスの出目"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.system",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "BCDiceシステムID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.command",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "実行したダイスコマンド"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.result",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ダイス結果の表示文字列"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.success",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "成功判定フラグ"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.failure",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "失敗判定フラグ"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.critical",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "クリティカル判定フラグ"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.fumble",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ファンブル判定フラグ"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.secret",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "シークレットダイス表示用フラグ（全員に配信される）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.DiceResult.rands",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "個々のダイス出目一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ErrorBody.code",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "エラーコード"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ErrorBody.message",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "エラーまたはチャットの説明文"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ErrorResponse.error",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "エラー情報オブジェクト"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ImageMeta.hash",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ImageMeta.mime",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のMIMEタイプ"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.ImageMeta.size",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像サイズ（バイト）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.background",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画面全体に広がる盤面外背景画像"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.foreground",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上に重ねる画像"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.foregroundFit",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "前景画像の盤面への当てはめ方法"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.foregroundAnchor",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "前景画像の位置合わせ基準"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.gridSize",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "保存専用のグリッド基準サイズ（ピクセル）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.gridColor",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "グリッド線の色"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.showGrid",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "グリッド線の表示状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.MapState.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.OkResponse.ok",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "処理成功を示す値"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.text",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "本文または表示テキスト"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.x",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の横座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.y",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の縦座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.z",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "重なり順の値"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Panel.locked",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "操作ロック状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Param.label",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示用ラベル"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Param.value",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "パラメータ文字列"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Participant.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Participant.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "参加者の表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Participant.role",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "参加者ロール"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Participant.connected",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "接続中かどうか"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.characterId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "対象キャラクターのID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.x",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の横座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.y",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の縦座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.z",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "重なり順の値"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.label",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示用ラベル"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Piece.locked",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "操作ロック状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Room.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Room.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋の表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Room.system",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "BCDiceシステムID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Room.createdAt",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "作成時刻（epochミリ秒）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.version",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "状態データ形式の版"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.room",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋情報"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.map",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "マップ設定"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.characters",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "キャラクター一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.pieces",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "キャラクター駒一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.panels",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "自由配置パネル一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.tabs",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "チャットタブ一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.messages",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "チャット履歴"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomState.images",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "状態から参照されている画像メタデータ"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomSummary.room",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋情報"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomSummary.role",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "参加者ロール"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomSummary.participants",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋の参加者一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.RoomSummary.expiresAt",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋の有効期限（epochミリ秒）"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Speaker.kind",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "種別識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Speaker.characterId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "対象キャラクターのID"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Speaker.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "発言者として表示する名前"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Status.label",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示用ラベル"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Status.value",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "現在のステータス値"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.Status.max",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ステータスの最大値"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.SystemInfo.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.SystemInfo.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "システムの表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.SystemInfo.sortKey",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "一覧表示順の並べ替えキー"
+      },
+      {
+        "category": "schema_field",
+        "id": "OpenAPI.SystemsResponse.systems",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "systemsの値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "キャラクターの表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.status",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ステータス一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.params",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "文字列パラメータ一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.memo",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "自由記述メモ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.commands",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "改行区切りのチャットパレット"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.initiative",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "イニシアティブ値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.ext",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "サーバが解釈しない拡張データ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Character.owner",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "所有者の参加者ID（v0では表示用で、権限強制には使わない）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "キャラクターの表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.status",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ステータス一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.params",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "文字列パラメータ一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.memo",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "自由記述メモ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.commands",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "改行区切りのチャットパレット"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.initiative",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "イニシアティブ値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.ext",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "サーバが解釈しない拡張データ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterInput.owner",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "所有者の参加者ID（v0では表示用で、権限強制には使わない）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "キャラクターの表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.status",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ステータス一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.params",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "文字列パラメータ一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.memo",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "自由記述メモ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.commands",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "改行区切りのチャットパレット"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.initiative",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "イニシアティブ値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.ext",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "サーバが解釈しない拡張データ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.CharacterPatch.owner",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "所有者の参加者ID（v0では表示用で、権限強制には使わない）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.tabId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "所属チャットタブのID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.speaker",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "発言者の種別・名前・任意キャラクターID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.text",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "本文または表示テキスト"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.to",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "秘話の宛先参加者ID一覧（全員に配信される）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.secret",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "シークレットダイス表示用フラグ（全員に配信される）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.dice",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ダイス結果詳細"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.createdAt",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "作成時刻（epochミリ秒）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatMessage.authorId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "発言者の参加者ID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatTab.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ChatTab.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "チャットタブの表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceRand.kind",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "種別識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceRand.sides",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ダイスの面数"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceRand.value",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "このダイスの出目"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.system",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "BCDiceシステムID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.command",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "実行したダイスコマンド"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.result",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ダイス結果の表示文字列"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.success",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "成功判定フラグ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.failure",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "失敗判定フラグ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.critical",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "クリティカル判定フラグ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.fumble",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ファンブル判定フラグ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.secret",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "シークレットダイス表示用フラグ（全員に配信される）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.DiceResult.rands",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "個々のダイス出目一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ErrorBody.code",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "エラーコード"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ErrorBody.message",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "エラーまたはチャットの説明文"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.EventMessage.type",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "WSメッセージの種別（この枝の識別子）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.EventMessage.seq",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "イベント連番"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.EventMessage.event",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "サーバから配信するイベント本体"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ImageMeta.hash",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ImageMeta.mime",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のMIMEタイプ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.ImageMeta.size",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像サイズ（バイト）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.background",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画面全体に広がる盤面外背景画像"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.foreground",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上に重ねる画像"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.foregroundFit",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "前景画像の盤面への当てはめ方法"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.foregroundAnchor",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "前景画像の位置合わせ基準"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.gridSize",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "保存専用のグリッド基準サイズ（ピクセル）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.gridColor",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "グリッド線の色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.showGrid",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "グリッド線の表示状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapPatch.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.background",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画面全体に広がる盤面外背景画像"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.foreground",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上に重ねる画像"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.foregroundFit",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "前景画像の盤面への当てはめ方法"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.foregroundAnchor",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "前景画像の位置合わせ基準"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.gridSize",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "保存専用のグリッド基準サイズ（ピクセル）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.gridColor",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "グリッド線の色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.showGrid",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "グリッド線の表示状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.MapState.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.text",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "本文または表示テキスト"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.x",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の横座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.y",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の縦座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.z",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "重なり順の値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Panel.locked",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "操作ロック状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.text",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "本文または表示テキスト"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.x",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の横座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.y",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の縦座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.z",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "重なり順の値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelInput.locked",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "操作ロック状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.color",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示色"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.text",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "本文または表示テキスト"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.x",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の横座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.y",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の縦座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.z",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "重なり順の値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PanelPatch.locked",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "操作ロック状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Param.label",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示用ラベル"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Param.value",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "パラメータ文字列"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Participant.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Participant.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "参加者の表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Participant.role",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "参加者ロール"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Participant.connected",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "接続中かどうか"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.characterId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "対象キャラクターのID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.x",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の横座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.y",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の縦座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.z",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "重なり順の値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.label",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示用ラベル"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Piece.locked",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "操作ロック状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.characterId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "対象キャラクターのID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.x",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の横座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.y",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の縦座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.z",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "重なり順の値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.label",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示用ラベル"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PieceInput.locked",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "操作ロック状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.characterId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "対象キャラクターのID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.image",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "画像のSHA-256参照"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.x",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の横座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.y",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "盤面上の縦座標（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.width",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "幅（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.height",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "高さ（マス単位）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.z",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "重なり順の値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.label",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示用ラベル"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.PiecePatch.locked",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "操作ロック状態"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Reply.type",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "WSメッセージの種別（この枝の識別子）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Reply.reqId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "要求と応答を対応付ける任意の要求ID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Reply.ok",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "処理成功を示す値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Reply.result",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ダイス結果の表示文字列"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Reply.error",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "エラー情報オブジェクト"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Room.id",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Room.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋の表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Room.system",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "BCDiceシステムID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Room.createdAt",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "作成時刻（epochミリ秒）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomPatch.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示名"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomPatch.system",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "BCDiceシステムID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.version",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "状態データ形式の版"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.room",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋情報"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.map",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "マップ設定"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.characters",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "キャラクター一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.pieces",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "キャラクター駒一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.panels",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "自由配置パネル一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.tabs",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "チャットタブ一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.messages",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "チャット履歴"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.RoomState.images",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "状態から参照されている画像メタデータ"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.SnapshotMessage.type",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "WSメッセージの種別（この枝の識別子）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.SnapshotMessage.seq",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "イベント連番"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.SnapshotMessage.state",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "stateの値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.SnapshotMessage.self",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "接続者自身の参加者情報"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.SnapshotMessage.participants",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋の参加者一覧"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.SnapshotMessage.expiresAt",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "部屋の有効期限（epochミリ秒）"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Speaker.kind",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "種別識別子"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Speaker.characterId",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "対象キャラクターのID"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Speaker.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "発言者として表示する名前"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Status.label",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示用ラベル"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Status.value",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "現在のステータス値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.Status.max",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "ステータスの最大値"
+      },
+      {
+        "category": "schema_field",
+        "id": "WS.TabPatch.name",
+        "mapped": true,
+        "heading": "全schemaフィールド辞書（固定版）",
+        "explanation": "表示名"
+      }
+    ]
+  }
+}

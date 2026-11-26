@@ -10,8 +10,11 @@
  * 通常発言のたびに呼ばれるので、システムは id ごとにキャッシュし、`COMMAND_PATTERN` に合わない発言は
  * `eval` を呼ばずに即 null を返す（BCDice の eval は Opal 経由で重い）。
  */
-import { DynamicLoader } from 'bcdice';
+import bcdice from 'bcdice';
 import type { DiceOutcome, DiceRoller } from '../core/index.ts';
+
+// Node 22 cannot detect bcdice's Object.defineProperty-based CommonJS named exports.
+const { DynamicLoader } = bcdice;
 
 export interface SystemInfo {
   id: string;

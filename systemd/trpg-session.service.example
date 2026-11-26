@@ -1,0 +1,27 @@
+[Unit]
+Description=TRPG Session Platform (single-process, in-memory)
+After=network.target
+
+[Service]
+Type=simple
+User=trpg
+Group=trpg
+WorkingDirectory=/opt/trpg-session-platform
+Environment=NODE_ENV=production
+Environment=SERVER_PROFILE=public
+Environment=HOST=127.0.0.1
+Environment=PORT=18787
+# Prefer a root-readable EnvironmentFile with mode 0600; never commit it.
+EnvironmentFile=/etc/trpg-session-platform/trpg.env
+ExecStart=/usr/bin/npm start
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

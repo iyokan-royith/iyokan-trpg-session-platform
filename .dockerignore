@@ -1,0 +1,14 @@
+# Keep the build context small and exclude local state/secrets.
+.git
+.gitignore
+node_modules
+npm-debug.log*
+.env
+.env.*
+!.env.example
+coverage
+playwright-report
+test-results
+Dockerfile*
+docs
+README.md

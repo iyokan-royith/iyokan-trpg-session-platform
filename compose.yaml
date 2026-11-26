@@ -1,0 +1,20 @@
+services:
+  trpg-session:
+    build: .
+    image: trpg-session-platform:local
+    restart: unless-stopped
+    init: true
+    environment:
+      NODE_ENV: production
+      SERVER_PROFILE: ${SERVER_PROFILE:-selfhost}
+      HOST: 0.0.0.0
+      PORT: 8787
+      # Use a private .env file or your secret manager; do not commit ADMIN_KEY.
+      ADMIN_KEY: ${ADMIN_KEY:-}
+      # Set only when a trusted reverse proxy overwrites this header and direct ingress is blocked.
+      CLIENT_IP_HEADER: ${CLIENT_IP_HEADER:-}
+      SELF_HOST_URL: ${SELF_HOST_URL:-https://github.com/iyokan-royith/iyokan-trpg-session-platform}
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PUBLISH_PORT:-8787}:8787"
+    stop_grace_period: 30s
+    # State and uploaded images live only in process memory; no volume is intentional.
