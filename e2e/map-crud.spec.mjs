@@ -54,8 +54,10 @@ async function mapAction(page, menu, action) { const summary=page.locator('.map-
     await expect.poll(() => firstPiece.evaluate(el => parseFloat(el.style.left))).toBe(pieceLeftBeforePan);
 
     for (const [name, revisedName] of [['駒 駒', '駒 Piece revised'], ['パネル マーカー', 'パネル Panel revised']]) {
+      const scaleOf = async () => parseInt((await gm.locator('.zoom-label').textContent()) ?? '', 10);
+      const scaleBefore = await scaleOf();
       await viewport.evaluate(el => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true, clientX: 500, clientY: 300 })); });
-      await expect(gm.locator('.zoom-label')).toHaveText(/\d{3}%/);
+      await expect.poll(scaleOf).toBeGreaterThan(scaleBefore);
       const object = gm.getByRole('button', { name });
       const beforeLeft = parseFloat(await object.evaluate(el => el.style.left));
       const beforeTop = parseFloat(await object.evaluate(el => el.style.top));

@@ -80,14 +80,24 @@ async function main(): Promise<void> {
   ctx.composer = chat.composer;
   components.push(mountParticipants(ctx), chat, mountCharacters(ctx), mountMap($('#map-slot'), ctx));
 
-  $('#toggle-chat').addEventListener('click', () => {
-    const button = $<HTMLButtonElement>('#toggle-chat');
-    const hidden = $('#panel-chat').classList.toggle('chat-hidden');
-    button.setAttribute('aria-expanded',String(!hidden));
-    button.setAttribute('aria-label',hidden?'チャットを表示':'チャットを隠す');
-    button.title=hidden?'チャットを表示':'チャットを隠す';
-    button.textContent=hidden?'▥':'▤';
-  });
+  // 幅 1024px 未満ではチャットは既定で閉じた引き出し（マップに重なる）。開閉はヘッダーのボタン。
+  const narrow = matchMedia('(max-width: 1023.98px)');
+  const toggleBtn = $<HTMLButtonElement>('#toggle-chat');
+  let chatUnread = 0;
+  const setChatOpen = (open: boolean): void => {
+    $('#panel-chat').classList.toggle('chat-hidden', !open);
+    if (open) chatUnread = 0;
+    const label = open ? 'チャットを隠す' : chatUnread > 0 ? `チャットを表示（未読 ${chatUnread} 件）` : 'チャットを表示';
+    toggleBtn.setAttribute('aria-expanded', String(open));
+    toggleBtn.setAttribute('aria-label', label);
+    toggleBtn.title = label;
+    toggleBtn.textContent = open ? '▤' : '▥';
+    toggleBtn.dataset.unread = !open && chatUnread > 0 ? String(chatUnread) : '';
+  };
+  const isChatOpen = (): boolean => !$('#panel-chat').classList.contains('chat-hidden');
+  setChatOpen(!narrow.matches);
+  narrow.addEventListener('change', () => setChatOpen(!narrow.matches));
+  toggleBtn.addEventListener('click', () => setChatOpen(!isChatOpen()));
   $('#btn-rename').addEventListener('click', async () => {
     const next = await promptDialog({ title: '表示名の変更', label: '新しい名前', value: latest?.self.name ?? '', okLabel: '変更' });
     if (!next) return;
@@ -116,6 +126,10 @@ async function main(): Promise<void> {
       lastShown = latest = cs;
       savePid(sessionStorage, roomId, 'tab', cs.self.id);
       for (const c of components) c.update(cs, ev);
+      if (ev?.type === 'chat.message' && ev.message.authorId !== cs.self.id && !isChatOpen()) {
+        chatUnread++;
+        setChatOpen(false);
+      }
     }
   });
   client.connect();

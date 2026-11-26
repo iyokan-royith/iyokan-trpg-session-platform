@@ -3,7 +3,7 @@ import { $, h, replaceChildren } from '../lib/dom.ts';
 import type { ClientState } from '../lib/state.ts';
 import type { Piece } from '../../../src/protocol/schemas.ts';
 import { appendTokenVisual } from '../lib/map-token.ts';
-import { mapPointFromViewport } from '../lib/map-coordinates.ts';
+import { displayScale, formatScalePercent, mapPointFromViewport } from '../lib/map-coordinates.ts';
 import type { Component, PlayContext } from './context.ts';
 import { openCharacterDialog } from './char-dialog.ts';
 import { collectBackup, loadBackup, listBackups, saveBackup, validateBackup } from '../lib/backup.ts';
@@ -15,8 +15,8 @@ export function mountMap(container: HTMLElement, ctx: PlayContext): Component {
   const boardBaseRect=()=>{const vr=viewport.getBoundingClientRect(),width=board.offsetWidth,height=board.offsetHeight;return{left:vr.left+(viewport.clientWidth-width)/2,top:vr.top+(viewport.clientHeight-height)/2,width,height};};
   let zoom=1, pan={x:0,y:0}, dragPan:{x:number;y:number;px:number;py:number}|undefined;
   const viewControls=h('div',{class:'map-view-controls','aria-label':'マップ表示'});
-  const zoomLabel=h('output',{class:'zoom-label','aria-live':'polite'},'100%');
-  const applyView=()=>{board.style.transform=`translate(${pan.x}px,${pan.y}px) scale(${zoom})`;zoomLabel.textContent=`${Math.round(zoom*100)}%`;};
+  const zoomLabel=h('output',{class:'zoom-label','aria-live':'polite',title:'表示倍率（1マス=48pxを100%とした実際の倍率）'},'');
+  const applyView=()=>{board.style.transform=`translate(${pan.x}px,${pan.y}px) scale(${zoom})`;const mw=latest?.state.map.width??0;zoomLabel.textContent=formatScalePercent(displayScale(board.offsetWidth,mw,zoom));};
   const setZoom=(next:number,anchorX=viewport.clientWidth/2,anchorY=viewport.clientHeight/2)=>{const rect=board.getBoundingClientRect(),vr=viewport.getBoundingClientRect();const cx=anchorX-(rect.left-vr.left+rect.width/2),cy=anchorY-(rect.top-vr.top+rect.height/2);const z=Math.max(.25,Math.min(4,next));pan={x:pan.x+cx*(1-z/zoom),y:pan.y+cy*(1-z/zoom)};zoom=z;applyView();};
   const zoomOut=h('button',{type:'button',class:'btn btn-small','aria-label':'縮小'},'−');zoomOut.addEventListener('click',()=>setZoom(zoom/1.2));
   const zoomIn=h('button',{type:'button',class:'btn btn-small','aria-label':'拡大'},'＋');zoomIn.addEventListener('click',()=>setZoom(zoom*1.2));
@@ -28,6 +28,7 @@ export function mountMap(container: HTMLElement, ctx: PlayContext): Component {
   viewport.addEventListener('pointerup',()=>{dragPan=undefined;});
   const status = h('p', {class:'hint map-status', role:'status'});
   viewport.append(board,viewControls);
+  new ResizeObserver(()=>applyView()).observe(board);
   const file = h('input', {type:'file', accept:'image/png,image/jpeg,image/gif,image/webp,image/svg+xml', hidden:true, 'aria-label':'画像をアップロード'}) as HTMLInputElement;
   const controls: HTMLButtonElement[] = [];
   const button = (label:string, fn:()=>void) => { const b=h('button',{type:'button',class:'btn btn-small'},label) as HTMLButtonElement; b.addEventListener('click',()=>{fn();b.closest('details')?.removeAttribute('open');}); controls.push(b); return b; };
@@ -90,6 +91,7 @@ export function mountMap(container: HTMLElement, ctx: PlayContext): Component {
       board.append(el);
     }
     if(m.showGrid)board.classList.add('grid-on');else board.classList.remove('grid-on');
+    applyView();
     if(m.foreground)board.append(h('img',{class:'map-foreground',src:imageUrl(m.foreground),alt:'マップ前景'}));
     status.textContent=`${m.width}×${m.height} マス・駒 ${cs.state.pieces.length}・パネル ${cs.state.panels.length}${cs.self.role==='spectator'?'（観戦・読み取り専用）':''}`;
   }

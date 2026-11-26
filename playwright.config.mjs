@@ -7,7 +7,7 @@ export default defineConfig({
   workers: 1,
   timeout: 90_000,
   reporter: 'list',
-  use: { baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', headless: true },
+  use: { trace: 'retain-on-failure', baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', headless: true },
   webServer: {
     command: 'npm run build:web && npm start',
     url: `http://127.0.0.1:${port}`,

@@ -11,6 +11,8 @@
     overflow: hidden;
   }
   .chat-panel.chat-hidden {display:none;}
+  #toggle-chat {position:relative;}
+  #toggle-chat[data-unread]:not([data-unread=''])::after {content:'';position:absolute;inset:-3px -3px auto auto;inline-size:10px;block-size:10px;border-radius:50%;background:var(--danger);border:2px solid var(--surface-1);}
   .play:has(.chat-hidden) {grid-template-columns:minmax(0,1fr);}
   .page-play > #play { flex: 1 1 auto; }
   .app-header {display:flex;flex-wrap:nowrap;gap:var(--space-2) var(--space-4);justify-content:space-between;align-items:center;padding:6px 12px;background:var(--surface-1);border-block-end:1px solid var(--border);min-block-size:48px;}
