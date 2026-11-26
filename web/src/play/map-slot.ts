@@ -76,7 +76,7 @@ export function mountMap(container: HTMLElement, ctx: PlayContext): Component {
     catch(e){ctx.report(`画像をアップロードできませんでした: ${(e as Error).message}`);} finally {file.value='';}
   });
   function render(cs:ClientState){
-    latest=cs;const m=cs.state.map, editable=ctx.canEdit(); controls.forEach(b=>b.disabled=!editable); addMenu.hidden=!editable; settings.hidden=!ctx.isGm(); toolbar.hidden=!editable&&!ctx.isGm(); exportBtn.hidden=restoreBtn.hidden=importBtn.hidden=!ctx.isGm(); exportBtn.disabled=restoreBtn.disabled=importBtn.disabled=!ctx.isGm(); upload.hidden=!ctx.isGm(); if(cs.self.role==='gm'){clearTimeout(saveTimer);saveTimer=setTimeout(()=>void autoSave(cs),700);}
+    latest=cs;const m=cs.state.map, editable=ctx.canEdit(); controls.forEach(b=>b.disabled=!editable); addMenu.hidden=!editable; settings.hidden=!ctx.isGm(); toolbar.hidden=!editable&&!ctx.isGm(); exportBtn.hidden=restoreBtn.hidden=importBtn.hidden=!ctx.isGm(); exportBtn.disabled=restoreBtn.disabled=importBtn.disabled=!ctx.isGm(); if(cs.self.role==='gm'){clearTimeout(saveTimer);saveTimer=setTimeout(()=>void autoSave(cs),700);}
     const images=[...new Map([...cs.state.images,...uploadedImages.values()].map(im=>[im.hash,im])).values()];
     const opts=(current?:string)=>[h('option',{value:''},'なし'),...images.map(im=>h('option',{value:im.hash},`${im.hash.slice(0,12)} (${im.size}B)`))];
     replaceChildren(backgroundSelect,...opts(m.background));replaceChildren(foregroundSelect,...opts(m.foreground));backgroundSelect.value=m.background??'';foregroundSelect.value=m.foreground??'';

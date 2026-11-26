@@ -109,6 +109,11 @@ test('v0 room flow: GM, PL, spectator, map, chat, backup and OBS', async ({ brow
     await expect.poll(() => pl.locator('img').evaluate(img => img.complete && img.naturalWidth)).toBe(32);
     await expect.poll(() => obs.locator('img').evaluate(img => img.complete && img.naturalWidth)).toBe(32);
 
+    // A PL can upload an image through the same menu (spectators have no such control).
+    const plUpload = pl.waitForResponse(r => r.url().includes(`/api/rooms/${room}/images`) && r.request().method() === 'POST');
+    await pl.getByLabel('画像をアップロード').setInputFiles({ name: 'pl.png', mimeType: 'image/png', buffer: png });
+    expect((await plUpload).status()).toBe(200);
+
     // IndexedDB auto-save must finish after map edits; export is available via the adjacent JSON button.
     await expect(gm.getByText(/控えを保存しました/)).toBeVisible();
     await gm.screenshot({ path: join(evidence, 'play-gm.png'), fullPage: true });

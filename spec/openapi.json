@@ -334,14 +334,15 @@
     "/api/rooms/{roomId}/images": {
       "post": {
         "operationId": "uploadImage",
-        "summary": "画像のアップロード（GM のみ。メモリにのみ保持し、ディスクへは書かない）",
+        "summary": "画像のアップロード（GM・PL。観戦は不可。メモリにのみ保持し、ディスクへは書かない）",
         "security": [
           {
             "bearer": []
           }
         ],
         "x-roles": [
-          "gm"
+          "gm",
+          "pl"
         ],
         "parameters": [
           {

@@ -82,8 +82,8 @@ test('認可: トークン無し/不正=401、部屋なし=404、ロール不足
   const state = (await call(s, 'getState', { params: p, token: tokens.gm })).json;
   for (const t of [tokens.pl, tokens.spectator]) {
     assert.equal((await call(s, 'putState', { params: p, token: t, json: state })).status, 403);
-    assert.equal((await call(s, 'uploadImage', { params: p, token: t, raw: { body: PNG_1X1, contentType: 'image/png' } })).status, 403);
   }
+  assert.equal((await call(s, 'uploadImage', { params: p, token: tokens.spectator, raw: { body: PNG_1X1, contentType: 'image/png' } })).status, 403);
   // ?token= は GET のみ。PUT は Bearer 必須
   assert.equal((await call(s, 'putState', { params: p, token: tokens.gm, via: 'query', json: state })).status, 401);
   assert.equal((await call(s, 'putState', { params: p, token: tokens.gm, json: state })).status, 200);
@@ -261,6 +261,22 @@ test('画像: GM がアップロード → sha256、全ロールが Bearer/?toke
   assert.equal((await gm.c.request({ type: 'character.add', character: { name: 'x', image: hash } })).ok, true);
   const st = (await call(s, 'getState', { params: p, token: tokens.spectator })).json;
   assert.deepEqual(st.images, [{ hash, mime: 'image/png', size: PNG_1X1.length }]);
+  noViolations();
+});
+
+test('画像: PL もアップロードでき、全ロールが取得できる。観戦は 403', async () => {
+  const s = await boot();
+  const { roomId, tokens } = await createRoom(s);
+  const p = { roomId };
+  const up = await call(s, 'uploadImage', { params: p, token: tokens.pl, raw: { body: PNG_1X1, contentType: 'image/png' } });
+  assert.equal(up.status, 200);
+  const hash = up.json.hash as string;
+  for (const [token, via] of [[tokens.gm, 'bearer'], [tokens.pl, 'bearer'], [tokens.spectator, 'query']] as const) {
+    const g = await call(s, 'getImage', { params: { roomId, hash }, token, via });
+    assert.equal(g.status, 200);
+    assert.deepEqual(g.bytes, PNG_1X1);
+  }
+  assert.equal((await call(s, 'uploadImage', { params: p, token: tokens.spectator, raw: { body: PNG_1X1, contentType: 'image/png' } })).status, 403);
   noViolations();
 });
 
