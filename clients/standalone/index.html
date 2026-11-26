@@ -7,7 +7,7 @@
 <title>TRPG 単独クライアント（おてほん）</title>
 <!--
   単独クライアント（おてほん）。1 ファイル・ビルド不要・外部依存なし。
-  根拠は spec/openapi.json と spec/events.json だけ（src/ や web/ は import しない）。
+  根拠は spec/openapi.json と spec/events.json だけ（src/ は import しない）。
   各節の先頭コメントに「どの spec 項目を使っているか」を書いてある。
   ファイルをダブルクリックして開き（file://）、サーバのアドレスを入力して使う。
 -->
@@ -661,7 +661,7 @@ async function restoreAsNewRoom(parsed, progress = () => {}) {
 }
 
 // ---------- IndexedDB の控え（G32）。meta（一覧用の小さい記録）と data（中身）を分け、一覧で中身を読まないようにする ----------
-//   注意: file:// で開いたページの IndexedDB は、サーバから配られる同梱 UI（http://…）の IndexedDB とは別の領域（実測）。互いの控えは見えない。
+//   注意: file:// で開いたページの IndexedDB は、サーバから GET / で配られる同じ画面（http://…）の IndexedDB とは別の領域（実測）。互いの控えは見えない。
 const IDB_NAME = 'standalone-backups', IDB_KEEP = 12;
 const backupKey = (srv, id) => `${srv}|${id}`;
 function idbOpen() {
@@ -749,7 +749,7 @@ function backupPicker({ onPick, onError, preselectRoom }) {
     el: h('div', { class: 'stack', 'data-restore': 'picker' },
       h('div', { class: 'row' }, h('label', {}, 'ファイルから: '), file),
       h('div', { class: 'stack' }, h('strong', {}, 'このブラウザの控え（IndexedDB）から'), list, h('div', { class: 'row' }, load, del), info),
-      h('p', { class: 'note' }, '※ file:// で開いたこのファイルの IndexedDB は、サーバから配られる同梱 UI（http://…）の IndexedDB とは別の領域です。互いの控えは見えません。持ち運ぶときは JSON ファイルを使ってください。')),
+      h('p', { class: 'note' }, '※ file:// で開いたこのファイルの IndexedDB は、サーバから配られる同じ画面（http://…）の IndexedDB とは別の領域です。互いの控えは見えません。持ち運ぶときは JSON ファイルを使ってください。')),
   };
 }
 

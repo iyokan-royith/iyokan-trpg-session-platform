@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { createReadStream, existsSync, statSync } from 'node:fs';
-import { extname, join, normalize, resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
 import { RoomError } from '../core/index.ts';
@@ -24,8 +24,8 @@ export interface AppOptions {
   wsMaxMessageBytes?: number;
   /** JSON リクエストボディの上限（PUT /state 用。バイト） */
   maxJsonBytes?: number;
-  /** 静的配信ディレクトリ（存在しなければ配信しない） */
-  staticDir?: string;
+  /** 単独クライアント（index.html）のパス。GET / と GET /index.html でだけ配る（存在しなければ配信しない） */
+  clientFile?: string;
   scheduler?: Scheduler;
   /** WS の死活確認間隔（ms）。0 で無効 */
   pingIntervalMs?: number;
@@ -127,24 +127,6 @@ interface Ctx {
 }
 type Handler = (ctx: Ctx) => Promise<void> | void;
 
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
-  '.map': 'application/json',
-  '.txt': 'text/plain; charset=utf-8',
-};
-
 function compilePath(path: string): { re: RegExp; names: string[] } {
   const names: string[] = [];
   const src = path
@@ -189,7 +171,7 @@ export function createApp(opts: AppOptions = {}): App {
   const log = opts.log ?? ((m: string, e?: unknown) => console.error(`[server] ${m}`, e));
   const maxJson = opts.maxJsonBytes ?? DEFAULT_MAX_JSON_BYTES;
   const wsMax = opts.wsMaxMessageBytes ?? DEFAULT_WS_MAX_MESSAGE_BYTES;
-  const staticDir = opts.staticDir && existsSync(opts.staticDir) && statSync(opts.staticDir).isDirectory() ? resolve(opts.staticDir) : undefined;
+  const clientFile = opts.clientFile && existsSync(opts.clientFile) && statSync(opts.clientFile).isFile() ? resolve(opts.clientFile) : undefined;
 
   // ---- ハンドラ（キー = operationId。ENDPOINTS と 1 対 1 でなければ起動時に例外） ----
   const handlers: Record<string, Handler> = {
@@ -311,32 +293,26 @@ export function createApp(opts: AppOptions = {}): App {
     throw new HttpError('NOT_FOUND', `no such endpoint: ${path}`);
   }
 
+  /** 単独クライアントだけを配る。それ以外のパスは 404（ファイルは毎回読むので、差し替えても再起動不要） */
   function serveStatic(req: IncomingMessage, res: ServerResponse, path: string, method: string): void {
-    if (!staticDir || (method !== 'GET' && method !== 'HEAD')) throw new HttpError('NOT_FOUND', 'not found');
-    let rel: string;
+    if (!clientFile || (method !== 'GET' && method !== 'HEAD') || (path !== '/' && path !== '/index.html')) throw new HttpError('NOT_FOUND', 'not found');
+    let size: number;
     try {
-      rel = normalize(decodeURIComponent(path));
+      size = statSync(clientFile).size;
     } catch {
-      throw new HttpError('BAD_REQUEST', 'bad path');
+      throw new HttpError('NOT_FOUND', 'not found');
     }
-    if (rel.includes('\0')) throw new HttpError('BAD_REQUEST', 'bad path');
-    let file = join(staticDir, rel);
-    if (file !== staticDir && !file.startsWith(staticDir + sep)) throw new HttpError('NOT_FOUND', 'not found');
-    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
-    if (!existsSync(file) || !statSync(file).isFile()) throw new HttpError('NOT_FOUND', 'not found');
-    const ext = extname(file).toLowerCase();
-    const hashed = /[\\/]assets[\\/]/.test(file);
     res.writeHead(200, {
-      'Content-Type': MIME[ext] ?? 'application/octet-stream',
-      'Content-Length': statSync(file).size,
-      'Cache-Control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': size,
+      'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
     });
     if (method === 'HEAD') {
       res.end();
       return;
     }
-    createReadStream(file).on('error', (e) => {
+    createReadStream(clientFile).on('error', (e) => {
       log('static read failed', e);
       res.destroy(e);
     }).pipe(res);

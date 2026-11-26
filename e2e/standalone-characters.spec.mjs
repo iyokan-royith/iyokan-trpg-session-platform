@@ -1,5 +1,5 @@
 // 単独クライアント（clients/standalone/index.html）S2 の E2E: 部屋設定・キャラクター・画像・パレット・ココフォリア取り込み。
-// file:// で開く。サーバは playwright.config.mjs の webServer（実サーバ）。同梱 UI（play.html）は反映の確認にだけ使う。
+// file:// で開く。サーバは playwright.config.mjs の webServer（実サーバ）。サーバ配信版（GET /）との相互運用は standalone-served.spec.mjs。
 import { test, expect } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
@@ -238,24 +238,6 @@ test('standalone client S2: 部屋設定・キャラ作成と画像・ステー�
     // サーバ側も拒否する（観戦トークンで画像アップロード → 403）
     const denied = await fetch(`${baseURL}/api/rooms/${created.roomId}/images`, { method: 'POST', headers: { Authorization: `Bearer ${created.tokens.spectator}`, 'Content-Type': 'image/png' }, body: PNG });
     expect(denied.status).toBe(403);
-
-    // ---- 9. 同梱 UI（play.html）側にも反映: キャラ一覧と、画像つきの駒 ----
-    const bundled = await open(`${baseURL}/play.html?room=${created.roomId}&token=${created.tokens.pl}`);
-    await bundled.getByLabel('チャットや参加者一覧に出る名前').fill('旧UIさん');
-    await bundled.getByRole('button', { name: '入室' }).click();
-    await expect(bundled.getByText('あなたは PL')).toBeVisible();
-    await expect(bundled.locator('#char-list')).toContainText('探索者アリス');
-    await expect(bundled.locator('#char-list')).toContainText('ココ太');
-    await expect(bundled.locator('#char-list')).toContainText('10/12'); // 同期済みの HP
-    await bundled.locator('.map-action-menu summary', { hasText: '追加' }).click();
-    await bundled.getByRole('button', { name: '駒を追加' }).click(); // 先頭のキャラ（アリス）の駒。画像 hash を引き継ぐ
-    const aliceHash = await card(gm, '探索者アリス').locator('img.avatar').getAttribute('data-hash');
-    const pieceImg = bundled.locator(`img[src*="/images/${aliceHash}"]`);
-    await expect(pieceImg.first()).toBeVisible();
-    await expect.poll(() => imageLoaded(pieceImg.first())).toBe(true);
-    // 同梱 UI で HP を触ると単独クライアントに同期される（相互）
-    await bundled.getByRole('button', { name: /HP.*増やす/ }).first().click();
-    await expect(stat(gm, '探索者アリス', 'HP')).toContainText('11/12');
 
     // ---- 10. コンソールエラー 0 件 ----
     expect(errors).toEqual([]);

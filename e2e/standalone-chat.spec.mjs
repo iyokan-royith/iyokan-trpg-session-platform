@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const clientFile = pathToFileURL(join(process.cwd(), 'clients', 'standalone', 'index.html')).href;
 
-test('standalone client S1: 部屋作成・招待入室・チャット一式・再接続・同梱 UI との相互送信', async ({ browser, baseURL }) => {
+test('standalone client S1: 部屋作成・招待入室・チャット一式・再接続', async ({ browser, baseURL }) => {
   const errors = [];
   const contexts = [];
   const open = async (url, { routeWs } = {}) => {
@@ -186,21 +186,6 @@ test('standalone client S1: 部屋作成・招待入室・チャット一式・�
     await expect(log(pl2).getByText('GAP-2 欠番の後の発言')).toBeVisible();
     await expect(log(pl2).getByText('GAP-1 落とされる発言')).toBeVisible(); // 取り直しで復元された
     await expect(pl2.locator('#people li')).toHaveCount(4);
-
-    // ---- 11. 同梱 UI（play.html）の参加者との双方向 ----
-    const roomId = new URL(plUrl).searchParams.get('room');
-    const plToken = new URL(plUrl).searchParams.get('token');
-    const bundled = await open(`${baseURL}/play.html?room=${roomId}&token=${plToken}`);
-    await bundled.getByLabel('チャットや参加者一覧に出る名前').fill('旧UIさん');
-    await bundled.getByRole('button', { name: '入室' }).click();
-    await expect(bundled.getByText('あなたは PL')).toBeVisible();
-    await expect(gm.locator('#people')).toContainText('旧UIさん');
-    await send(gm, 'standalone→bundled');
-    await expect(bundled.locator('#chat-log').getByText('standalone→bundled')).toBeVisible();
-    await bundled.getByPlaceholder(/発言・ダイス/).fill('bundled→standalone');
-    await bundled.getByRole('button', { name: '送信' }).click();
-    await expect(log(gm).getByText('bundled→standalone')).toBeVisible();
-    await expect(log(spec).getByText('bundled→standalone')).toBeVisible();
 
     // ---- 12. コンソールエラー 0 件 ----
     expect(errors).toEqual([]);

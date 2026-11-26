@@ -1,7 +1,7 @@
 /**
  * エントリ。`npm start`。環境変数:
  * PORT(8787) HOST(0.0.0.0) ROOM_IDLE_TTL_MS(1800000) MAX_IMAGE_BYTES(20MiB) MAX_ROOM_IMAGE_BYTES(200MiB)
- * WS_MAX_MESSAGE_BYTES(1MiB) MAX_JSON_BYTES(16MiB) STATIC_DIR(web/dist)
+ * WS_MAX_MESSAGE_BYTES(1MiB) MAX_JSON_BYTES(16MiB) CLIENT_FILE(clients/standalone/index.html)
  */
 import { networkInterfaces } from 'node:os';
 import { dirname, resolve } from 'node:path';
@@ -19,7 +19,7 @@ function intEnv(name: string, fallback: number): number {
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const port = intEnv('PORT', 8787);
 const host = process.env.HOST || '0.0.0.0';
-const staticDir = process.env.STATIC_DIR || resolve(root, 'web', 'dist');
+const clientFile = process.env.CLIENT_FILE || resolve(root, 'clients', 'standalone', 'index.html');
 
 const app = createApp({
   idleTtlMs: intEnv('ROOM_IDLE_TTL_MS', 30 * 60 * 1000),
@@ -29,14 +29,14 @@ const app = createApp({
   },
   wsMaxMessageBytes: intEnv('WS_MAX_MESSAGE_BYTES', 1024 * 1024),
   maxJsonBytes: intEnv('MAX_JSON_BYTES', 16 * 1024 * 1024),
-  staticDir,
+  clientFile,
 });
 
 const actual = await app.listen(port, host);
-console.log(`listening on ${host}:${actual} (idle TTL ${app.registry.idleTtlMs} ms, static: ${process.env.STATIC_DIR || 'web/dist if present'})`);
+console.log(`listening on ${host}:${actual} (idle TTL ${app.registry.idleTtlMs} ms, client: ${clientFile})`);
 // 0.0.0.0 / :: は「全インターフェースで待ち受ける」意味で、ブラウザの接続先には使えない。開ける URL を列挙する。
 for (const url of reachableUrls(host, actual)) console.log(`  open: ${url}`);
-console.log('  招待リンクは開いたページのアドレスで作られます。他の PC から入る人がいるなら、localhost ではなく LAN/VPN のアドレスで部屋を作ってください。');
+console.log('  上の open: の URL をブラウザで開くと単独クライアント（clients/standalone/index.html）が出ます。招待リンクは開いたページのアドレスで作られます。他の PC から入る人がいるなら、localhost ではなく LAN/VPN のアドレスで部屋を作ってください。');
 
 function reachableUrls(bindHost: string, p: number): string[] {
   const wildcard = bindHost === '0.0.0.0' || bindHost === '::';

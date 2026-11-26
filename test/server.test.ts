@@ -398,29 +398,29 @@ test('寿命: 破棄時に接続中の WS は 4410 で閉じる（registry.destr
   assert.equal((await c.waitClosed()).code, 1001);
 });
 
-test('静的配信: staticDir があれば / で配り、無ければ 404。パストラバーサルは拒否', async () => {
+test('単独クライアントの配信: / と /index.html だけ（no-cache）。他のパスは 404、ファイルが無ければ全部 404', async () => {
   const dir = mkdtempSync(pjoin(tmpdir(), 'trpg-static-'));
   try {
-    mkdirSync(pjoin(dir, 'assets'));
-    writeFileSync(pjoin(dir, 'index.html'), '<h1>hi</h1>');
-    writeFileSync(pjoin(dir, 'assets', 'a-1234.js'), 'console.log(1)');
-    writeFileSync(pjoin(dir, '..', 'trpg-static-secret.txt'), 'secret');
-    const s = await boot({ staticDir: dir });
-    const top = await fetch(`${s.base}/`);
-    assert.equal(top.status, 200);
-    assert.match(top.headers.get('content-type') ?? '', /text\/html/);
-    assert.equal(await top.text(), '<h1>hi</h1>');
-    const js = await fetch(`${s.base}/assets/a-1234.js`);
-    assert.match(js.headers.get('cache-control') ?? '', /immutable/);
-    assert.equal((await fetch(`${s.base}/nope.html`)).status, 404);
-    assert.equal((await fetch(`${s.base}/..%2ftrpg-static-secret.txt`)).status, 404);
-    assert.equal((await fetch(`${s.base}/%2e%2e/trpg-static-secret.txt`)).status, 404);
-    assert.equal((await fetch(`${s.base}/api/nope`)).status, 404);
-    const s2 = await boot({ staticDir: pjoin(dir, 'missing') });
+    const file = pjoin(dir, 'index.html');
+    writeFileSync(file, '<h1>hi</h1>');
+    writeFileSync(pjoin(dir, 'other.html'), 'other');
+    const s = await boot({ clientFile: file });
+    for (const p of ['/', '/index.html']) {
+      const r = await fetch(`${s.base}${p}`);
+      assert.equal(r.status, 200);
+      assert.match(r.headers.get('content-type') ?? '', /text\/html/);
+      assert.equal(r.headers.get('cache-control'), 'no-cache');
+      assert.equal(await r.text(), '<h1>hi</h1>');
+    }
+    assert.equal((await fetch(`${s.base}/`, { method: 'HEAD' })).status, 200);
+    assert.equal((await fetch(`${s.base}/`, { method: 'POST' })).status, 404);
+    for (const p of ['/other.html', '/play.html', '/obs.html', '/assets/a.js', '/..%2fother.html', '/%2e%2e/other.html', '/api/nope']) {
+      assert.equal((await fetch(`${s.base}${p}`)).status, 404, p);
+    }
+    const s2 = await boot({ clientFile: pjoin(dir, 'missing.html') });
     assert.equal((await fetch(`${s2.base}/`)).status, 404);
   } finally {
     rmSync(dir, { recursive: true, force: true });
-    rmSync(pjoin(dir, '..', 'trpg-static-secret.txt'), { force: true });
   }
 });
 

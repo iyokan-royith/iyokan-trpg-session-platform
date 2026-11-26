@@ -1,5 +1,5 @@
 // 単独クライアント（clients/standalone/index.html）S3 の E2E: マップ（背景・前景・グリッド）・駒・パネル・ドラッグ・矢印キー・ズーム/パン。
-// file:// で開く。サーバは playwright.config.mjs の webServer（実サーバ）。同梱 UI（play.html）は反映の確認にだけ使う。
+// file:// で開く。サーバは playwright.config.mjs の webServer（実サーバ）。サーバ配信版（GET /）との相互運用は standalone-served.spec.mjs。
 // 座標は DOM の位置だけでなく GET /state の値でも照合する。
 import { test, expect } from '@playwright/test';
 import { pathToFileURL } from 'node:url';
@@ -483,33 +483,6 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     await gm.getByRole('button', { name: '削除する' }).click();
     for (const p of all) await expect(p.locator('#map-board .map-obj.piece')).toHaveCount(1);
     expect((await state()).characters.map((c) => c.name)).toContain('アリス');
-
-    // ---- 9. 同梱 UI（play.html）との相互反映 ----
-    const bundled = await open(`${baseURL}/play.html?room=${created.roomId}&token=${created.tokens.pl}`);
-    await bundled.getByLabel('チャットや参加者一覧に出る名前').fill('旧UIさん');
-    await bundled.getByRole('button', { name: '入室' }).click();
-    await expect(bundled.getByText('あなたは PL')).toBeVisible();
-    const bPiece = bundled.locator('.map-piece').first();
-    await expect(bPiece).toBeVisible();
-    const cur = await pieceNow();
-    const m = (await state()).map;
-    // 単独クライアントで動かした座標が、同梱 UI の描画（%）に座標どおり出ている
-    await expect.poll(async () => { // 同梱 UI は % 表記（桁数は丸め）なので数値で比べる
-      const [l, t] = await bPiece.evaluate((el) => [parseFloat(el.style.left), parseFloat(el.style.top)]);
-      return Math.abs(l - cur.x / m.width * 100) < 0.01 && Math.abs(t - cur.y / m.height * 100) < 0.01;
-    }).toBe(true);
-    // 同梱 UI でキー移動 → 単独クライアントに反映
-    await bPiece.focus();
-    await bundled.keyboard.press('ArrowRight'); // 同梱 UI は 1 回押すと描き直してフォーカスが外れる（同梱 UI の挙動）ので 1 回ずつ
-    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(cur.x + 0.25, 3);
-    for (const p of all) near((await domPos(p, objOf(p, 'piece', 'アリス（斥候）'))).x, cur.x + 0.25, 1);
-    // 同梱 UI の駒追加 → 単独クライアントに出る。単独で動かした値が同梱側の %、同梱の値が単独の data-x と一致
-    await bundled.locator('.map-action-menu summary', { hasText: '追加' }).click();
-    await bundled.getByRole('button', { name: 'パネルを追加' }).click();
-    for (const p of all) await expect(p.locator('#map-board .map-obj.panel')).toHaveCount(1);
-    const bp = (await state()).panels[0];
-    for (const p of all) await expect(p.locator('#map-board .map-obj.panel')).toHaveAttribute('data-x', String(bp.x));
-
 
     // ---- 10. キャラクターに紐づけない駒（名前だけ）と、画像つきパネル。見た目の確認用の盤面も作る ----
     await gm.locator('#btn-piece-add').click();
