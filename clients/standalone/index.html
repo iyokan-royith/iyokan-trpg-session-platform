@@ -47,9 +47,15 @@ input[type=text], input[type=search], select, textarea { border: 1px solid var(-
 .map-viewport { position: relative; height: clamp(320px, 58vh, 700px); overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: #252b34; cursor: grab; touch-action: none; user-select: none; }
 .map-viewport.panning { cursor: grabbing; }
 .map-board { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #38404b; outline: 2px solid rgba(255,255,255,.75); box-shadow: 0 0 0 4px rgba(0,0,0,.35); } /* 盤面の境界（外側にも駒・パネルを置ける。P8） */
-.map-bg, .map-fg { position: absolute; pointer-events: none; display: block; }
-.map-bg { left: 0; top: 0; width: 100%; height: 100%; }
+/* 背景（background）= 盤面より後ろの、表示領域全体。ズーム・パンに追従せず、アスペクト比を保って中央基準で覆う */
+.map-screen-bg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; pointer-events: none; display: block; }
+/* 前景（foreground）= 盤面の画像。箱は盤面と同じ範囲（はみ出しを切る）、img は自然な縦横比のまま JS で収める/埋める位置に置く。グリッド・駒より下 */
+.map-fg-box { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.map-fg { position: absolute; display: block; pointer-events: none; max-width: none; }
 .map-grid { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+.anchor-grid { display: grid; grid-template-columns: repeat(3, max-content); gap: 4px; }
+.anchor-cell, .fit-opt { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
+.piece-state { font-size: 11px; }
 .map-obj { position: absolute; display: grid; place-items: center; border: 1px solid rgba(255,255,255,.55); border-radius: 4px; background: rgba(60,66,78,.8); cursor: grab; touch-action: none; }
 .map-obj.panel { border-radius: 2px; }
 .map-obj.locked { cursor: not-allowed; outline: 1px dashed #fff8; }
@@ -199,6 +205,7 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
       <p id="restore-summary"></p>
       <div class="row"><button id="restore-go" type="button" class="primary">この内容で新しい部屋を作って復元</button><span id="restore-progress" class="hint" role="status"></span></div>
     </div>
+    <p id="restore-result" class="hint" role="status" hidden></p>
   </section>
   <section id="rooms" class="card stack" aria-labelledby="h-rooms" hidden>
     <h2 id="h-rooms">作った部屋（このブラウザの記録）</h2>
@@ -237,7 +244,6 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
     <section class="left" aria-label="マップと参加者">
       <section id="map-section" aria-label="マップ">
         <div id="map-tools" class="map-toolbar" role="toolbar" aria-label="マップ操作" hidden>
-          <button id="btn-piece-add" type="button" title="駒を追加します（キャラクターに紐づけられます）">駒を追加</button>
           <button id="btn-panel-add" type="button" title="文字や色・画像のパネルを追加します">パネルを追加</button>
           <button id="btn-snap" type="button" aria-pressed="true" title="駒・パネルをマスの整数座標に吸着します（自分の画面だけの設定。同期しません）">スナップ: ON</button>
           <button id="btn-map-settings" type="button" hidden title="マップの大きさ・グリッド・背景・前景（GM のみ）">マップ設定</button>
@@ -502,10 +508,12 @@ function convertCcfolia(text) {
 //   復元の順序: 部屋を作る → 画像を先に再アップロード → PUT /state（サーバは未登録画像を参照する state も拒否せず、
 //   PUT のあと state.images は「登録済みかつ参照中」の画像だけに絞られる。実測。spec には無い → G15・G32）。
 //   ※ 控えファイルの形式そのものは spec に無い（G32）。このクライアントの形式:
-//     { format: 'trpg-standalone-backup', version: 1, exportedAt, state: RoomState, images: { [hash]: { mime, data(base64) } } }
+//     { format: 'trpg-standalone-backup', version: 2, exportedAt, state: RoomState, images: { [hash]: { mime, data(base64) } } }
 //     招待トークンは含めない（RoomState にトークンは無く、このファイルにも書かない）。
+//   version 2（2026-11-27）: 背景/前景の意味の入れ替えと駒・キャラ 1 対 1 に合わせた新形式。version 1（と format の無い旧形式）は読み込み時に migrateLegacyState で入れ替える（G32）。
 // ============================================================
 const BACKUP_FORMAT = 'trpg-standalone-backup';
+const BACKUP_VERSION = 2;
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 const shortHash = (hsh) => `${String(hsh).slice(0, 8)}…`;
 const bearer = (token) => `Bearer ${token}`;
@@ -571,7 +579,7 @@ async function gatherImages(state, cache) {
 function buildBackup(state, imgMap) {
   const images = {}, metas = [];
   for (const [hsh, { mime, bytes }] of imgMap) { images[hsh] = { mime, data: b64encode(bytes) }; metas.push({ hash: hsh, mime, size: bytes.length }); }
-  return { format: BACKUP_FORMAT, version: 1, exportedAt: new Date().toISOString(), state: { ...state, images: metas }, images };
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, exportedAt: new Date().toISOString(), state: { ...state, images: metas }, images };
 }
 /** GET /state（Bearer）で今の状態を取り、画像の実体を足して控えにする */
 async function exportRoomBackup(cache) {
@@ -589,6 +597,59 @@ function downloadJson(obj, filename) {
 }
 
 /**
+ * 旧控え（version 1、format 無しの旧形式を含む）の state を、新しい意味へ入れ替える（利用者決定 2026-11-27）。
+ *   マップ: 旧 background（盤面いっぱいの画像）→ 新 foreground（foregroundFit は旧の見た目に近い cover、foregroundAnchor は center）、
+ *           旧 foreground → 新 background、foregroundRect は捨てる。
+ *   駒: キャラ無し・存在しないキャラを指す駒は、同じ位置・大きさ・画像・ラベル（→ text）のパネルに変換。
+ *       同じキャラの駒が複数なら z が最大の 1 個（同じ z なら先に出てくる方）を残し、他はパネルに変換。
+ *       変換した駒がキャラ（存在するもの）に紐づいていたときは、見た目を保つため画像（駒の画像が無ければキャラの画像）・ラベル無しならキャラ名・画像が無ければキャラ色を引き継ぐ。
+ * 戻り値の note は復元時に利用者へ見せる件数。
+ */
+function migrateLegacyState(st) {
+  const note = { swappedImages: false, piecesToPanels: 0, noCharacter: 0, duplicate: 0 };
+  const map = { ...st.map };
+  const oldBg = map.background, oldFg = map.foreground;
+  for (const k of ['background', 'foreground', 'foregroundRect', 'foregroundFit', 'foregroundAnchor']) delete map[k];
+  if (oldBg) { map.foreground = oldBg; map.foregroundFit = 'cover'; map.foregroundAnchor = 'center'; }
+  if (oldFg) map.background = oldFg;
+  note.swappedImages = Boolean(oldBg || oldFg);
+
+  const chars = new Map(st.characters.filter(isObj).map((c) => [c.id, c]));
+  const best = new Map(); // characterId → 残す駒（z 最大）
+  for (const p of st.pieces) {
+    if (!isObj(p) || typeof p.characterId !== 'string' || !chars.has(p.characterId)) continue;
+    const cur = best.get(p.characterId);
+    if (!cur || p.z > cur.z) best.set(p.characterId, p);
+  }
+  const keep = new Set(best.values());
+  const pieces = [], panels = [...st.panels];
+  const panelIds = new Set(panels.filter(isObj).map((p) => p.id));
+  for (const p of st.pieces) {
+    if (!isObj(p) || keep.has(p)) { pieces.push(p); continue; }
+    const char = chars.get(p.characterId);
+    if (char) note.duplicate++; else note.noCharacter++;
+    let id = String(p.id);
+    while (panelIds.has(id)) id += '-p';
+    panelIds.add(id);
+    const panel = { id, x: p.x, y: p.y, width: p.width, height: p.height, z: p.z };
+    const image = p.image ?? char?.image;
+    if (image) panel.image = image; else if (char?.color) panel.color = char.color;
+    const text = p.label || char?.name;
+    if (text) panel.text = String(text).slice(0, 2000);
+    if (p.locked) panel.locked = true;
+    panels.push(panel);
+    note.piecesToPanels++;
+  }
+  return { state: { ...st, map, pieces, panels }, note };
+}
+/** 移行の結果を 1 文にする（復元前の概要と、復元後の完了表示に使う） */
+function migrationText(note) {
+  if (!note) return '';
+  return `旧形式の控えを新形式に変換しました: 駒 ${note.piecesToPanels} 個をパネルに変換（キャラ無し・存在しないキャラ ${note.noCharacter}、同じキャラの重複 ${note.duplicate}）`
+    + `${note.swappedImages ? '。背景と前景を入れ替え、前景は「盤面を埋める・中央」にしました' : '。背景・前景の画像はありませんでした'}。`;
+}
+
+/**
  * 控え（ファイルから読んだ JSON・IndexedDB の中身）の検査。壊れていれば何がおかしいかを日本語で投げる。
  * 戻り値: { state, images: Map(hash → {mime, bytes}) }。state が参照する画像と state.images の全部に実体が要る。
  * 形式の違い: format が無くても、version=1 と state・images の形が合えば受ける（同梱 UI の控えファイルもこの形。G32）
@@ -596,8 +657,9 @@ function downloadJson(obj, filename) {
 async function validateBackup(raw) {
   if (!isObj(raw)) throw new Error('控えではありません（JSON のオブジェクトではありません）');
   if (raw.format !== undefined && raw.format !== BACKUP_FORMAT) throw new Error(`控えの形式が違います（format: ${String(raw.format).slice(0, 40)}）`);
-  if (raw.version !== 1) throw new Error(`未対応の version です（${raw.version === undefined ? 'version がありません' : `version: ${String(raw.version).slice(0, 20)}`}）。控えファイルではないかもしれません`);
-  const st = raw.state;
+  if (raw.version !== 1 && raw.version !== BACKUP_VERSION) throw new Error(`未対応の version です（${raw.version === undefined ? 'version がありません' : `version: ${String(raw.version).slice(0, 20)}`}）。控えファイルではないかもしれません`);
+  const st0 = raw.state;
+  const st = st0;
   if (!isObj(st)) throw new Error('state（部屋の状態）がありません');
   if (st.version !== 1) throw new Error(`state.version が 1 ではありません（${String(st.version).slice(0, 20)}）`);
   if (!isObj(st.room) || typeof st.room.name !== 'string' || typeof st.room.system !== 'string' || !st.room.system) throw new Error('state.room（部屋名・システム）が壊れています');
@@ -605,7 +667,10 @@ async function validateBackup(raw) {
   for (const k of ['characters', 'pieces', 'panels', 'tabs', 'messages', 'images']) if (!Array.isArray(st[k])) throw new Error(`state.${k} が配列ではありません`);
   if (st.tabs.length < 1) throw new Error('state.tabs が空です（チャットのタブが 1 枚以上要ります）');
   if (!isObj(raw.images)) throw new Error('images（画像の実体）がありません');
-  const need = referencedHashes(st);
+  // 旧形式（version 1）は入れ替えてから先へ進む（画像の参照・件数表示は新形式の state で数える）
+  const migrated = raw.version === 1 ? migrateLegacyState(st0) : undefined;
+  const stN = migrated?.state ?? st0;
+  const need = referencedHashes(stN);
   for (const m of st.images) { if (!isObj(m) || typeof m.hash !== 'string') throw new Error('state.images の要素が壊れています'); need.add(m.hash); }
   const missing = [...need].filter((hsh) => !isObj(raw.images[hsh]));
   if (missing.length > 0) throw new Error(`画像が ${missing.length} 枚欠けています（${missing.slice(0, 3).map(shortHash).join('、')}${missing.length > 3 ? ' ほか' : ''}）。画像ごと書き出したファイルを使ってください`);
@@ -622,12 +687,12 @@ async function validateBackup(raw) {
     if (meta && meta.size !== bytes.length) throw new Error(`画像 ${shortHash(hsh)} の大きさが state.images と一致しません`);
     images.set(hsh, { mime: e.mime, bytes });
   }
-  return { state: { ...st, images: [...images].map(([hsh, v]) => ({ hash: hsh, mime: v.mime, size: v.bytes.length })) }, images };
+  return { state: { ...stN, images: [...images].map(([hsh, v]) => ({ hash: hsh, mime: v.mime, size: v.bytes.length })) }, images, migration: migrated?.note };
 }
 /** 「部屋名／キャラ n／駒 n…」の 1 行 */
-function describeBackup({ state, images }) {
+function describeBackup({ state, images, migration }) {
   const bytes = [...images.values()].reduce((a, v) => a + v.bytes.length, 0);
-  return `「${state.room.name || '（名前なし）'}」（${state.room.system}）— キャラクター ${state.characters.length}・駒 ${state.pieces.length}・パネル ${state.panels.length}・発言 ${state.messages.length}・画像 ${images.size} 枚（${Math.ceil(bytes / 1024)} KB）`;
+  return `「${state.room.name || '（名前なし）'}」（${state.room.system}）— キャラクター ${state.characters.length}・駒 ${state.pieces.length}・パネル ${state.panels.length}・発言 ${state.messages.length}・画像 ${images.size} 枚（${Math.ceil(bytes / 1024)} KB）${migration ? ` ／ ${migrationText(migration)}` : ''}`;
 }
 
 /** 画像を先に登録 → PUT /state。同じ部屋に何度でも流し込める（GM のトークンが要る） */
@@ -1048,7 +1113,7 @@ function mountEntrance() {
   const picker = backupPicker({
     preselectRoom: params.get('restore') ?? undefined,
     onError: (m) => { showErr(m); if (m) $('#restore-ready').hidden = true; },
-    onPick: (parsed, label) => { pending = parsed; showErr(''); $('#restore-summary').textContent = `${label}: ${describeBackup(parsed)}`; $('#restore-ready').hidden = false; $('#restore-progress').textContent = ''; },
+    onPick: (parsed, label) => { pending = parsed; showErr(''); $('#restore-summary').textContent = `${label}: ${describeBackup(parsed)}`; $('#restore-ready').hidden = false; $('#restore-progress').textContent = ''; $('#restore-result').hidden = true; },
   });
   $('#restore-picker').replaceChildren(picker.el);
   if (params.has('restore')) $('#restore').scrollIntoView({ block: 'start' });
@@ -1063,6 +1128,7 @@ function mountEntrance() {
       $('#restore-ready').hidden = true;
       showInvites(created, pending.state.room.name);
       $('#restore-progress').textContent = '';
+      const done = $('#restore-result'); done.hidden = false; done.textContent = `復元しました。${migrationText(pending.migration)}`; // 変換した件数を復元時に見せる
     } catch (e) {
       showErr(`復元できませんでした: ${e.message}${e.created ? '（新しい部屋は作成済みです。招待リンクの GM で入り、「控え・OBS」からもう一度復元できます）' : ''}`);
       if (e.created) showInvites(e.created, pending.state.room.name);
@@ -1109,6 +1175,38 @@ function messageVisibility(msg, self) {
 /** ダイス結果の種別。クリティカル/ファンブルを成功/失敗より優先 */
 const outcomeOf = (d) => (d.critical ? 'critical' : d.fumble ? 'fumble' : d.success ? 'success' : d.failure ? 'failure' : 'neutral');
 const OUTCOME_LABEL = { critical: 'クリティカル', fumble: 'ファンブル', success: '成功', failure: '失敗', neutral: '' };
+// ---- 背景と前景（2026-11-27 の決定。spec の MapState の説明が出所）----
+//   background = 盤面より後ろの、表示領域全体に敷く画像（CSS の object-fit: cover・中央。ズーム・パンに追従しない）。
+//   foreground = 盤面（width×height マス）に表示する画像。グリッドと駒より下。foregroundFit（省略時 contain）と foregroundAnchor（省略時 center）で、
+//   縦横比を保ったまま「全体を収める（余白）」か「盤面を埋める（はみ出しは切る）」かを決める。引き伸ばさない。
+const FG_FIT_OPTS = [['contain', '全体を収める（余白あり）'], ['cover', '盤面を埋める（はみ出しは切る）']];
+const FG_ANCHOR_GRID = [['top-left', '左上'], ['top', '上'], ['top-right', '右上'], ['left', '左'], ['center', '中央'], ['right', '右'], ['bottom-left', '左下'], ['bottom', '下'], ['bottom-right', '右下']];
+const FG_ANCHOR_XY = { center: [0.5, 0.5], top: [0.5, 0], bottom: [0.5, 1], left: [0, 0.5], right: [1, 0.5], 'top-left': [0, 0], 'top-right': [1, 0], 'bottom-left': [0, 1], 'bottom-right': [1, 1] };
+/** 盤面（m.width×m.height マス）の中で、前景画像（自然な大きさ nw×nh）が占める矩形（マス単位。はみ出しは盤面の外へ出る） */
+function foregroundRect(m, nw, nh) {
+  const W = m.width, H = m.height, r = nw / nh, wide = r > W / H;
+  const byWidth = m.foregroundFit === 'cover' ? !wide : wide; // contain: 画像が盤面より横長なら幅を合わせる。cover: 逆
+  const iw = byWidth ? W : H * r, ih = byWidth ? W / r : H;
+  const [ax, ay] = FG_ANCHOR_XY[m.foregroundAnchor] ?? FG_ANCHOR_XY.center;
+  return { x: (W - iw) * ax, y: (H - ih) * ay, width: iw, height: ih };
+}
+/** 盤面に入れる前景（箱が盤面と同じ範囲ではみ出しを切り、img を縦横比どおりの位置・大きさに置く）。画像を読み終えてから位置を決める */
+function makeForegroundBox(m, hash, alt) {
+  const box = h('div', { class: 'map-fg-box', 'aria-hidden': 'true', 'data-fit': m.foregroundFit ?? 'contain', 'data-anchor': m.foregroundAnchor ?? 'center' });
+  const img = h('img', { class: 'map-fg', src: imageUrl(hash), alt, 'data-hash': hash, draggable: false, style: 'visibility:hidden' });
+  const place = () => {
+    const r = foregroundRect(m, img.naturalWidth || m.width, img.naturalHeight || m.height); // 大きさの無い画像（svg など）は盤面と同じ比とみなす
+    img.style.left = `${r.x / m.width * 100}%`; img.style.top = `${r.y / m.height * 100}%`;
+    img.style.width = `${r.width / m.width * 100}%`; img.style.height = `${r.height / m.height * 100}%`;
+    img.style.visibility = '';
+  };
+  img.addEventListener('load', place); img.addEventListener('error', place);
+  if (img.complete && img.naturalWidth) place();
+  box.append(img);
+  return box;
+}
+/** 背景（表示領域全体。親の左上いっぱいに広げ、縦横比を保って中央基準で覆う） */
+const makeScreenBg = (hash, alt) => h('img', { class: 'map-screen-bg', src: imageUrl(hash), alt, 'data-hash': hash, draggable: false });
 const nameOfObj = (kind, it, char) => (kind === 'piece' ? it.label || char?.name || '駒' : it.text || 'パネル');
 /** 駒・パネル 1 つの中身（画像・頭文字・名前・バー・文字）を el に入れる。読み取り専用の OBS 表示でも使う */
 function fillVisual(el, kind, it, char) {
@@ -1407,13 +1505,18 @@ function startRoom(name, pid) {
   function charCard(c, canEdit) {
     const detail = (part, summary, ...body) => h('details', { 'data-part': part, open: openDetails.has(charKey(c, part)), ontoggle: (e) => { e.target.open ? openDetails.add(charKey(c, part)) : openDetails.delete(charKey(c, part)); } }, h('summary', {}, summary), ...body);
     const lines = paletteLines(c.commands);
+    const piece = cs.state.pieces.find((p) => p.characterId === c.id); // 駒は 0 個か 1 個（サーバが 1 対 1 を守る）
     const card = h('li', { class: 'char', 'data-id': c.id },
       h('div', { class: 'char-head' },
         c.image ? h('img', { class: 'avatar', src: imageUrl(c.image), alt: `${c.name}の画像`, 'data-hash': c.image }) : null,
         h('span', { class: 'swatch', 'aria-hidden': 'true' }),
         h('h3', { class: 'char-name' }, c.name),
+        h('span', { class: 'badge piece-state', 'data-piece-state': piece ? 'on' : 'off', title: 'キャラクターの駒が盤面に出ているか' }, piece ? '駒: 盤面にいる' : '駒: 出ていない'),
         h('button', { type: 'button', 'data-act': 'speak', 'aria-label': `${c.name}を発言者にする`, disabled: !canEdit, onclick: () => speakAs(c) }, '発言者にする'),
-        h('button', { type: 'button', 'data-act': 'piece', 'aria-label': `${c.name}の駒をマップに置く`, title: 'このキャラクターの駒を、マップの見えている範囲の中央に置きます（piece.add）', disabled: !canEdit, onclick: () => void addPieceFor(c) }, '駒を置く'),
+        piece
+          ? [h('button', { type: 'button', 'data-act': 'piece-goto', 'aria-label': `${c.name}の駒へ移動`, title: 'マップの表示を、この駒が中央に来る位置へ動かして選びます（自分の画面だけ）', onclick: () => goToPiece(piece) }, '駒へ移動'),
+             h('button', { type: 'button', 'data-act': 'piece-remove', 'aria-label': `${c.name}の駒を盤面から下げる`, title: '駒を盤面から下げます。キャラクターは残ります（piece.remove）', disabled: !canEdit, onclick: () => void withdrawPiece(piece) }, '駒を下げる')]
+          : h('button', { type: 'button', 'data-act': 'piece', 'aria-label': `${c.name}の駒をマップに置く`, title: 'このキャラクターの駒を、マップの見えている範囲の中央に置きます（piece.add）', disabled: !canEdit, onclick: () => void addPieceFor(c) }, '駒を置く'),
         h('button', { type: 'button', 'data-act': 'edit', 'aria-label': `${c.name}を編集`, disabled: !canEdit, onclick: () => openCharDialog(c) }, '編集'),
         h('button', { type: 'button', 'data-act': 'remove', 'aria-label': `${c.name}を削除`, disabled: !canEdit, onclick: () => removeChar(c) }, '削除')),
       c.status.length ? h('div', { class: 'stats' }, ...c.status.map((_, i) => statRow(c, i, canEdit))) : null,
@@ -1433,14 +1536,15 @@ function startRoom(name, pid) {
     $('#char-readonly').hidden = canEdit;
     $('#char-count').textContent = String(cs.state.characters.length);
     $('#char-empty').hidden = cs.state.characters.length > 0;
-    const sig = JSON.stringify([cs.state.characters, canEdit]);
+    const sig = JSON.stringify([cs.state.characters, canEdit, cs.state.pieces.map((p) => p.characterId).sort()]); // 駒の有無でカードのボタンが変わる
     if (sig === charSig) return; // 変わっていなければ作り直さない（操作中の見た目を壊さない）
     charSig = sig;
     $('#char-list').replaceChildren(...cs.state.characters.map((c) => charCard(c, canEdit)));
   }
 
   async function removeChar(c) {
-    if (!(await ask({ title: `「${c.name}」を削除しますか？`, message: '元に戻せません。', confirmOnly: true, okLabel: '削除する' }))) return;
+    const hasPiece = cs.state.pieces.some((p) => p.characterId === c.id);
+    if (!(await ask({ title: `「${c.name}」を削除しますか？`, message: `元に戻せません。${hasPiece ? '盤面の駒も一緒に消えます。' : ''}`, confirmOnly: true, okLabel: '削除する' }))) return;
     try { await conn.send({ type: 'character.remove', id: c.id }); } catch (e) { report(`削除できませんでした: ${e.message}`); }
   }
   $('#btn-char-add').addEventListener('click', () => openCharDialog());
@@ -1609,11 +1713,11 @@ function startRoom(name, pid) {
 
   // ============================================================
   // マップ（S3）。使う spec:
-  //   state.map = MapState { width, height, gridSize, showGrid, gridColor?, background?, foreground?, foregroundRect? }、
-  //   C: map.update { patch: MapPatch }（null で background/foreground/foregroundRect/gridColor を外す。GM のみ）、E: map.updated、
+  //   state.map = MapState { width, height, gridSize, showGrid, gridColor?, background?, foreground?, foregroundFit?, foregroundAnchor? }、
+  //   C: map.update { patch: MapPatch }（null で background/foreground/foregroundFit/foregroundAnchor/gridColor を外す。GM のみ）、E: map.updated、
   //   画像は POST /api/rooms/{id}/images → hash、表示は GET .../images/{hash}?token=（上の imageUrl）。
-  //   ※ 座標・大きさの単位、gridSize / foregroundRect の意味は spec に書かれていない → G23〜G25（STANDALONE-PLAN）
-  //   このクライアントの解釈: width/height/x/y は「マス」。盤面はマス数の縦横比で描き、背景画像は盤面いっぱいに引き伸ばす。
+  //   ※ 座標・大きさの単位は spec に書かれていない → G23。背景/前景/gridSize の意味は spec の説明に入った（G24・G25 は解消）。
+  //   このクライアントの解釈: width/height/x/y は「マス」。盤面はマス数の縦横比で描く。背景は表示領域全体に敷き、前景は盤面に縦横比を保って当てはめる。
   //   視点（ズーム・パン）は個人のもので同期しない（クライアント側だけの状態）。
   // ============================================================
   const CELL_PX_AT_100 = 48;                    // 表示倍率の基準: 1 マス 48px = 100%（同梱 UI の慣習。spec には無い）
@@ -1672,8 +1776,9 @@ function startRoom(name, pid) {
     const gcPick = h('input', { type: 'color', 'aria-label': 'グリッドの色を選ぶ', value: /^#[0-9a-f]{6}$/i.test(m.gridColor ?? '') ? m.gridColor : '#ffffff' });
     gcPick.addEventListener('input', () => { gcText.value = gcPick.value; });
     const bg = imagePicker(m.background), fg = imagePicker(m.foreground);
-    const fr = m.foregroundRect;
-    const rIn = ['x', 'y', 'width', 'height'].map((k) => num(`ms-fg-${k}`, `前景の${{ x: '左', y: '上', width: '幅', height: '高さ' }[k]}（マス）`, fr?.[k]));
+    let fit = m.foregroundFit ?? 'contain', anchor = m.foregroundAnchor ?? 'center';
+    const fitRadios = FG_FIT_OPTS.map(([v, label]) => h('label', { class: 'fit-opt' }, h('input', { type: 'radio', name: 'ms-fit', value: v, checked: v === fit, 'data-fit': v, onchange: () => { fit = v; } }), ` ${label}`));
+    const anchorRadios = FG_ANCHOR_GRID.map(([v, label]) => h('label', { class: 'anchor-cell' }, h('input', { type: 'radio', name: 'ms-anchor', value: v, checked: v === anchor, 'data-anchor': v, onchange: () => { anchor = v; } }), ` ${label}`));
     const err = h('p', { class: 'error', role: 'alert', hidden: true });
     const ok = h('button', { type: 'button', class: 'primary', id: 'ms-ok' }, '設定を保存');
     const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
@@ -1681,10 +1786,13 @@ function startRoom(name, pid) {
       h('h2', { style: 'font-size:16px' }, 'マップ設定（GM）'),
       h('div', { class: 'grid2' }, field('幅（マス）', wIn), field('高さ（マス）', hIn), field('グリッドサイズ', gIn)),
       h('div', { class: 'row' }, h('label', {}, showGrid, ' グリッドを表示'), field('グリッドの色', gcText), gcPick),
-      h('p', { class: 'hint' }, 'グリッドは 1 マスごとの線で描きます。「グリッドサイズ」は値の保存・編集だけで、描画には使っていません（spec に意味が無いため。STANDALONE-PLAN の G24）。'),
-      h('div', { class: 'stack', 'data-pick-of': 'background' }, h('strong', {}, '背景画像（盤面いっぱいに引き伸ばします）'), bg.el),
-      h('div', { class: 'stack', 'data-pick-of': 'foreground' }, h('strong', {}, '前景画像（駒の上に重ねます）'), fg.el,
-        h('p', { class: 'hint' }, '置く範囲（マス単位）。4 つとも空なら盤面全体。'), h('div', { class: 'grid2' }, ...rIn)),
+      h('p', { class: 'hint' }, 'グリッドは 1 マスごとの線で描きます。「グリッドサイズ」は値の保存・編集だけで、描画には使っていません（spec にも描画に使わない値と書いてあります。G24）。'),
+      h('div', { class: 'stack', 'data-pick-of': 'background' }, h('strong', {}, '背景画像（盤面の後ろ・画面全体）'), bg.el,
+        h('p', { class: 'hint' }, '表示領域いっぱいに、縦横比を保って中央を基準に敷きます。ズーム・パンには動かず、盤面の外の駒の後ろにも見えます。')),
+      h('div', { class: 'stack', 'data-pick-of': 'foreground' }, h('strong', {}, '前景画像（盤面に表示・グリッドと駒の下）'), fg.el,
+        h('span', { class: 'hint' }, '当てはめ方（縦横比は常に保ち、引き伸ばしません）'),
+        h('div', { class: 'stack', role: 'radiogroup', 'aria-label': '前景の当てはめ方', 'data-fg': 'fit' }, ...fitRadios),
+        h('div', { class: 'stack' }, h('span', { class: 'hint' }, '基準点（余白・切り取りをどちら寄せにするか）'), h('div', { class: 'anchor-grid', role: 'radiogroup', 'aria-label': '前景の基準点', 'data-fg': 'anchor' }, ...anchorRadios))),
       err, h('div', { class: 'row' }, ok, h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル'))));
     document.body.append(dialog);
     dialog.addEventListener('close', () => dialog.remove());
@@ -1693,15 +1801,7 @@ function startRoom(name, pid) {
       const pos = (el, label) => { const v = Number(el.value); if (el.value === '' || !Number.isFinite(v) || v <= 0) throw new Error(`${label}は 0 より大きい数にしてください`); return v; };
       try {
         const patch = { width: pos(wIn, '幅'), height: pos(hIn, '高さ'), gridSize: pos(gIn, 'グリッドサイズ'), showGrid: showGrid.checked,
-          gridColor: gcText.value.trim() || null, background: bg.get() ?? null, foreground: fg.get() ?? null };
-        const vals = rIn.map((i) => i.value.trim());
-        if (vals.every((v) => v === '')) patch.foregroundRect = null;
-        else {
-          if (vals.some((v) => v === '')) throw new Error('前景の範囲は 4 つ全部入れるか、全部空にしてください');
-          const [x, y, width, height] = rIn.map((i) => Number(i.value));
-          if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) throw new Error('前景の範囲は数で、幅と高さは 0 より大きくしてください');
-          patch.foregroundRect = { x, y, width, height };
-        }
+          gridColor: gcText.value.trim() || null, background: bg.get() ?? null, foreground: fg.get() ?? null, foregroundFit: fit, foregroundAnchor: anchor };
         ok.disabled = true;
         await conn.send({ type: 'map.update', patch });
         dialog.close();
@@ -1710,7 +1810,7 @@ function startRoom(name, pid) {
     dialog.showModal();
   });
 
-  // ---------- 盤面の描画: 背景 → グリッド → 駒/パネル → 前景 ----------
+  // ---------- 盤面の描画: （表示領域の背景）→ 前景（盤面の画像）→ グリッド → 駒/パネル ----------
   let mapSig = '';
   function renderMapLayers() {
     const m = cs.state.map;
@@ -1718,8 +1818,10 @@ function startRoom(name, pid) {
     if (sig === mapSig) return;
     mapSig = sig;
     // 盤面の中の「地図の層」だけ作り直す（駒/パネルの要素は別管理で残す）
-    for (const el of board.querySelectorAll(':scope > .map-bg, :scope > .map-grid, :scope > .map-fg')) el.remove();
-    if (m.background) board.prepend(h('img', { class: 'map-bg', src: imageUrl(m.background), alt: 'マップ背景', 'data-hash': m.background, draggable: false }));
+    for (const el of board.querySelectorAll(':scope > .map-fg-box, :scope > .map-grid')) el.remove();
+    viewport.querySelector(':scope > .map-screen-bg')?.remove();
+    if (m.background) viewport.prepend(makeScreenBg(m.background, 'マップ背景')); // 表示領域全体（盤面の外・ズーム・パンに関わらず敷く）
+    if (m.foreground) board.prepend(makeForegroundBox(m, m.foreground, 'マップ前景'));  // 盤面の画像（グリッド・駒より下）
     if (m.showGrid) { // 1 マスごとの線。SVG の座標をマスにして、線の太さは拡大しても 1px のまま
       const ns = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(ns, 'svg');
@@ -1732,11 +1834,6 @@ function startRoom(name, pid) {
       svg.append(path);
       svg.dataset.cells = `${m.width}x${m.height}`;
       board.append(svg);
-    }
-    if (m.foreground) {
-      const r = m.foregroundRect ?? { x: 0, y: 0, width: m.width, height: m.height }; // 範囲が無ければ盤面全体（G25）
-      board.append(h('img', { class: 'map-fg', src: imageUrl(m.foreground), alt: 'マップ前景', 'data-hash': m.foreground, draggable: false,
-        style: `left:${r.x / m.width * 100}%;top:${r.y / m.height * 100}%;width:${r.width / m.width * 100}%;height:${r.height / m.height * 100}%;z-index:100000` }));
     }
   }
 
@@ -1752,7 +1849,7 @@ function startRoom(name, pid) {
 
   // ============================================================
   // 駒とパネル（S3-B）。使う spec:
-  //   Piece { id, characterId?, image?, x, y, width, height, z, label?, locked? }（Panel は characterId・label の代わりに color?・text?）、
+  //   Piece { id, characterId（必須。キャラ 1 人に駒は 0 か 1 個）, image?, x, y, width, height, z, label?, locked? }（Panel は characterId・label の代わりに color?・text?）、
   //   C: piece.add / piece.update / piece.remove、panel.add / panel.update / panel.remove（update は patch。null で任意項目を削除）、
   //   E: piece.added/updated/removed、panel.added/updated/removed、state.pieces / state.panels、
   //   PieceInput の description「width/height 省略時 1、z 省略時は最前面」。省略時の最前面は駒どうし・パネルどうしの中だけの順だった（実測）ので、
@@ -1805,8 +1902,10 @@ function startRoom(name, pid) {
   const lowerObj = (kind, it) => patchObj(kind, it.id, { z: Math.min(0, ...allZ()) - 1 }, '最背面にする');
   async function removeObj(kind, it) {
     const char = kind === 'piece' ? cs.state.characters.find((c) => c.id === it.characterId) : undefined;
-    if (!(await ask({ title: `${KIND_LABEL[kind]}「${nameOfObj(kind, it, char)}」を削除しますか？`, message: '元に戻せません。', confirmOnly: true, okLabel: '削除する' }))) return false;
-    try { await conn.send({ type: `${kind}.remove`, id: it.id }); return true; } catch (e) { report(`削除できませんでした: ${e.message}`); return false; }
+    const isPiece = kind === 'piece';
+    if (!(await ask({ title: isPiece ? `駒「${nameOfObj(kind, it, char)}」を盤面から下げますか？` : `${KIND_LABEL[kind]}「${nameOfObj(kind, it, char)}」を削除しますか？`,
+      message: isPiece ? 'キャラクターは残ります。駒の位置は失われ、キャラクターカードの「駒を置く」でまた置けます。' : '元に戻せません。', confirmOnly: true, okLabel: isPiece ? '下げる' : '削除する' }))) return false;
+    try { await conn.send({ type: `${kind}.remove`, id: it.id }); return true; } catch (e) { report(`${isPiece ? '駒を下げられませんでした' : '削除できませんでした'}: ${e.message}`); return false; }
   }
 
   function selectObj(key) {
@@ -1822,7 +1921,20 @@ function startRoom(name, pid) {
     for (let i = 0; i < 12 && taken(); i++) ({ x, y } = placePos(x + (snapOn ? 1 : 0.5), y + (snapOn ? 1 : 0.5)));
     return { x, y };
   }
-  async function addPieceFor(c) { // キャラクターに紐づいた駒を、見えている範囲の中央に置く
+  /** 駒を盤面から下げる（piece.remove。キャラクターは残る。確認なし: いつでも置き直せる） */
+  async function withdrawPiece(p) {
+    try { await conn.send({ type: 'piece.remove', id: p.id }); } catch (e) { report(`駒を下げられませんでした: ${e.message}`); }
+  }
+  /** 自分の視点（ズームはそのまま）を、駒が表示領域の中央に来る位置へ動かして選択する */
+  function goToPiece(p) {
+    const cur = findObj('piece', p.id); // カードのクロージャの駒は古いことがある（位置の変更ではカードを作り直さない）ので、今の state から引く
+    if (cell <= 0 || !cur) return;
+    const m = cs.state.map, at = optimistic.get(keyOf('piece', cur.id)) ?? cur;
+    view = { ...view, panX: view.z * cell * (m.width / 2 - (at.x + cur.width / 2)), panY: view.z * cell * (m.height / 2 - (at.y + cur.height / 2)) };
+    layoutMap(); selectObj(keyOf('piece', p.id));
+  }
+  async function addPieceFor(c) { // キャラクターの駒を、見えている範囲の中央に置く（まだ駒が無いときだけ。1 対 1）
+    if (cs.state.pieces.some((p) => p.characterId === c.id)) return;
     const { x, y } = spotFor(1, 1);
     try { await conn.send({ type: 'piece.add', piece: { characterId: c.id, x, y, z: topZ() } }); } catch (e) { report(`駒を追加できませんでした: ${e.message}`); }
   }
@@ -1841,11 +1953,12 @@ function startRoom(name, pid) {
     const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
     let kindFields, read;
     if (isPiece) {
-      const sel = h('select', { id: 'ob-char' }, h('option', { value: '' }, '（キャラクターに紐づけない）'),
-        ...cs.state.characters.map((c) => h('option', { value: c.id, selected: c.id === existing?.characterId }, c.name)));
+      // 駒は必ず 1 人のキャラクターに紐づき、キャラクターの駒は 1 個まで: 選べるのは「この駒のキャラ」と「まだ駒の無いキャラ」だけ
+      const taken = new Set(cs.state.pieces.filter((p) => p.id !== existing?.id).map((p) => p.characterId));
+      const sel = h('select', { id: 'ob-char' }, ...cs.state.characters.filter((c) => !taken.has(c.id)).map((c) => h('option', { value: c.id, selected: c.id === existing?.characterId }, c.name)));
       const label = h('input', { type: 'text', id: 'ob-label', maxLength: 200, value: existing?.label ?? '', placeholder: '空ならキャラクター名', autocomplete: 'off' });
       kindFields = [field('キャラクター', sel), field('名前（表示）', label)];
-      read = () => ({ characterId: sel.value || null, label: label.value.trim() || null });
+      read = () => ({ characterId: sel.value, label: label.value.trim() || null });
     } else {
       const text = h('input', { type: 'text', id: 'ob-text', maxLength: 2000, value: existing?.text ?? (existing ? '' : 'マーカー'), autocomplete: 'off' });
       const color = h('input', { type: 'text', id: 'ob-color', maxLength: 64, value: existing?.color ?? (existing ? '' : '#f4d35e'), placeholder: '例: #f4d35e', autocomplete: 'off' });
@@ -1858,7 +1971,7 @@ function startRoom(name, pid) {
     const extra = existing ? [
       h('button', { type: 'button', id: 'ob-front', onclick: () => void raiseObj(kind, existing) }, '最前面へ'),
       h('button', { type: 'button', id: 'ob-back', onclick: () => void lowerObj(kind, existing) }, '最背面へ'),
-      h('button', { type: 'button', id: 'ob-remove', onclick: async () => { if (await removeObj(kind, existing)) dialog.close(); } }, '削除')] : [];
+      h('button', { type: 'button', id: 'ob-remove', onclick: async () => { if (await removeObj(kind, existing)) dialog.close(); } }, kind === 'piece' ? '盤面から下げる' : '削除')] : [];
     const dialog = h('dialog', { class: 'wide', 'aria-label': `${KIND_LABEL[kind]}の${existing ? '編集' : '追加'}` }, h('form', { class: 'stack', onsubmit: (e) => e.preventDefault() },
       h('h2', { style: 'font-size:16px' }, `${KIND_LABEL[kind]}を${existing ? '編集' : '追加'}`),
       ...kindFields,
@@ -1887,7 +2000,6 @@ function startRoom(name, pid) {
     });
     dialog.showModal();
   }
-  $('#btn-piece-add').addEventListener('click', () => openObjectDialog('piece'));
   $('#btn-panel-add').addEventListener('click', () => openObjectDialog('panel'));
 
   /** 駒/パネル 1 つ分の要素。表示内容が変わったときだけ作り直す（位置だけの変更では作り直さない） */
@@ -2031,7 +2143,7 @@ function startRoom(name, pid) {
       item('最背面へ', () => void lowerObj(kind, it), 'back'),
       item(it.locked ? 'ロックを解除' : 'ロック', () => void patchObj(kind, it.id, { locked: !it.locked }, 'ロックを変更'), 'lock'),
       char ? item('キャラクターを編集', () => openCharDialog(char), 'char') : null,
-      item('削除', () => void removeObj(kind, it), 'remove'));
+      item(kind === 'piece' ? '盤面から下げる' : '削除', () => void removeObj(kind, it), 'remove'));
     document.body.append(menuEl);
     const r = menuEl.getBoundingClientRect();
     menuEl.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 4))}px`;
@@ -2169,7 +2281,7 @@ function startRoom(name, pid) {
     const go = h('button', { type: 'button', id: 'bk-restore-go', class: 'primary', onclick: async () => {
       if (!pending || !(await ask({ title: 'この部屋を控えの内容で置き換えますか？', message: '今の部屋の状態（マップ・キャラクター・チャット）が丸ごと置き換わり、参加者全員に反映されます。元に戻せません。', confirmOnly: true, okLabel: '置き換える' }))) return;
       go.disabled = true; showErr('');
-      try { await restoreToRoom(server, roomId, roomToken, pending, (m) => { prog.textContent = m; }); prog.textContent = ''; info.textContent = '復元しました。'; ready.hidden = true; }
+      try { await restoreToRoom(server, roomId, roomToken, pending, (m) => { prog.textContent = m; }); prog.textContent = ''; info.textContent = `復元しました。${migrationText(pending.migration)}`; ready.hidden = true; }
       catch (e) { prog.textContent = ''; showErr(`復元できませんでした: ${e.message}`); } finally { go.disabled = false; }
     } }, 'この部屋に上書きして復元');
     ready.append(summary, h('div', { class: 'row' }, go, prog));
@@ -2249,7 +2361,9 @@ function mountObs() {
     const shownObjs = [...(opt.panels ? st.panels : []), ...(opt.pieces ? st.pieces : [])];
     mapDim = { w: m.width, h: m.height, x0: Math.min(0, ...shownObjs.map((o) => o.x)), y0: Math.min(0, ...shownObjs.map((o) => o.y)), x1: Math.max(m.width, ...shownObjs.map((o) => o.x + o.width)), y1: Math.max(m.height, ...shownObjs.map((o) => o.y + o.height)) };
     const kids = [];
-    if (opt.bg && m.background) kids.push(h('img', { class: 'map-bg', src: imageUrl(m.background), alt: '', draggable: false }));
+    stage.querySelector(':scope > .map-screen-bg')?.remove();
+    if (opt.bg && m.background) stage.prepend(makeScreenBg(m.background, '')); // 背景は表示領域（ウィンドウ）全体に敷く
+    if (opt.fg && m.foreground) kids.push(makeForegroundBox(m, m.foreground, '')); // 前景は盤面の画像（グリッド・駒より下）
     if (opt.grid && m.showGrid) {
       const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
       svg.setAttribute('class', 'map-grid'); svg.setAttribute('viewBox', `0 0 ${m.width} ${m.height}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
@@ -2266,10 +2380,6 @@ function mountObs() {
       el.style.cssText += `left:${it.x / m.width * 100}%;top:${it.y / m.height * 100}%;width:${it.width / m.width * 100}%;height:${it.height / m.height * 100}%;z-index:${i + 1};cursor:default`;
       kids.push(el);
     });
-    if (opt.fg && m.foreground) {
-      const r = m.foregroundRect ?? { x: 0, y: 0, width: m.width, height: m.height }; // 範囲の解釈は通常画面と同じ（G25）
-      kids.push(h('img', { class: 'map-fg', src: imageUrl(m.foreground), alt: '', draggable: false, style: `left:${r.x / m.width * 100}%;top:${r.y / m.height * 100}%;width:${r.width / m.width * 100}%;height:${r.height / m.height * 100}%;z-index:100000` }));
-    }
     board.replaceChildren(...kids);
     fit();
     if (opt.chat) {

@@ -79,7 +79,7 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     await expect(gm.locator('[data-pick-of="background"] img')).toBeVisible();
     await gm.locator('[data-pick-of="foreground"] [data-pick="file"]').setInputFiles({ name: 'fg.png', mimeType: 'image/png', buffer: PNG_FG });
     await expect(gm.locator('[data-pick-of="foreground"] img')).toBeVisible();
-    await gm.locator('#ms-fg-x').fill('0'); await gm.locator('#ms-fg-y').fill('0'); await gm.locator('#ms-fg-width').fill('4'); await gm.locator('#ms-fg-height').fill('2');
+    await gm.locator('[data-fg="fit"] input[data-fit="cover"]').check(); await gm.locator('[data-fg="anchor"] input[data-anchor="top-left"]').check(); // 新しい MapState 項目も控えに入る
     await gm.locator('#ms-ok').click();
     await expect(gm.locator('dialog[open]')).toHaveCount(0);
 
@@ -145,7 +145,7 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
       await expect(objOf(page, 'piece', 'アリス')).toBeVisible();
       await expect.poll(() => imageLoaded(objOf(page, 'piece', 'アリス').locator('img.face'))).toBe(true);
       await expect.poll(() => imageLoaded(objOf(page, 'panel', '宿屋').locator('img.face'))).toBe(true);
-      await expect.poll(() => imageLoaded(page.locator('#map-board .map-bg'))).toBe(true);
+      await expect.poll(() => imageLoaded(page.locator('#map-viewport > .map-screen-bg'))).toBe(true);
       await expect.poll(() => imageLoaded(page.locator('#map-board .map-fg'))).toBe(true);
       await expect(page.locator('#chat-log')).toContainText('こんにちは-GM');
       await expect(page.locator('.char', { hasText: 'アリス' }).locator('img.avatar')).toBeVisible();
@@ -168,7 +168,9 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     for (const role of ['gm', 'pl', 'spectator']) expect(text, `${role} トークンがファイルに入っていない`).not.toContain(created.tokens[role]);
     expect(text).not.toMatch(/Bearer|"token"/);
     const backup = JSON.parse(text);
-    expect(backup).toMatchObject({ format: 'trpg-standalone-backup', version: 1 });
+    expect(backup).toMatchObject({ format: 'trpg-standalone-backup', version: 2 });
+    expect(backup.state.map).toMatchObject({ foregroundFit: 'cover', foregroundAnchor: 'top-left' });
+    expect(backup.state.map).not.toHaveProperty('foregroundRect');
     expect(backup.state.room.name).toBe('控えA');
     expect(Object.keys(backup.images).sort()).toEqual([...originals.keys()].sort());
     for (const [hash, e] of Object.entries(backup.images)) { expect(e.mime).toBe('image/png'); expect(Buffer.from(e.data, 'base64').equals(originals.get(hash))).toBe(true); }
@@ -238,7 +240,7 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     expect(await tryFile('empty.json', '{}')).toMatch(/未対応の version|version がありません/);
     expect(await tryFile('array.json', '[1,2]')).toMatch(/JSON のオブジェクトではありません/);
     const mutate = (fn) => { const b = JSON.parse(text); fn(b); return JSON.stringify(b); };
-    expect(await tryFile('v2.json', mutate((b) => { b.version = 2; }))).toMatch(/未対応の version/);
+    expect(await tryFile('v3.json', mutate((b) => { b.version = 3; }))).toMatch(/未対応の version/); // version 1（旧形式。読み込み時に変換）と 2 だけ読める
     expect(await tryFile('other.json', mutate((b) => { b.format = 'something-else'; }))).toMatch(/形式が違います/);
     expect(await tryFile('nostate.json', mutate((b) => { delete b.state; }))).toMatch(/state（部屋の状態）がありません/);
     expect(await tryFile('notabs.json', mutate((b) => { b.state.tabs = []; }))).toMatch(/state\.tabs が空/);
@@ -263,8 +265,12 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     expect(await bgOf('html')).toBe('rgba(0, 0, 0, 0)');
     expect(await bgOf('body')).toBe('rgba(0, 0, 0, 0)');
     expect(await bgOf('#obs-board')).toBe('rgba(0, 0, 0, 0)');
-    const shot = await obs.screenshot({ omitBackground: true });
-    const alphaAt = async (x, y) => { // 別ページの canvas で PNG を読んで alpha を見る
+    // 背景画像は表示領域（ウィンドウ）全体に敷くので、背景ありの隅は不透明（alpha=255）。背景を外す（bg=0）と隅は完全に透明
+    await expect.poll(() => imageLoaded(obs.locator('#obs-stage > .map-screen-bg'))).toBe(true);
+    const obsPlain = await open(obsCtx, obsQuery({ bg: '0' }));
+    await expect(objOf(obsPlain, 'piece', 'アリス')).toBeVisible();
+    expect(await bgOf('html')).toBe('rgba(0, 0, 0, 0)');
+    const alphaAt = async (shot, x, y) => { // 別ページの canvas で PNG を読んで alpha を見る
       const p = await obsCtx.newPage();
       const a = await p.evaluate(async ({ b64, x, y }) => {
         const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
@@ -274,10 +280,15 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
       await p.close();
       return a;
     };
-    expect(await alphaAt(2, 2)).toBe(0); // 左上の隅（盤面の外）は完全に透明
-    expect(await alphaAt(1277, 2)).toBe(0);
+    const shotPlain = await obsPlain.screenshot({ omitBackground: true });
+    expect(await alphaAt(shotPlain, 2, 2)).toBe(0); // 左上の隅（盤面の外）は完全に透明
+    expect(await alphaAt(shotPlain, 1277, 2)).toBe(0);
+    const shot = await obs.screenshot({ omitBackground: true });
+    expect(await alphaAt(shot, 2, 2)).toBe(255); // 背景あり: ウィンドウ全体が背景で覆われる
+    expect(await alphaAt(shot, 1277, 717)).toBe(255);
+    await obsPlain.close();
     // マップ: 背景・前景・グリッド・駒（キャラ画像・名前・HP バー）・パネル（画像・文字）が描かれる
-    await expect.poll(() => imageLoaded(obs.locator('#obs-board .map-bg'))).toBe(true);
+    await expect.poll(() => imageLoaded(obs.locator('#obs-stage > .map-screen-bg'))).toBe(true);
     await expect.poll(() => imageLoaded(obs.locator('#obs-board .map-fg'))).toBe(true);
     await expect(obs.locator('#obs-board .map-grid')).toHaveCount(1);
     const piece = objOf(obs, 'piece', 'アリス');
@@ -340,7 +351,7 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     const o3 = await open(obsCtx, obsQuery({ chat: '0', bg: '0', fg: '0', pieces: '0' }));
     await expect(objOf(o3, 'panel', '宿屋')).toBeVisible();
     await expect(o3.locator('#obs-chat')).toBeHidden();
-    await expect(o3.locator('#obs-board .map-bg, #obs-board .map-fg, #obs-board .map-obj.piece')).toHaveCount(0);
+    await expect(o3.locator('#obs-stage > .map-screen-bg, #obs-board .map-fg, #obs-board .map-obj.piece')).toHaveCount(0);
     const o4 = await open(obsCtx, obsQuery({ panels: '0', grid: '0', lines: '1', chatbg: '0' }));
     await expect(objOf(o4, 'piece', 'アリス')).toBeVisible();
     await expect(o4.locator('#obs-board .map-obj.panel')).toHaveCount(0);

@@ -49,7 +49,7 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     // ---- 1. マップ設定（GM のみ）: 大きさ・グリッド・背景・前景 ----
     await expect(pl.locator('#btn-map-settings')).toBeHidden();
     await expect(spec.locator('#btn-map-settings')).toBeHidden();
-    await expect(spec.locator('#btn-piece-add')).toBeHidden(); // 観戦は閲覧のみ
+    await expect(spec.locator('#btn-piece-add')).toHaveCount(0); // 汎用の「駒を追加」は廃止（駒はキャラクターカードから置く）
     await gm.locator('#btn-map-settings').click();
     await gm.locator('#ms-width').fill('20');
     await gm.locator('#ms-height').fill('12');
@@ -59,31 +59,32 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     await expect(gm.locator('[data-pick-of="background"] img')).toBeVisible();
     await gm.locator('[data-pick-of="foreground"] [data-pick="file"]').setInputFiles({ name: 'fg.svg', mimeType: 'image/svg+xml', buffer: FG_SVG });
     await expect(gm.locator('[data-pick-of="foreground"] img')).toBeVisible();
-    await gm.locator('#ms-fg-x').fill('2');
-    await gm.locator('#ms-fg-y').fill('1');
-    await gm.locator('#ms-fg-width').fill('6');
-    await gm.locator('#ms-fg-height').fill('3');
+    // 当てはめ方の既定は「全体を収める（余白あり）」・基準点は中央（foregroundRect の入力欄は無い）
+    await expect(gm.locator('[data-fg="fit"] input[data-fit="contain"]')).toBeChecked();
+    await expect(gm.locator('[data-fg="anchor"] input[data-anchor="center"]')).toBeChecked();
+    await expect(gm.locator('#ms-fg-x')).toHaveCount(0);
     await gm.locator('#ms-ok').click();
     await expect(gm.locator('dialog[open]')).toHaveCount(0);
     for (const p of all) {
       await expect(p.locator('#map-status')).toContainText('20×12 マス');
-      await expect.poll(() => imageLoaded(p.locator('#map-board .map-bg'))).toBe(true); // ?token= 付きで実際に読めた
+      await expect.poll(() => imageLoaded(p.locator('#map-viewport > .map-screen-bg'))).toBe(true); // ?token= 付きで実際に読めた
       await expect.poll(() => imageLoaded(p.locator('#map-board .map-fg'))).toBe(true);
       await expect(p.locator('#map-board .map-grid')).toHaveAttribute('data-cells', '20x12');
       await expect(p.locator('#map-board .map-grid path')).toHaveAttribute('stroke', '#ffee00');
     }
     let st = await state();
-    expect(st.map).toMatchObject({ width: 20, height: 12, gridSize: 60, showGrid: true, gridColor: '#ffee00', foregroundRect: { x: 2, y: 1, width: 6, height: 3 } });
+    expect(st.map).toMatchObject({ width: 20, height: 12, gridSize: 60, showGrid: true, gridColor: '#ffee00', foregroundFit: 'contain', foregroundAnchor: 'center' });
+    expect(st.map).not.toHaveProperty('foregroundRect');
     expect(st.map.background).toMatch(/^[0-9a-f]{64}$/);
     expect(st.map.foreground).toMatch(/^[0-9a-f]{64}$/);
-    // 前景は foregroundRect の位置・大きさ（盤面に対する割合）に置かれる
+    // 前景（200×100 = 縦横比 2）は盤面（20×12 マス）に縦横比を保って収まる（contain・中央）: 幅いっぱい・高さ 10 マス・上下に 1 マスずつ余白。引き伸ばさない
     const fgBox = async (p) => p.evaluate(() => {
       const b = document.querySelector('#map-board').getBoundingClientRect(), f = document.querySelector('#map-board .map-fg').getBoundingClientRect();
       return { x: (f.left - b.left) / b.width, y: (f.top - b.top) / b.height, w: f.width / b.width, h: f.height / b.height };
     });
     for (const p of all) {
       const b = await fgBox(p);
-      expect(b.x).toBeCloseTo(2 / 20, 2); expect(b.y).toBeCloseTo(1 / 12, 2); expect(b.w).toBeCloseTo(6 / 20, 2); expect(b.h).toBeCloseTo(3 / 12, 2);
+      expect(b.x).toBeCloseTo(0, 2); expect(b.y).toBeCloseTo(1 / 12, 2); expect(b.w).toBeCloseTo(1, 2); expect(b.h).toBeCloseTo(10 / 12, 2);
     }
     // グリッドを消す・背景を外す → 全員に反映（null で削除）
     await gm.locator('#btn-map-settings').click();
@@ -92,7 +93,7 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     await gm.locator('#ms-ok').click();
     for (const p of all) {
       await expect(p.locator('#map-board .map-grid')).toHaveCount(0);
-      await expect(p.locator('#map-board .map-bg')).toHaveCount(0);
+      await expect(p.locator('#map-viewport > .map-screen-bg')).toHaveCount(0);
       await expect(p.locator('#map-board .map-fg')).toHaveCount(1);
     }
     st = await state();
@@ -106,7 +107,7 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     await gm.locator('#ms-ok').click();
     for (const p of all) {
       await expect(p.locator('#map-board .map-grid')).toHaveCount(1);
-      await expect.poll(() => imageLoaded(p.locator('#map-board .map-bg'))).toBe(true);
+      await expect.poll(() => imageLoaded(p.locator('#map-viewport > .map-screen-bg'))).toBe(true);
     }
 
     // ---- 2. PL が自分のキャラを作り、「駒を置く」で駒を追加（キャラ画像・名前・HP バー） ----
@@ -137,7 +138,9 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     const pieceId = st.pieces[0].id;
     // 観戦は追加できない
     await expect(spec.locator('#map-tools')).toBeHidden();
-    await expect(spec.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece"]')).toBeDisabled();
+    await expect(spec.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece-remove"]')).toBeDisabled(); // 駒があるカードは「駒を下げる」（観戦は不可）
+    await expect(pl.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece"]')).toHaveCount(0); // 1 キャラ 1 駒: もう「駒を置く」は出ない
+    await expect(pl.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-piece-state]')).toHaveAttribute('data-piece-state', 'on');
 
     // ---- 3. ドラッグ移動（吸着なし）。座標は DOM と GET /state の両方で照合 ----
     const cellPx = async (p) => p.evaluate(() => document.querySelector('#map-board').getBoundingClientRect().width / Number(document.querySelector('#map-status').textContent.match(/(\d+)×/)[1]));
@@ -472,21 +475,38 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
     await pl.keyboard.press('Delete');
     await pl.getByRole('button', { name: '削除する' }).click();
     for (const p of all) await expect(objOf(p, 'panel', 'メニュー用2')).toHaveCount(0);
-    // 駒の削除（右クリック → 削除 → 確認）と、キャラクターは残ること
-    await gm.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece"]').click(); // 2 つ目の駒
-    await expect(gm.locator('#map-board .map-obj.piece')).toHaveCount(2);
-    const two = (await state()).pieces;
-    expect(new Set(two.map((x) => x.id)).size).toBe(2);
-    const newest = two.find((x) => x.id !== pieceId);
-    await gm.locator(`#map-board .map-obj.piece[data-id="${newest.id}"]`).click({ button: 'right' });
+    // 駒を盤面から下げる（右クリック → 盤面から下げる → 確認）。キャラクターは残り、カードは「駒を置く」に戻る
+    await expect(gm.locator('#map-board .map-obj.piece')).toHaveCount(1);
+    await gm.locator(`#map-board .map-obj.piece[data-id="${pieceId}"]`).click({ button: 'right' });
+    await expect(gm.locator('.map-menu [data-menu="remove"]')).toHaveText('盤面から下げる');
     await gm.locator('.map-menu [data-menu="remove"]').click();
-    await gm.getByRole('button', { name: '削除する' }).click();
-    for (const p of all) await expect(p.locator('#map-board .map-obj.piece')).toHaveCount(1);
-    expect((await state()).characters.map((c) => c.name)).toContain('アリス');
+    await gm.getByRole('button', { name: '下げる', exact: true }).click();
+    for (const p of all) await expect(p.locator('#map-board .map-obj.piece')).toHaveCount(0);
+    expect((await state()).characters.map((c) => c.name)).toContain('アリス'); // キャラは残る
+    expect((await state()).pieces).toHaveLength(0);
+    for (const p of all) await expect(p.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-piece-state]')).toHaveAttribute('data-piece-state', 'off');
+    // カードの「駒を置く」で置き直せる。連打（ダブルクリック）しても 1 個だけ（2 つ目はサーバが CONFLICT で拒否）。「駒を下げる」は確認なし
+    await gm.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece"]').dblclick();
+    await expect(gm.locator('#map-board .map-obj.piece')).toHaveCount(1);
+    await gm.waitForTimeout(300);
+    expect((await state()).pieces).toHaveLength(1);
+    const alice2 = (await state()).pieces[0];
+    await gm.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece-remove"]').click();
+    for (const p of all) await expect(p.locator('#map-board .map-obj.piece')).toHaveCount(0);
+    await gm.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece"]').click();
+    await expect(gm.locator('#map-board .map-obj.piece')).toHaveCount(1);
+    expect(alice2.characterId).toBe(alice.id);
 
-    // ---- 10. キャラクターに紐づけない駒（名前だけ）と、画像つきパネル。見た目の確認用の盤面も作る ----
-    await gm.locator('#btn-piece-add').click();
-    await gm.locator('#ob-label').fill('ボス');
+    // ---- 10. キャラクターを作って駒を置く（駒の名前はキャラ名）と、画像つきパネル。見た目の確認用の盤面も作る ----
+    await gm.locator('#btn-char-add').click();
+    await gm.locator('#char-name').fill('ボス');
+    await gm.locator('#char-save').click();
+    await expect(gm.locator('dialog[open]')).toHaveCount(0);
+    await gm.locator('#char-list .char', { hasText: 'ボス' }).locator('[data-act="piece"]').click();
+    await expect(objOf(gm, 'piece', 'ボス')).toBeVisible();
+    await objOf(gm, 'piece', 'ボス').dblclick();
+    // 駒の編集で選べるキャラは「この駒のキャラ」と「まだ駒の無いキャラ」だけ（アリスは駒を持つので出ない）
+    await expect(gm.locator('#ob-char option')).toHaveText(['ボス']);
     await gm.locator('#ob-w').fill('2');
     await gm.locator('#ob-h').fill('2');
     await gm.locator('#ob-x').fill('13');
@@ -496,7 +516,17 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
       await expect(objOf(p, 'piece', 'ボス')).toBeVisible();
       await expect(objOf(p, 'piece', 'ボス').locator('.initial')).toHaveText('ボ');
     }
-    expect((await state()).pieces.find((x) => x.label === 'ボス')).toMatchObject({ x: 13, y: 4, width: 2, height: 2 });
+    const boss = (await state()).characters.find((c) => c.name === 'ボス');
+    expect((await state()).pieces.find((x) => x.characterId === boss.id)).toMatchObject({ x: 13, y: 4, width: 2, height: 2 });
+    // 「駒へ移動」: 見えている範囲の中央にその駒が来る（自分の画面だけ）
+    for (let i = 0; i < 3; i++) await gm.locator('#map-zoom-in').click();
+    await gm.locator('#char-list .char', { hasText: 'ボス' }).locator('[data-act="piece-goto"]').click();
+    await expect(objOf(gm, 'piece', 'ボス')).toHaveClass(/selected/);
+    {
+      const v = await gm.locator('#map-viewport').boundingBox(), b = await objOf(gm, 'piece', 'ボス').boundingBox();
+      near((b.x + b.width / 2) - (v.x + v.width / 2), 0, 0); near((b.y + b.height / 2) - (v.y + v.height / 2), 0, 0);
+    }
+    await gm.locator('#map-fit').click();
     await pl.locator('#btn-panel-add').click();
     await pl.locator('#ob-text').fill('宿屋');
     await pl.locator('#ob-x').fill('2');
