@@ -27,6 +27,10 @@ npm start
 
 画像は GM・PL がマップ左上の「＋ 追加」メニューの「画像を追加」でアップロードできます（観戦は不可。1枚20 MiB・部屋合計200 MiBまで、人ごとの上限は無し）。背景画像/前景画像への配置は GM の「マップ設定」から行います。画像、駒、パネル、キャラクター、チャットは接続中の参加者間で同期されます。ココフォリア形式のキャラクター JSON は、キャラクター一覧の「JSON取込」から取り込みます。
 
+## 単独クライアント（おてほん）
+
+`clients/standalone/index.html` は、HTTP と WebSocket だけで動く 1 ファイルのクライアントです（ビルド不要・外部依存なし。`spec/` だけを根拠に書いています）。**ファイルをダブルクリックして開き（file://）、サーバのアドレス（既定 `http://localhost:8787`）を入力**すると、部屋作成と招待リンクからの入室ができます。招待リンクはこのファイル自身を指し、同梱 UI とも同じ部屋で遊べます。いまは部屋作成・参加者・チャットまで（S1）で、キャラクター・マップ・控え・OBS は段階的に実装します。計画は [`docs/STANDALONE-PLAN.md`](docs/STANDALONE-PLAN.md)、進捗は [`PROGRESS.md`](PROGRESS.md)。
+
 ## 画面構成（play 画面）
 
 - **ヘッダー**: 部屋名、接続状態、「参加者 N」（押すと参加者 popover）、控えの保存状態、チャットの開閉ボタン（▤）、「…」メニュー。「…」には「名前を変更」「部屋の設定」（GM のみ）「部屋作成へ」「JSONを書き出す」「控えから復元」「JSONを読み込む」（後ろ3つも GM のみ）が入ります。
@@ -57,9 +61,9 @@ npx playwright install chromium   # 初回のみ
 npm run test:e2e
 ```
 
-`npm run test:e2e` は空きローカルポートを選び、ビルド後に実サーバと Chromium を起動します。4件の試験で GM / PL / 観戦の基本フロー、駒・パネルの移動・編集・削除と同期、PNG入りJSONの実ダウンロードと別部屋への復元、IndexedDB控えからの復元、画像bytes一致、招待トークンのexport非包含、公式ココフォリア最小例の取込、観戦ページの透過CSSを確認します。スクリーンショットは通常 `test-results/evidence/`（gitignore 済み）に出力され、追跡対象の [`docs/evidence/`](docs/evidence/) は変わりません。証跡を更新したいときだけ `UPDATE_EVIDENCE=1` を付けて実行します（PowerShell: `$env:UPDATE_EVIDENCE = "1"; npm run test:e2e`、bash: `UPDATE_EVIDENCE=1 npm run test:e2e`）。更新後は画像を目視確認してからコミットしてください。
+`npm run test:e2e` は空きローカルポートを選び、ビルド後に実サーバと Chromium を起動します。既存4件の試験で GM / PL / 観戦の基本フロー、駒・パネルの移動・編集・削除と同期、PNG入りJSONの実ダウンロードと別部屋への復元、IndexedDB控えからの復元、画像bytes一致、招待トークンのexport非包含、公式ココフォリア最小例の取込、観戦ページの透過CSSを確認します。5件目の `e2e/standalone-chat.spec.mjs` は単独クライアントを file:// で開き、部屋作成・招待入室・チャット・秘話・シークレットダイス・タブ・再接続・同梱 UI との相互送信を確認します。スクリーンショットは通常 `test-results/evidence/`（gitignore 済み）に出力され、追跡対象の [`docs/evidence/`](docs/evidence/) は変わりません。証跡を更新したいときだけ `UPDATE_EVIDENCE=1` を付けて実行します（PowerShell: `$env:UPDATE_EVIDENCE = "1"; npm run test:e2e`、bash: `UPDATE_EVIDENCE=1 npm run test:e2e`）。更新後は画像を目視確認してからコミットしてください。
 
-現在（2026-11-26 実測、Node 26 / Chromium）は単体・統合 68 件、ブラウザ E2E 4 件が成功。受入れ時点（`a4ab7bc`）は単体・統合 65 件、E2E 3 件でした。独立監査は [`docs/AUDIT-v0-final.md`](docs/AUDIT-v0-final.md)。OBSソフト実機、ココフォリア実ルームからのコピー出力は未検証です。既知の制約と再検証条件は [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) に記録しています。
+現在（2026-11-26 実測、Node 26 / Chromium）は単体・統合 69 件、ブラウザ E2E 5 件が成功。受入れ時点（`a4ab7bc`）は単体・統合 65 件、E2E 3 件でした。独立監査は [`docs/AUDIT-v0-final.md`](docs/AUDIT-v0-final.md)。OBSソフト実機、ココフォリア実ルームからのコピー出力は未検証です。既知の制約と再検証条件は [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md) に記録しています。
 
 ## 重要な制約
 
