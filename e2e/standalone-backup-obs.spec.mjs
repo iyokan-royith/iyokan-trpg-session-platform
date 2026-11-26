@@ -54,8 +54,8 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     image: async (hash) => Buffer.from(await (await fetch(`${baseURL}/api/rooms/${room}/images/${hash}`, { headers: { Authorization: `Bearer ${tokens[role]}` } })).arrayBuffer()),
   });
   // 送信中の次の送信は無視される仕様なので、入力欄が空になる（reply が返る）まで待ってから次へ進む
-  const send = async (page, text) => { await page.locator('#chat-input').fill(text); await page.locator('#chat-send').click(); await expect(page.locator('#chat-input')).toHaveValue(''); };
-  const sendDice = async (page, text) => { await page.locator('#chat-input').fill(text); await page.locator('#chat-dice').click(); await expect(page.locator('#chat-input')).toHaveValue(''); };
+  const send = async (page, text) => { await page.locator('#chat-input').fill(text); await page.locator('#chat-send').click(); await expect(page.locator('#chat-input')).toHaveValue(''); await expect(page.locator('#chat-log')).toContainText(text); };
+  const sendDice = async (page, text) => { await page.locator('#chat-input').fill(text); await page.locator('#chat-dice').click(); await expect(page.locator('#chat-input')).toHaveValue(''); await expect(page.locator('#chat-log')).toContainText(text); };
 
   try {
     // ---- 0. 部屋 A を作り、GM・PL・観戦で入室。GM の context は IndexedDB 控えのために最後まで使う ----
@@ -122,7 +122,12 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     expect(src.images).toHaveLength(4); // 背景・前景・キャラ・パネル
     expect(src.pieces).toHaveLength(1); expect(src.panels).toHaveLength(1); expect(src.characters).toHaveLength(1);
     expect(src.messages.length).toBeGreaterThanOrEqual(4);
-    const originals = new Map([PNG_BG, PNG_FG, PNG_CHAR, PNG_PANEL].map((b) => [sha256(b), b]));
+    const originals = new Map(await Promise.all(src.images.map(async (image) => [image.hash, { bytes: await A.image(image.hash), mime: image.mime }])));
+    expect(originals.size).toBe(4);
+    for (const [hash, image] of originals) {
+      expect(image.mime).toMatch(/^image\/(webp|jpeg)$/);
+      expect(sha256(image.bytes)).toBe(hash);
+    }
     expect([...originals.keys()].sort()).toEqual(src.images.map((i) => i.hash).sort());
 
     // 復元した部屋の中身を、元の state と画像のバイトまで照合する
@@ -136,7 +141,7 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
       expect(got.room.system, label).toBe(ref.room.system);
       expect(strip(got), `${label}: 地図・キャラ・駒・パネル・タブ・チャットが同じ`).toEqual(strip(ref));
       expect(got.images.map((i) => i.hash).sort(), label).toEqual([...originals.keys()].sort());
-      for (const [hash, bytes] of originals) expect((await R.image(hash)).equals(bytes), `${label}: 画像 ${hash.slice(0, 8)} のバイトが一致`).toBe(true);
+      for (const [hash, image] of originals) expect((await R.image(hash)).equals(image.bytes), `${label}: 画像 ${hash.slice(0, 8)} のバイトが一致`).toBe(true);
     };
     /** 復元した部屋を GM として開き、見た目も確かめる */
     const expectRestoredScreen = async (roomId, tokens, ctx) => {
@@ -173,7 +178,10 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     expect(backup.state.map).not.toHaveProperty('foregroundRect');
     expect(backup.state.room.name).toBe('控えA');
     expect(Object.keys(backup.images).sort()).toEqual([...originals.keys()].sort());
-    for (const [hash, e] of Object.entries(backup.images)) { expect(e.mime).toBe('image/png'); expect(Buffer.from(e.data, 'base64').equals(originals.get(hash))).toBe(true); }
+    for (const [hash, e] of Object.entries(backup.images)) {
+      expect(e.mime).toBe(originals.get(hash).mime);
+      expect(Buffer.from(e.data, 'base64').equals(originals.get(hash).bytes)).toBe(true);
+    }
     expect(strip(backup.state)).toEqual(strip(src));
     await expect(gm.locator('dialog [data-bk="info"]')).toContainText('招待トークンは含みません');
     await gm.locator('dialog button', { hasText: '閉じる' }).click();

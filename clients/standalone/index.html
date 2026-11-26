@@ -191,6 +191,7 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
     </div>
     <div class="row"><button id="create-btn" type="submit" class="primary">部屋を作る</button><span id="create-status" class="hint" role="status"></span></div>
   </form>
+  <label class="hint"><input id="image-conversion" type="checkbox" checked> 画像をアップロード前に WebP / JPEG に変換する（セルフホストで必要な場合はオフ）</label>
   <section id="result" class="card stack" aria-labelledby="h-result" hidden>
     <h2 id="h-result">3. 招待リンク</h2>
     <p>GM のリンクで入り、PL と観戦のリンクを配ってください。リンクには権限トークンが入っています。</p>
@@ -232,6 +233,7 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
     <span id="conn-status" class="badge" role="status">未接続</span>
     <span class="grow"></span>
     <span id="backup-state" class="badge" role="status" hidden>控え: —</span>
+    <span id="expiry-warning" class="badge ng" role="status" hidden></span>
     <button id="btn-backup" type="button" title="JSON の書き出し、控えからの復元（GM）、OBS 用 URL（GM）">控え・OBS</button>
     <button id="btn-resync" type="button" title="接続を切って snapshot を取り直す（同じ参加者として戻ります）">再接続</button>
     <button id="btn-room-settings" type="button" hidden title="部屋名と BCDice システムを変更します（GM のみ）">部屋の設定</button>
@@ -387,6 +389,8 @@ const ROLE_LABEL = { gm: 'GM', pl: 'PL', spectator: '観戦' };
 //    → spec には招待 URL の形式も既定のサーバアドレスも無い（STANDALONE-PLAN の G7・G9）
 // ============================================================
 const params = new URLSearchParams(location.search);
+const conversionToggle = document.getElementById('image-conversion');
+if (conversionToggle) conversionToggle.addEventListener('change', () => { imageConversionEnabled = conversionToggle.checked; });
 const servedOverHttp = location.protocol === 'http:' || location.protocol === 'https:';
 // file:// には origin が無いので入力してもらう。初期値は README の既定ポート
 const DEFAULT_SERVER = servedOverHttp ? location.origin : 'http://localhost:8787';
@@ -418,7 +422,7 @@ async function api(method, path, json) {
   const text = await res.text();
   let body;
   try { body = JSON.parse(text); } catch { body = undefined; }
-  if (!res.ok) throw new Error(body?.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${res.status}`);
+  if (!res.ok) throw new Error(body?.error ? explainServerError(body.error.code, body.error.message) : `HTTP ${res.status}`);
   return body;
 }
 
@@ -430,13 +434,41 @@ async function api(method, path, json) {
 //     キャラクターには character.image に hash を入れて割り当てる（Character.image は Sha256）
 // ============================================================
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'];
+let imageConversionEnabled = true;
+function explainServerError(code, message) {
+  const guidance = {
+    BAD_REQUEST: '入力内容を確認してください。', UNAUTHORIZED: '招待リンクのトークンが無効です。正しいリンクで入り直してください。',
+    FORBIDDEN: 'この操作を行う権限がありません。GM または PL で入り直してください。', NOT_FOUND: '部屋または対象のデータが見つかりません。部屋が終了した可能性があります。',
+    CONFLICT: '他の操作と競合しました。画面を再読み込みして状態を確認してください。', NOT_DICE: 'ダイスコマンドとして解釈できませんでした。',
+    PAYLOAD_TOO_LARGE: 'データが大きすぎます。画像を小さくするか、不要な画像を減らしてください。', UNSUPPORTED_IMAGE: 'サーバで許可されていない画像形式です。JPEG または WebP にしてください。',
+    SERVER_FULL: 'サーバの部屋数上限に達しています。時間をおいて再試行してください。', STORAGE_FULL: 'サーバの画像保存上限に達しています。不要な画像を減らすか、時間をおいてください。',
+    RATE_LIMITED: '短時間に操作しすぎています。少し待ってから再試行してください。', INTERNAL: 'サーバ内部で処理に失敗しました。時間をおいて再試行してください。',
+  };
+  return `${guidance[code] ?? '処理に失敗しました。'}${message ? `（${message}）` : ''}`;
+}
+async function prepareImage(file) {
+  if (!imageConversionEnabled || !file.type.startsWith('image/') || ['image/svg+xml', 'image/gif'].includes(file.type)) return file;
+  try {
+    const image = await createImageBitmap(file);
+    try {
+      const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height;
+      canvas.getContext('2d').drawImage(image, 0, 0);
+      const webp = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.86));
+      if (webp?.type === 'image/webp') return webp;
+      const jpeg = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.88));
+      if (jpeg?.type === 'image/jpeg') return jpeg;
+      throw new Error('このブラウザでは JPEG 変換を利用できません');
+    } finally { image.close(); }
+  } catch (e) { throw new Error(`画像を JPEG/WebP に変換できませんでした（${e.message}）`); }
+}
 async function uploadImage(file) {
-  if (!IMAGE_TYPES.includes(file.type)) throw new Error(`この形式の画像は使えません（${file.type || '種類不明'}。png / jpeg / gif / webp / svg に対応）`);
+  const payload = await prepareImage(file);
+  if (!IMAGE_TYPES.includes(payload.type)) throw new Error(`この形式の画像は使えません（${payload.type || '種類不明'}）。JPEG / WebP / GIF / SVG に対応`);
   const res = await fetch(`${server}/api/rooms/${encodeURIComponent(roomId)}/images`, {
-    method: 'POST', headers: { Authorization: `Bearer ${roomToken}`, 'Content-Type': file.type }, body: file,
+    method: 'POST', headers: { Authorization: `Bearer ${roomToken}`, 'Content-Type': payload.type }, body: payload,
   });
   let body; try { body = JSON.parse(await res.text()); } catch { body = undefined; }
-  if (!res.ok) throw new Error(body?.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${res.status}`);
+  if (!res.ok) throw new Error(body?.error ? explainServerError(body.error.code, body.error.message) : `HTTP ${res.status}`);
   return body; // { hash, mime, size }
 }
 const imageUrl = (hash) => `${server}/api/rooms/${encodeURIComponent(roomId)}/images/${encodeURIComponent(hash)}?token=${encodeURIComponent(roomToken)}`;
@@ -950,7 +982,7 @@ function createConnection({ roomId, token, name, pid, onChange }) {
     switch (msg?.type) {
       case 'snapshot': // 接続直後に 1 回。state・self・participants・seq を丸ごと採用する
         pid = msg.self.id; name = msg.self.name; attempt = 0;
-        cs = { state: msg.state, self: msg.self, participants: msg.participants, seq: msg.seq };
+        cs = { state: msg.state, self: msg.self, participants: msg.participants, seq: msg.seq, expiresAt: msg.expiresAt };
         status = 'open'; lastError = undefined; emit();
         return;
       case 'event': { // seq は snapshot.seq + 1 から連番。欠番があれば取り直す
@@ -958,6 +990,7 @@ function createConnection({ roomId, token, name, pid, onChange }) {
         if (msg.seq <= cs.seq) return;                       // 重複（適用済み）
         if (msg.seq !== cs.seq + 1) return resync(`イベントの欠番を検出しました（期待 ${cs.seq + 1} / 受信 ${msg.seq}）。取り直します`);
         cs = { ...reduceEvent(cs, msg.event), seq: msg.seq };
+        if (msg.event?.type === 'room.expiring') cs.expiresAt = msg.event.expiresAt;
         emit(msg.event);
         return;
       }
@@ -1273,6 +1306,9 @@ function startRoom(name, pid) {
     if (!view.cs) return;
     const first = !cs;
     cs = view.cs;
+    const expiry = $('#expiry-warning');
+    expiry.hidden = !Number.isFinite(cs.expiresAt);
+    if (!expiry.hidden) expiry.textContent = `この部屋は ${fmtDateTime(cs.expiresAt)} に終了します。終了前に「控え・OBS」から控えを保存してください。`;
     session.set(pidKey, cs.self.id); // 次の再読み込み・再接続で同じ参加者に戻るため
     if (cs.state !== backupSeenState) { backupSeenState = cs.state; markDirty(); } // 状態が変わった（snapshot・event・state.replaced）→ 控えを間引いて保存
     if (first) $('#chat-input').focus();
