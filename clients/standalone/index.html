@@ -193,8 +193,8 @@ dialog.wide textarea { width: 100%; }
     <section class="left" aria-label="マップと参加者">
       <section id="map-section" aria-label="マップ">
         <div id="map-tools" class="map-toolbar" role="toolbar" aria-label="マップ操作" hidden>
-          <button id="btn-piece-add" type="button" hidden title="駒を追加します（キャラクターに紐づけられます）">駒を追加</button>
-          <button id="btn-panel-add" type="button" hidden title="文字や色・画像のパネルを追加します">パネルを追加</button>
+          <button id="btn-piece-add" type="button" title="駒を追加します（キャラクターに紐づけられます）">駒を追加</button>
+          <button id="btn-panel-add" type="button" title="文字や色・画像のパネルを追加します">パネルを追加</button>
           <button id="btn-map-settings" type="button" hidden title="マップの大きさ・グリッド・背景・前景（GM のみ）">マップ設定</button>
         </div>
         <div id="map-viewport" class="map-viewport" tabindex="0" role="application" aria-label="マップ。ホイールでズーム、ドラッグでパン。駒は選んで矢印キーでも動かせます">
@@ -959,6 +959,7 @@ function startRoom(name, pid) {
         h('span', { class: 'swatch', style: c.color ? `background:${c.color}` : null, 'aria-hidden': 'true' }),
         h('h3', { class: 'char-name' }, c.name),
         h('button', { type: 'button', 'data-act': 'speak', 'aria-label': `${c.name}を発言者にする`, disabled: !canEdit, onclick: () => speakAs(c) }, '発言者にする'),
+        h('button', { type: 'button', 'data-act': 'piece', 'aria-label': `${c.name}の駒をマップに置く`, title: 'このキャラクターの駒を、マップの見えている範囲の中央に置きます（piece.add）', disabled: !canEdit, onclick: () => void addPieceFor(c) }, '駒を置く'),
         h('button', { type: 'button', 'data-act': 'edit', 'aria-label': `${c.name}を編集`, disabled: !canEdit, onclick: () => openCharDialog(c) }, '編集'),
         h('button', { type: 'button', 'data-act': 'remove', 'aria-label': `${c.name}を削除`, disabled: !canEdit, onclick: () => removeChar(c) }, '削除')),
       c.status.length ? h('div', { class: 'stats' }, ...c.status.map((_, i) => statRow(c, i, canEdit))) : null,
@@ -1285,12 +1286,237 @@ function startRoom(name, pid) {
 
   function renderMap() {
     const m = cs.state.map;
-    $('#map-tools').hidden = cs.self.role !== 'gm';
+    $('#map-tools').hidden = !editable(); // 観戦は閲覧のみ（G4: 権限表は spec に無い。観戦者は何も変更できない前提）
     $('#btn-map-settings').hidden = cs.self.role !== 'gm'; // map.update を GM だけにするのは権限表が spec に無い中での前提（G4）
     renderMapLayers();
+    renderObjects();
     layoutMap();
-    $('#map-status').textContent = `${m.width}×${m.height} マス${cs.self.role === 'spectator' ? '（観戦・読み取り専用）' : ''}`;
+    $('#map-status').textContent = `${m.width}×${m.height} マス・駒 ${cs.state.pieces.length}・パネル ${cs.state.panels.length}${cs.self.role === 'spectator' ? '（観戦・読み取り専用）' : ''}`;
   }
+
+  // ============================================================
+  // 駒とパネル（S3-B）。使う spec:
+  //   Piece { id, characterId?, image?, x, y, width, height, z, label?, locked? }（Panel は characterId・label の代わりに color?・text?）、
+  //   C: piece.add / piece.update / piece.remove、panel.add / panel.update / panel.remove（update は patch。null で任意項目を削除）、
+  //   E: piece.added/updated/removed、panel.added/updated/removed、state.pieces / state.panels、
+  //   PieceInput の description「width/height 省略時 1、z 省略時は最前面」。省略時の最前面は駒どうし・パネルどうしの中だけの順だった（実測）ので、
+  //   駒とパネルを混ぜて重ねるために、追加時は「今ある z の最大 + 1」を明示して送る（G30）。
+  //   ※ 規則が spec に無い点は G26〜G30（STANDALONE-PLAN）: 駒の絵（piece.image → character.image の順）・名前（label → character.name）・
+  //     バーに使うステータス（先頭の 1 つ）・ドラッグの範囲内への丸め・吸着しない・移動の送信タイミング・z の扱い
+  // ============================================================
+  const keyOf = (kind, id) => `${kind}:${id}`;
+  const listOf = (kind) => (kind === 'piece' ? cs.state.pieces : cs.state.panels);
+  const findObj = (kind, id) => listOf(kind).find((x) => x.id === id);
+  const KIND_LABEL = { piece: '駒', panel: 'パネル' };
+  const r3 = (v) => Math.round(v * 1000) / 1000;                 // 座標は 1/1000 マスに丸めて送る（ポインタ由来の長い小数を避ける）
+  const optimistic = new Map();                                   // key → { x, y, n }: 送信中の位置（返事・イベントが届くまで見た目を先に動かす）
+  const objEls = new Map();                                       // key → { el, sig }
+  let selectedKey;
+  let drag;                                                       // ドラッグ中: { key, kind, id, pid, sx, sy, x0, y0, moved, el, cx, cy }
+  const nameOfObj = (kind, it, char) => (kind === 'piece' ? it.label || char?.name || '駒' : it.text || 'パネル');
+  /** 盤面の範囲内に収める（ドラッグ・矢印のとき。範囲外に出して見失うのを避けるクライアント側の選択。G28） */
+  const clampPos = (x, y, w, h2) => { const m = cs.state.map; return { x: r3(Math.max(0, Math.min(x, m.width - w))), y: r3(Math.max(0, Math.min(y, m.height - h2))) }; };
+
+  /** 画面（clientX/Y）→ マス座標。ズーム・パンを逆算するので、拡大中・パン後でも正しい */
+  function toMap(clientX, clientY) {
+    const r = viewport.getBoundingClientRect(), o = boardOrigin();
+    const k = cell * view.z;
+    return { x: (clientX - r.left - viewport.clientLeft - o.x) / k, y: (clientY - r.top - viewport.clientTop - o.y) / k };
+  }
+
+  /** 位置の更新を送る。返事とイベントが届くまでは手元で先に動かして見せる（連打しても取りこぼさない） */
+  async function moveObj(kind, id, x, y) {
+    const key = keyOf(kind, id);
+    const prev = optimistic.get(key);
+    optimistic.set(key, { x, y, n: (prev?.n ?? 0) + 1 });
+    renderObjects();
+    try { await conn.send({ type: `${kind}.update`, id, patch: { x, y } }); }
+    catch (e) { report(`${KIND_LABEL[kind]}を動かせませんでした: ${e.message}`); }
+    finally {
+      const cur = optimistic.get(key);
+      if (cur) { if (cur.n <= 1) optimistic.delete(key); else cur.n--; }
+      if (cs) renderObjects();
+    }
+  }
+  const patchObj = async (kind, id, patch, what) => { try { await conn.send({ type: `${kind}.update`, id, patch }); } catch (e) { report(`${what}できませんでした: ${e.message}`); } };
+  /** 重なり順: 前面 = 今ある z の最大 + 1、背面 = 最小 − 1（z は数値なら何でもよい。G30） */
+  const allZ = () => [...cs.state.pieces, ...cs.state.panels].map((o) => o.z);
+  const topZ = () => Math.max(0, ...allZ()) + 1;
+  const raiseObj = (kind, it) => patchObj(kind, it.id, { z: topZ() }, '最前面にする');
+  const lowerObj = (kind, it) => patchObj(kind, it.id, { z: Math.min(0, ...allZ()) - 1 }, '最背面にする');
+  async function removeObj(kind, it) {
+    const char = kind === 'piece' ? cs.state.characters.find((c) => c.id === it.characterId) : undefined;
+    if (!(await ask({ title: `${KIND_LABEL[kind]}「${nameOfObj(kind, it, char)}」を削除しますか？`, message: '元に戻せません。', confirmOnly: true, okLabel: '削除する' }))) return false;
+    try { await conn.send({ type: `${kind}.remove`, id: it.id }); return true; } catch (e) { report(`削除できませんでした: ${e.message}`); return false; }
+  }
+
+  function selectObj(key) {
+    selectedKey = key;
+    for (const [k, rec] of objEls) rec.el.classList.toggle('selected', k === key);
+  }
+
+  /** 見えている範囲の中央あたりの空き位置（重なっていたら少しずらす） */
+  function spotFor(w, h2) {
+    const c = toMap(viewport.getBoundingClientRect().left + viewport.clientLeft + vw / 2, viewport.getBoundingClientRect().top + viewport.clientTop + vh / 2);
+    let { x, y } = clampPos(c.x - w / 2, c.y - h2 / 2, w, h2);
+    const taken = () => [...cs.state.pieces, ...cs.state.panels].some((o) => Math.abs(o.x - x) < 0.01 && Math.abs(o.y - y) < 0.01);
+    for (let i = 0; i < 12 && taken(); i++) ({ x, y } = clampPos(x + 0.5, y + 0.5, w, h2));
+    return { x, y };
+  }
+  async function addPieceFor(c) { // キャラクターに紐づいた駒を、見えている範囲の中央に置く
+    const { x, y } = spotFor(1, 1);
+    try { await conn.send({ type: 'piece.add', piece: { characterId: c.id, x, y, z: topZ() } }); } catch (e) { report(`駒を追加できませんでした: ${e.message}`); }
+  }
+
+  /** 駒・パネルの追加/編集ダイアログ。existing があれば update、無ければ add */
+  function openObjectDialog(kind, existing) {
+    const isPiece = kind === 'piece';
+    const num = (id, label, v, extra = {}) => h('input', { type: 'number', id, step: 'any', value: v ?? '', 'aria-label': label, ...extra });
+    const dw = existing?.width ?? (isPiece ? 1 : 2), dh = existing?.height ?? 1;
+    const spot = existing ?? spotFor(dw, dh);
+    const xIn = num('ob-x', 'x（マス）', r3(spot.x)), yIn = num('ob-y', 'y（マス）', r3(spot.y));
+    const wIn = num('ob-w', '幅（マス）', dw, { min: '0.1' }), hIn = num('ob-h', '高さ（マス）', dh, { min: '0.1' });
+    const locked = h('input', { type: 'checkbox', id: 'ob-locked', checked: !!existing?.locked });
+    const img = imagePicker(existing?.image);
+    const err = h('p', { class: 'error', role: 'alert', hidden: true });
+    const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
+    let kindFields, read;
+    if (isPiece) {
+      const sel = h('select', { id: 'ob-char' }, h('option', { value: '' }, '（キャラクターに紐づけない）'),
+        ...cs.state.characters.map((c) => h('option', { value: c.id, selected: c.id === existing?.characterId }, c.name)));
+      const label = h('input', { type: 'text', id: 'ob-label', maxLength: 200, value: existing?.label ?? '', placeholder: '空ならキャラクター名', autocomplete: 'off' });
+      kindFields = [field('キャラクター', sel), field('名前（表示）', label)];
+      read = () => ({ characterId: sel.value || null, label: label.value.trim() || null });
+    } else {
+      const text = h('input', { type: 'text', id: 'ob-text', maxLength: 2000, value: existing?.text ?? (existing ? '' : 'マーカー'), autocomplete: 'off' });
+      const color = h('input', { type: 'text', id: 'ob-color', maxLength: 64, value: existing?.color ?? (existing ? '' : '#f4d35e'), placeholder: '例: #f4d35e', autocomplete: 'off' });
+      const pick = h('input', { type: 'color', 'aria-label': '色を選ぶ', value: /^#[0-9a-f]{6}$/i.test(color.value) ? color.value : '#f4d35e' });
+      pick.addEventListener('input', () => { color.value = pick.value; });
+      kindFields = [field('文字', text), h('div', { class: 'row' }, field('色', color), pick)];
+      read = () => ({ text: text.value || null, color: color.value.trim() || null });
+    }
+    const save = h('button', { type: 'button', class: 'primary', id: 'ob-save' }, existing ? '保存' : '追加');
+    const extra = existing ? [
+      h('button', { type: 'button', id: 'ob-front', onclick: () => void raiseObj(kind, existing) }, '最前面へ'),
+      h('button', { type: 'button', id: 'ob-back', onclick: () => void lowerObj(kind, existing) }, '最背面へ'),
+      h('button', { type: 'button', id: 'ob-remove', onclick: async () => { if (await removeObj(kind, existing)) dialog.close(); } }, '削除')] : [];
+    const dialog = h('dialog', { class: 'wide', 'aria-label': `${KIND_LABEL[kind]}の${existing ? '編集' : '追加'}` }, h('form', { class: 'stack', onsubmit: (e) => e.preventDefault() },
+      h('h2', { style: 'font-size:16px' }, `${KIND_LABEL[kind]}を${existing ? '編集' : '追加'}`),
+      ...kindFields,
+      h('div', { class: 'stack' }, h('strong', {}, '画像'), img.el),
+      h('div', { class: 'grid2' }, field('x（マス）', xIn), field('y（マス）', yIn), field('幅（マス）', wIn), field('高さ（マス）', hIn)),
+      h('label', {}, locked, ' ロックする（ロック中は動かせません）'),
+      err, h('div', { class: 'row' }, save, h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル'), ...extra)));
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    save.addEventListener('click', async () => {
+      err.hidden = true;
+      const n = [xIn, yIn, wIn, hIn].map((i) => (i.value.trim() === '' ? NaN : Number(i.value)));
+      if (!n.every(Number.isFinite)) { err.hidden = false; err.textContent = '位置と大きさは数で入れてください'; return; }
+      if (n[2] <= 0 || n[3] <= 0) { err.hidden = false; err.textContent = '幅と高さは 0 より大きくしてください'; return; }
+      const [x, y, width, height] = n, kf = read();
+      save.disabled = true;
+      try {
+        if (existing) await conn.send({ type: `${kind}.update`, id: existing.id, patch: { ...kf, image: img.get() ?? null, x, y, width, height, locked: locked.checked } });
+        else {
+          const input = { x, y, width, height, z: topZ(), ...(img.get() ? { image: img.get() } : {}), ...(locked.checked ? { locked: true } : {}) }; // z: 駒とパネルを混ぜた最前面（省略時の「最前面」は種別ごとのため。G30）
+          for (const [k, v] of Object.entries(kf)) if (v) input[k] = v;
+          await conn.send({ type: `${kind}.add`, [kind]: input });
+        }
+        dialog.close();
+      } catch (e) { err.hidden = false; err.textContent = `保存できませんでした: ${e.message}`; save.disabled = false; }
+    });
+    dialog.showModal();
+  }
+  $('#btn-piece-add').addEventListener('click', () => openObjectDialog('piece'));
+  $('#btn-panel-add').addEventListener('click', () => openObjectDialog('panel'));
+
+  /** 駒/パネル 1 つ分の要素。表示内容が変わったときだけ作り直す（位置だけの変更では作り直さない） */
+  function buildObj(kind, it, char, canEdit) {
+    const key = keyOf(kind, it.id);
+    const name = nameOfObj(kind, it, char);
+    const el = h('div', { class: `map-obj ${kind}${it.locked ? ' locked' : ''}${canEdit ? '' : ' readonly'}`, 'data-kind': kind, 'data-id': it.id, role: 'button',
+      tabindex: canEdit && !it.locked ? '0' : '-1', 'aria-label': `${KIND_LABEL[kind]} ${name}${it.locked ? '（ロック中）' : ''}` });
+    if (kind === 'piece') {
+      const image = it.image ?? char?.image; // 駒の画像 → 無ければキャラクターの画像（G26）
+      if (image) { el.classList.add('has-image'); el.append(h('img', { class: 'face', src: imageUrl(image), alt: '', draggable: false })); }
+      else { el.style.setProperty('--piece-color', char?.color ?? '#d7a84a'); el.append(h('strong', { class: 'initial', 'aria-hidden': 'true' }, name.trim().slice(0, 1) || '駒')); }
+      el.append(h('span', { class: 'plabel' }, name));
+      const s0 = char?.status[0]; // バーはキャラクターの先頭のステータス（G27）
+      if (s0) {
+        const max = s0.max !== undefined && s0.max > 0 ? s0.max : Math.max(1, s0.value);
+        el.append(h('span', { class: 'pmeter', role: 'meter', 'aria-label': `${s0.label} ${s0.value}`, 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(s0.value) },
+          h('span', { style: `width:${Math.max(0, Math.min(100, s0.value / max * 100))}%` })));
+      }
+    } else {
+      if (it.color) el.style.backgroundColor = it.color;
+      if (it.image) el.append(h('img', { class: 'face', src: imageUrl(it.image), alt: '', draggable: false }));
+      if (it.text) el.append(h('span', { class: 'ptext' }, it.text));
+    }
+    el.addEventListener('dblclick', () => { const cur = findObj(kind, it.id); if (cur && editable()) openObjectDialog(kind, cur); }); // ロック中でも編集は開ける（ロックを外す手段が要るため。動かす・矢印は不可）
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      selectObj(key);
+      const cur = findObj(kind, it.id);
+      if (!cur || !editable() || cur.locked) return; // ロック中・観戦は動かせない（M9）
+      const p = toMap(e.clientX, e.clientY), at = optimistic.get(key) ?? cur;
+      drag = { key, kind, id: it.id, pid: e.pointerId, sx: p.x, sy: p.y, x0: at.x, y0: at.y, w: cur.width, h: cur.height, moved: false, px: e.clientX, py: e.clientY, el };
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!drag || drag.key !== key || e.pointerId !== drag.pid) return;
+      if (!drag.moved && Math.hypot(e.clientX - drag.px, e.clientY - drag.py) < 3) return; // 3px 未満はクリック（選択だけ）
+      drag.moved = true; el.classList.add('dragging');
+      const p = toMap(e.clientX, e.clientY), t = clampPos(drag.x0 + (p.x - drag.sx), drag.y0 + (p.y - drag.sy), drag.w, drag.h);
+      el.style.left = `${t.x / cs.state.map.width * 100}%`; el.style.top = `${t.y / cs.state.map.height * 100}%`; // 指に付いてくる見た目（送るのは離したとき）
+    });
+    const finish = (e, commit) => {
+      if (!drag || drag.key !== key || e.pointerId !== drag.pid) return;
+      const d = drag; drag = undefined;
+      el.classList.remove('dragging');
+      if (commit && d.moved) {
+        const p = toMap(e.clientX, e.clientY), t = clampPos(d.x0 + (p.x - d.sx), d.y0 + (p.y - d.sy), d.w, d.h);
+        void moveObj(kind, d.id, t.x, t.y);
+      } else renderObjects();
+    };
+    el.addEventListener('pointerup', (e) => finish(e, true));
+    el.addEventListener('pointercancel', (e) => finish(e, false));
+    return el;
+  }
+
+  function renderObjects() {
+    const st = cs.state, canEdit = editable();
+    const items = [...st.panels.map((it) => ({ kind: 'panel', it })), ...st.pieces.map((it) => ({ kind: 'piece', it }))]
+      .sort((a, b) => a.it.z - b.it.z || (a.kind === b.kind ? 0 : a.kind === 'panel' ? -1 : 1)); // 駒とパネルは z で混ぜて並べる（G30）
+    const live = new Set();
+    items.forEach(({ kind, it }, i) => {
+      const key = keyOf(kind, it.id);
+      live.add(key);
+      if (drag?.key === key) return; // ドラッグ中の要素には触らない（離したあとに描き直す）
+      const char = kind === 'piece' && it.characterId ? st.characters.find((c) => c.id === it.characterId) : undefined;
+      const { x: _x, y: _y, ...rest } = it;
+      const sig = JSON.stringify([rest, char && [char.name, char.color, char.image, char.status[0]], canEdit]);
+      let rec = objEls.get(key);
+      if (!rec || rec.sig !== sig) {
+        const el = buildObj(kind, it, char, canEdit);
+        if (rec) rec.el.replaceWith(el); else board.append(el);
+        rec = { el, sig }; objEls.set(key, rec);
+        rec.el.classList.toggle('selected', key === selectedKey);
+      }
+      const at = optimistic.get(key) ?? it, m = st.map;
+      rec.el.style.left = `${at.x / m.width * 100}%`; rec.el.style.top = `${at.y / m.height * 100}%`;
+      rec.el.style.width = `${it.width / m.width * 100}%`; rec.el.style.height = `${it.height / m.height * 100}%`;
+      rec.el.style.zIndex = String(i + 1);
+      rec.el.dataset.x = String(it.x); rec.el.dataset.y = String(it.y); rec.el.dataset.z = String(it.z); // サーバ上の値（見た目の先行移動は含まない）
+    });
+    for (const [key, rec] of [...objEls]) {
+      if (live.has(key)) continue;
+      rec.el.remove(); objEls.delete(key); optimistic.delete(key);
+      if (selectedKey === key) selectedKey = undefined;
+      if (drag?.key === key) drag = undefined;
+    }
+  }
+  viewport.addEventListener('pointerdown', (e) => { if (!e.target.closest('.map-obj') && !e.target.closest('.map-view-controls')) selectObj(undefined); });
 
   // ---------- 全体の描画 ----------
   function render(forceBottom = false) {

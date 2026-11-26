@@ -108,8 +108,159 @@ test('standalone client S3: マップ設定・駒とパネル・ドラッグ/矢
       await expect(p.locator('#map-board .map-grid')).toHaveCount(1);
       await expect.poll(() => imageLoaded(p.locator('#map-board .map-bg'))).toBe(true);
     }
-    // PL 用の PNG（キャラ画像）も後で使う
-    void PNG;
+
+    // ---- 2. PL が自分のキャラを作り、「駒を置く」で駒を追加（キャラ画像・名前・HP バー） ----
+    await pl.locator('#btn-char-add').click();
+    await pl.locator('#char-name').fill('アリス');
+    await pl.locator('#char-color-text').fill('#cc3333');
+    await pl.locator('dialog[open] [data-add="status"]').click();
+    await pl.getByLabel('status1のラベル').fill('HP');
+    await pl.getByLabel('status1の値').fill('6');
+    await pl.getByLabel('status1の最大値').fill('12');
+    await pl.locator('#char-image-file').setInputFiles({ name: 'alice.png', mimeType: 'image/png', buffer: PNG });
+    await expect(pl.locator('dialog[open] img.avatar[data-hash]')).toBeVisible();
+    await pl.locator('#char-save').click();
+    await expect(pl.locator('dialog[open]')).toHaveCount(0);
+    await pl.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece"]').click();
+    for (const p of all) {
+      await expect(p.locator('#map-board .map-obj.piece')).toHaveCount(1);
+      await expect(objOf(p, 'piece', 'アリス')).toBeVisible();
+      await expect.poll(() => imageLoaded(objOf(p, 'piece', 'アリス').locator('img.face'))).toBe(true); // キャラ画像（piece.image が無いので character.image）
+      await expect(objOf(p, 'piece', 'アリス').locator('.pmeter')).toHaveAttribute('aria-valuenow', '6');
+    }
+    st = await state();
+    expect(st.pieces).toHaveLength(1);
+    const alice = st.characters.find((c) => c.name === 'アリス');
+    expect(st.pieces[0]).toMatchObject({ characterId: alice.id, width: 1, height: 1 });
+    expect(typeof st.pieces[0].z).toBe('number');
+    expect(st.pieces[0].image).toBeUndefined();
+    const pieceId = st.pieces[0].id;
+    // 観戦は追加できない
+    await expect(spec.locator('#map-tools')).toBeHidden();
+    await expect(spec.locator('#char-list .char', { hasText: 'アリス' }).locator('[data-act="piece"]')).toBeDisabled();
+
+    // ---- 3. ドラッグ移動（吸着なし）。座標は DOM と GET /state の両方で照合 ----
+    const cellPx = async (p) => p.evaluate(() => document.querySelector('#map-board').getBoundingClientRect().width / Number(document.querySelector('#map-status').textContent.match(/(\d+)×/)[1]));
+    const centerOf = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height }; };
+    // DOM の位置（画面上の左上）をマス座標に直したもの
+    const domPos = (p, loc) => loc.evaluate((el) => {
+      const b = document.querySelector('#map-board').getBoundingClientRect(), r = el.getBoundingClientRect();
+      const mw = Number(document.querySelector('#map-status').textContent.match(/(\d+)×/)[1]);
+      const k = b.width / mw;
+      return { x: (r.left - b.left) / k, y: (r.top - b.top) / k };
+    });
+    const pieceNow = async (id = pieceId) => (await state()).pieces.find((x) => x.id === id);
+    const near = (a, b, digits = 1) => expect(a).toBeCloseTo(b, digits);
+    const dragBy = async (p, loc, dxCells, dyCells) => {
+      const c = await centerOf(loc), k = await cellPx(p);
+      await p.mouse.move(c.x, c.y);
+      await p.mouse.down();
+      await p.mouse.move(c.x + dxCells * k / 2, c.y + dyCells * k / 2, { steps: 5 });
+      await p.mouse.move(c.x + dxCells * k, c.y + dyCells * k, { steps: 5 });
+      await p.mouse.up();
+    };
+    const before = await pieceNow();
+    await dragBy(pl, objOf(pl, 'piece', 'アリス'), 3, 2);
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(before.x + 3, 1);
+    st = await state();
+    near(st.pieces[0].x, before.x + 3); near(st.pieces[0].y, before.y + 2);
+    for (const p of all) {
+      await expect(objOf(p, 'piece', 'アリス')).toHaveAttribute('data-x', String(st.pieces[0].x));
+      const pos = await domPos(p, objOf(p, 'piece', 'アリス'));
+      near(pos.x, st.pieces[0].x, 1); near(pos.y, st.pieces[0].y, 1); // 画面上の位置もサーバの値どおり
+    }
+    // 自由な位置に置ける（マスに吸着しない）: 0.5 マスずらしたあと、小数のまま保たれる
+    await dragBy(pl, objOf(pl, 'piece', 'アリス'), 0.5, 0.25);
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(before.x + 3.5, 1);
+    const afterFree = await pieceNow();
+    near(afterFree.y, before.y + 2.25);
+    expect(Math.abs(afterFree.x * 4 - Math.round(afterFree.x * 4))).toBeLessThan(0.3); // 値は 0.5 マスずらした位置のまま（整数マスへ吸着しない）
+    expect(Math.abs(afterFree.y - Math.round(afterFree.y))).toBeGreaterThan(0.1);
+    // クリックだけ（3px 未満）では動かない
+    const c0 = await centerOf(objOf(pl, 'piece', 'アリス'));
+    await pl.mouse.move(c0.x, c0.y); await pl.mouse.down(); await pl.mouse.up();
+    await pl.waitForTimeout(300);
+    expect(await pieceNow()).toMatchObject({ x: afterFree.x, y: afterFree.y });
+    // 範囲外へドラッグしても盤面の中に収まる
+    const kk = await cellPx(pl);
+    const c1 = await centerOf(objOf(pl, 'piece', 'アリス'));
+    await pl.mouse.move(c1.x, c1.y); await pl.mouse.down(); await pl.mouse.move(c1.x - 40 * kk, c1.y - 40 * kk, { steps: 4 }); await pl.mouse.up();
+    await expect.poll(async () => (await pieceNow()).x).toBe(0);
+    expect((await pieceNow()).y).toBe(0);
+
+    // ---- 4. パネル: 追加（GM）・編集（PL）・削除の確認 ----
+    await gm.locator('#btn-panel-add').click();
+    await gm.locator('#ob-text').fill('エリアA');
+    await gm.locator('#ob-color').fill('#3366cc');
+    await gm.locator('#ob-x').fill('0');
+    await gm.locator('#ob-y').fill('0');
+    await gm.locator('#ob-w').fill('3');
+    await gm.locator('#ob-h').fill('2');
+    await gm.locator('#ob-save').click();
+    await expect(gm.locator('dialog[open]')).toHaveCount(0);
+    for (const p of all) {
+      await expect(objOf(p, 'panel', 'エリアA')).toBeVisible();
+      await expect(objOf(p, 'panel', 'エリアA')).toHaveCSS('background-color', 'rgb(51, 102, 204)');
+    }
+    st = await state();
+    expect(st.panels).toHaveLength(1);
+    expect(st.panels[0]).toMatchObject({ text: 'エリアA', color: '#3366cc', x: 0, y: 0, width: 3, height: 2 });
+    const panelId = st.panels[0].id;
+    // 後から追加したパネルは最前面（今ある z の最大 + 1 を送る）→ 駒の上に重なる
+    expect(st.panels[0].z).toBeGreaterThan(st.pieces[0].z);
+    const zi = (p, kind, text) => objOf(p, kind, text).evaluate((el) => Number(el.style.zIndex));
+    for (const p of all) expect(await zi(p, 'panel', 'エリアA')).toBeGreaterThan(await zi(p, 'piece', 'アリス'));
+    // PL が編集（ダブルクリック）。文字と大きさを変える
+    await objOf(pl, 'panel', 'エリアA').dblclick();
+    await pl.locator('#ob-text').fill('エリアB');
+    await pl.locator('#ob-w').fill('4');
+    await pl.locator('#ob-save').click();
+    for (const p of all) await expect(objOf(p, 'panel', 'エリアB')).toBeVisible();
+    expect((await state()).panels[0]).toMatchObject({ text: 'エリアB', width: 4 });
+    // 最背面へ → 駒より後ろ（z が小さい）
+    await objOf(pl, 'panel', 'エリアB').dblclick();
+    await pl.locator('#ob-back').click();
+    await expect.poll(async () => { const s2 = await state(); return s2.panels[0].z < s2.pieces[0].z; }).toBe(true);
+    await pl.locator('dialog[open] button', { hasText: 'キャンセル' }).click();
+    for (const p of all) await expect.poll(async () => (await zi(p, 'panel', 'エリアB')) < (await zi(p, 'piece', 'アリス'))).toBe(true);
+    // 削除は確認つき: いいえ → 残る、はい → 消える
+    await objOf(gm, 'panel', 'エリアB').dblclick();
+    await gm.locator('#ob-remove').click();
+    await gm.locator('dialog[open] button', { hasText: 'キャンセル' }).last().click();
+    await expect(objOf(gm, 'panel', 'エリアB')).toHaveCount(1);
+    await gm.locator('dialog[open] #ob-remove').click();
+    await gm.getByRole('button', { name: '削除する' }).click();
+    for (const p of all) await expect(objOf(p, 'panel', 'エリアB')).toHaveCount(0);
+    expect((await state()).panels).toHaveLength(0);
+
+    // ---- 5. 駒の編集（名前・ロック）。ロック中は動かせない ----
+    await objOf(gm, 'piece', 'アリス').dblclick();
+    await gm.locator('#ob-label').fill('アリス（斥候）');
+    await gm.locator('#ob-locked').check();
+    await gm.locator('#ob-save').click();
+    for (const p of all) await expect(objOf(p, 'piece', 'アリス（斥候）')).toBeVisible();
+    for (const p of all) await expect(objOf(p, 'piece', 'アリス（斥候）')).toHaveClass(/locked/);
+    const lockedAt = await pieceNow();
+    expect(lockedAt.locked).toBe(true);
+    await dragBy(pl, objOf(pl, 'piece', 'アリス（斥候）'), 4, 3);
+    await pl.waitForTimeout(400);
+    expect(await pieceNow()).toMatchObject({ x: lockedAt.x, y: lockedAt.y });
+    // 観戦も動かせない
+    await dragBy(spec, objOf(spec, 'piece', 'アリス（斥候）'), 4, 3);
+    await spec.waitForTimeout(300);
+    expect(await pieceNow()).toMatchObject({ x: lockedAt.x, y: lockedAt.y });
+    await expect(objOf(spec, 'piece', 'アリス（斥候）')).toHaveClass(/readonly/);
+    // ロックを外す（GM が編集）→ 動く
+    await objOf(gm, 'piece', 'アリス（斥候）').dblclick();
+    await gm.locator('#ob-locked').uncheck();
+    await gm.locator('#ob-save').click();
+    await expect.poll(async () => (await pieceNow()).locked).toBe(false);
+    await expect(objOf(spec, 'piece', 'アリス（斥候）')).not.toHaveClass(/locked/);
+    await dragBy(spec, objOf(spec, 'piece', 'アリス（斥候）'), 4, 3); // 観戦はロックが無くても動かせない
+    await spec.waitForTimeout(300);
+    expect(await pieceNow()).toMatchObject({ x: lockedAt.x, y: lockedAt.y });
+    await dragBy(pl, objOf(pl, 'piece', 'アリス（斥候）'), 4, 3);
+    await expect.poll(async () => (await pieceNow()).x).toBeCloseTo(lockedAt.x + 4, 1);
 
     // ---- 99. コンソールエラー 0 件 ----
     expect(errors).toEqual([]);
