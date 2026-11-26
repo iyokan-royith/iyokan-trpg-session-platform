@@ -75,6 +75,31 @@ textarea#chat-input { width: 100%; resize: vertical; }
 dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); padding: 14px; max-width: 420px; }
 dialog::backdrop { background: rgba(0,0,0,.4); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* キャラクター一覧・編集ダイアログ（S2） */
+.chars { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.char { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--bg); }
+.char-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.char-head h3 { font-size: 14px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--line); background: transparent; flex: none; }
+.avatar { width: 36px; height: 36px; border-radius: 6px; object-fit: cover; background: var(--soft); flex: none; }
+.avatar.small { width: 20px; height: 20px; border-radius: 4px; vertical-align: middle; }
+.stat { display: flex; align-items: center; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+.stat-label { min-width: 3em; font-weight: 600; }
+.stat-meter { flex: 1; min-width: 60px; height: 8px; border-radius: 4px; background: var(--soft); border: 1px solid var(--line); overflow: hidden; }
+.stat-fill { display: block; height: 100%; background: var(--accent); }
+.stat-value { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
+.stat button { padding: 0 8px; }
+.palette-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.palette-line { width: 100%; text-align: left; font-size: 12px; overflow-wrap: anywhere; }
+.char details { margin-top: 4px; }
+.char dl.params { display: grid; grid-template-columns: auto 1fr; gap: 0 10px; margin: 4px 0 0; }
+.char dl.params dd { margin: 0; overflow-wrap: anywhere; }
+.char .memo { white-space: pre-wrap; margin: 4px 0 0; }
+dialog.wide { max-width: 640px; width: calc(100vw - 24px); max-height: 92vh; overflow: auto; }
+dialog.wide label.f { display: grid; gap: 2px; }
+dialog.wide .rows > .row { margin-top: 4px; }
+dialog.wide textarea { width: 100%; }
+.sys-pick select { width: 100%; }
 @media (max-width: 800px) { .play { grid-template-columns: 1fr; grid-template-rows: auto minmax(360px, 1fr); overflow: auto; } .chat { border-left: 0; border-top: 1px solid var(--line); } .left { overflow: visible; } }
 </style>
 </head>
@@ -129,6 +154,7 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
     <span id="conn-status" class="badge" role="status">未接続</span>
     <span class="grow"></span>
     <button id="btn-resync" type="button" title="接続を切って snapshot を取り直す（同じ参加者として戻ります）">再接続</button>
+    <button id="btn-room-settings" type="button" hidden title="部屋名と BCDice システムを変更します（GM のみ）">部屋の設定</button>
     <button id="btn-rename" type="button">名前を変更</button>
     <a id="leave-link" href="#">入口へ</a>
   </header>
@@ -137,6 +163,17 @@ dialog::backdrop { background: rgba(0,0,0,.4); }
   <main class="play">
     <section class="left" aria-label="マップと参加者">
       <div class="map-area" id="map-area"><p>ここにマップを置きます（S3 で実装）。<br>今は空です。</p></div>
+      <section class="card" id="chars" style="margin-top:12px" aria-labelledby="h-chars">
+        <div class="row">
+          <h2 id="h-chars" style="font-size:14px">キャラクター <span id="char-count" class="badge">0</span></h2>
+          <span class="grow"></span>
+          <button id="btn-char-add" type="button">追加</button>
+          <button id="btn-char-import" type="button" title="ココフォリアのキャラクター JSON を貼り付けて取り込みます">ココフォリア取り込み</button>
+        </div>
+        <p id="char-readonly" class="hint" hidden>観戦者はキャラクターを編集できません。</p>
+        <p id="char-empty" class="hint">キャラクターがいません。「追加」から作れます。</p>
+        <ul id="char-list" class="chars"></ul>
+      </section>
       <section class="card" style="margin-top:12px" aria-labelledby="h-people">
         <h2 id="h-people" style="font-size:14px">参加者 <span id="people-count" class="badge">0</span></h2>
         <ul id="people" class="people"></ul>
@@ -274,6 +311,85 @@ async function api(method, path, json) {
   try { body = JSON.parse(text); } catch { body = undefined; }
   if (!res.ok) throw new Error(body?.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${res.status}`);
   return body;
+}
+
+// ============================================================
+// 2b. 画像（使う spec: openapi.json の POST /api/rooms/{roomId}/images と GET /api/rooms/{roomId}/images/{hash}）
+//     アップロード: GM・PL のみ（観戦は 403）。Authorization: Bearer <room token>、本文は生バイト、
+//     Content-Type は image/png|jpeg|gif|webp|svg+xml → { hash, mime, size }。
+//     表示: <img src=".../images/{hash}?token=..."> （?token= は GET 専用の Bearer 代替。img タグ・OBS 向け）
+//     キャラクターには character.image に hash を入れて割り当てる（Character.image は Sha256）
+// ============================================================
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/svg+xml'];
+async function uploadImage(file) {
+  if (!IMAGE_TYPES.includes(file.type)) throw new Error(`この形式の画像は使えません（${file.type || '種類不明'}。png / jpeg / gif / webp / svg に対応）`);
+  const res = await fetch(`${server}/api/rooms/${encodeURIComponent(roomId)}/images`, {
+    method: 'POST', headers: { Authorization: `Bearer ${roomToken}`, 'Content-Type': file.type }, body: file,
+  });
+  let body; try { body = JSON.parse(await res.text()); } catch { body = undefined; }
+  if (!res.ok) throw new Error(body?.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${res.status}`);
+  return body; // { hash, mime, size }
+}
+const imageUrl = (hash) => `${server}/api/rooms/${encodeURIComponent(roomId)}/images/${encodeURIComponent(hash)}?token=${encodeURIComponent(roomToken)}`;
+
+// ============================================================
+// 2c. チャットパレットとココフォリア取り込み（純粋な関数。画面に依存しない）
+//     使う spec: Character.commands（string）・status[{label,value,max?}]・params[{label,value}]。
+//     ※ commands の書式（改行区切り・{ラベル} 置換）と、ココフォリア JSON の変換規則は spec に無い → G19・G14
+// ============================================================
+/** commands は改行区切り。空行は捨てる（G19） */
+const paletteLines = (commands) => commands.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+/** {HP} のような参照を、status（現在値）→ params の順にラベルで探して置換する。無ければそのまま残す（G19） */
+function expandPalette(line, c) {
+  return line.replace(/\{([^{}\r\n]+)\}/g, (whole, raw) => {
+    const label = raw.trim();
+    const s = c.status.find((x) => x.label === label);
+    if (s) return String(s.value);
+    const p = c.params.find((x) => x.label === label);
+    return p ? p.value : whole;
+  });
+}
+
+/**
+ * ココフォリアのクリップボード JSON → character.add の character（CharacterInput）への変換（G14）。
+ * 公式の形（出所: https://docs.ccfolia.com/developer-api/clipboard-api.md。実コピー出力は未採取）:
+ *   { "kind": "character", "data": { name, memo, initiative, status[{label,value,max}], params[{label,value}], color, commands, iconUrl, ... } }
+ * サーバにこの形式を受ける口は spec に無いので、クライアントで変換して character.add を送る。
+ * 写すのは name/memo/initiative/status/params/color/commands。それ以外（iconUrl・faces・x・y など）は
+ * 捨てず ext.ccfolia に残す（ext は自由形式）。iconUrl は外部 URL なので image（sha256）にはしない。
+ */
+function convertCcfolia(text) {
+  let json;
+  try { json = JSON.parse(text); } catch (e) { throw new Error(`JSON として読めません（${e.message}）`); }
+  const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!isObj(json)) throw new Error('JSON のオブジェクトではありません');
+  let data = json;
+  if (isObj(json.data)) {
+    if (json.kind !== undefined && json.kind !== 'character') throw new Error(`kind が "${json.kind}" です。キャラクター（character）だけ取り込めます`);
+    data = json.data;
+  }
+  const str = (v) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : undefined);
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+  const name = str(data.name)?.trim();
+  if (!name) throw new Error('name（キャラクター名）がありません。ココフォリアのキャラクター JSON ではないかもしれません');
+  const arr = (v, what) => { if (v === undefined) return []; if (!Array.isArray(v)) throw new Error(`${what} は配列である必要があります`); return v; };
+  const status = arr(data.status, 'status').map((s, i) => {
+    const value = num(s?.value);
+    if (value === undefined) throw new Error(`status[${i}].value が数値ではありません`);
+    const max = num(s.max);
+    return { label: str(s.label) ?? '', value, ...(max !== undefined ? { max } : {}) };
+  });
+  const params = arr(data.params, 'params').map((p) => ({ label: str(p?.label) ?? '', value: str(p?.value) ?? '' }));
+  const KNOWN = ['name', 'memo', 'initiative', 'status', 'params', 'color', 'commands'];
+  const rest = Object.fromEntries(Object.entries(data).filter(([k]) => !KNOWN.includes(k)));
+  const initiative = num(data.initiative);
+  const color = str(data.color);
+  return {
+    name, status, params, memo: str(data.memo) ?? '', commands: str(data.commands) ?? '',
+    ext: { ccfolia: json !== data && json.kind ? { kind: json.kind, ...rest } : rest },
+    ...(initiative !== undefined ? { initiative } : {}),
+    ...(color ? { color } : {}),
+  };
 }
 
 // ============================================================
@@ -649,15 +765,28 @@ function startRoom(name, pid) {
     const cur = sel.value;
     sel.replaceChildren(h('option', { value: 'p' }, `${cs.self.name}（プレイヤー）`), ...cs.state.characters.map((c) => h('option', { value: `c:${c.id}` }, c.name)));
     sel.value = [...sel.options].some((o) => o.value === cur) ? cur : 'p';
+    syncColor();
+  }
+  /** 選択中のキャラクター（プレイヤー発言なら undefined） */
+  function speakerCharacter() {
+    const v = $('#chat-speaker').value;
+    return v.startsWith('c:') ? cs.state.characters.find((x) => x.id === v.slice(2)) : undefined;
   }
   /** chat.send の speaker: { kind:'player'|'character', characterId?, name }（G12） */
   function currentSpeaker() {
-    const v = $('#chat-speaker').value;
-    const c = v.startsWith('c:') ? cs.state.characters.find((x) => x.id === v.slice(2)) : undefined;
+    const c = speakerCharacter();
     return c ? { kind: 'character', characterId: c.id, name: c.name } : { kind: 'player', name: cs.self.name };
   }
+  // 発言色: 自分で選んだ色が最優先。無ければキャラクターの color（Character.color）を使う（G20: 採用規則は spec に無い）
+  const effectiveColor = () => color ?? speakerCharacter()?.color;
+  function syncColor() {
+    if (color) return;
+    const c = speakerCharacter()?.color;
+    $('#chat-color').value = /^#[0-9a-f]{6}$/i.test(c ?? '') ? c : '#888888'; // <input type=color> は #rrggbb だけ
+  }
+  $('#chat-speaker').addEventListener('change', syncColor);
   $('#chat-color').addEventListener('input', () => { color = $('#chat-color').value; $('#chat-color-reset').disabled = false; });
-  $('#chat-color-reset').addEventListener('click', () => { color = undefined; $('#chat-color').value = '#888888'; $('#chat-color-reset').disabled = true; });
+  $('#chat-color-reset').addEventListener('click', () => { color = undefined; $('#chat-color-reset').disabled = true; syncColor(); });
 
   function renderWhisper() {
     const others = cs.participants.filter((p) => p.id !== cs.self.id);
@@ -697,7 +826,8 @@ function startRoom(name, pid) {
   function messageEl(m, vis) {
     const time = h('time', { datetime: new Date(m.createdAt).toISOString() }, formatTime(m.createdAt));
     if (vis === 'masked') return h('li', { class: 'msg msg-masked', 'data-masked': 'true' }, 'シークレットダイス ', time);
-    const head = h('div', { class: 'msg-head' }, h('span', { class: 'who' }, m.speaker.name), m.speaker.kind === 'character' ? h('span', { class: 'badge' }, 'キャラ') : null);
+    const avatar = m.speaker.characterId ? cs.state.characters.find((c) => c.id === m.speaker.characterId)?.image : undefined; // キャラ画像があれば小さく添える
+    const head = h('div', { class: 'msg-head' }, avatar ? h('img', { class: 'avatar small', src: imageUrl(avatar), alt: '' }) : null, h('span', { class: 'who' }, m.speaker.name), m.speaker.kind === 'character' ? h('span', { class: 'badge' }, 'キャラ') : null);
     if (m.to && m.to.length > 0) head.append(h('span', { class: 'badge' }, `秘話 → ${m.to.map(nameOf).join('、')}`));
     if (m.secret) head.append(h('span', { class: 'badge' }, 'シークレットダイス'));
     head.append(time);
@@ -734,6 +864,247 @@ function startRoom(name, pid) {
     }
   }
 
+  // ============================================================
+  // キャラクター（使う spec: state.characters、C: character.add / character.update / character.remove、
+  //   E: character.added / updated / removed。Character = {id,name,image?,color?,status[{label,value,max?}],params[{label,value}],
+  //   memo,commands,initiative?,ext,owner?}。patch は指定したキーだけ置き換え、image/color/initiative/owner は null で削除）
+  //   権限: spec に表が無い（G18）。観戦以外は操作できる前提で、観戦者にはボタンを出さない。拒否されたら reply のエラーを表示
+  // ============================================================
+  const editable = () => cs.self.role !== 'spectator';
+  const openDetails = new Set();   // 再描画しても開いたままにしたい <details> のキー
+  const charKey = (c, part) => `${c.id}:${part}`;
+  let charSig = '';
+
+  /** ステータスの増減: status は配列ごと置き換える（G21）。クリック時点の最新の値から計算する */
+  async function patchStatus(id, index, delta) {
+    const c = cs.state.characters.find((x) => x.id === id);
+    if (!c || !c.status[index]) return;
+    const status = c.status.map((s, i) => (i === index ? { ...s, value: s.value + delta } : s));
+    try { await conn.send({ type: 'character.update', id, patch: { status } }); }
+    catch (e) { report(`ステータスを更新できませんでした: ${e.message}`); }
+  }
+
+  function statRow(c, i, canEdit) {
+    const s = c.status[i];
+    const max = s.max !== undefined && s.max > 0 ? s.max : Math.max(1, s.value);
+    const pct = Math.max(0, Math.min(100, (s.value / max) * 100));
+    const step = (d) => h('button', { type: 'button', disabled: !canEdit, 'data-delta': String(d), 'aria-label': `${c.name}の${s.label || 'ステータス'}を${d < 0 ? '減らす' : '増やす'}`, onclick: () => void patchStatus(c.id, i, d) }, d < 0 ? '−' : '＋');
+    return h('div', { class: 'stat', 'data-label': s.label },
+      h('span', { class: 'stat-label' }, s.label || '—'),
+      h('span', { class: 'stat-meter', role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(s.value), 'aria-label': `${c.name} ${s.label}` }, h('span', { class: 'stat-fill', style: `width:${pct}%` })),
+      h('span', { class: 'stat-value' }, `${s.value}${s.max !== undefined ? `/${s.max}` : ''}`),
+      step(-1), step(1));
+  }
+
+  /** パレット 1 行のクリック: 展開した文を入力欄に入れ、そのキャラを発言者にする（送信は Enter。G19） */
+  function usePalette(c, text) {
+    $('#chat-speaker').value = `c:${c.id}`;
+    syncColor();
+    $('#chat-input').value = text;
+    $('#chat-input').focus();
+  }
+  function speakAs(c) { $('#chat-speaker').value = `c:${c.id}`; syncColor(); $('#chat-input').focus(); }
+
+  function charCard(c, canEdit) {
+    const detail = (part, summary, ...body) => h('details', { 'data-part': part, open: openDetails.has(charKey(c, part)), ontoggle: (e) => { e.target.open ? openDetails.add(charKey(c, part)) : openDetails.delete(charKey(c, part)); } }, h('summary', {}, summary), ...body);
+    const lines = paletteLines(c.commands);
+    return h('li', { class: 'char', 'data-id': c.id },
+      h('div', { class: 'char-head' },
+        c.image ? h('img', { class: 'avatar', src: imageUrl(c.image), alt: `${c.name}の画像`, 'data-hash': c.image }) : null,
+        h('span', { class: 'swatch', style: c.color ? `background:${c.color}` : null, 'aria-hidden': 'true' }),
+        h('h3', { class: 'char-name' }, c.name),
+        h('button', { type: 'button', 'data-act': 'speak', 'aria-label': `${c.name}を発言者にする`, disabled: !canEdit, onclick: () => speakAs(c) }, '発言者にする'),
+        h('button', { type: 'button', 'data-act': 'edit', 'aria-label': `${c.name}を編集`, disabled: !canEdit, onclick: () => openCharDialog(c) }, '編集'),
+        h('button', { type: 'button', 'data-act': 'remove', 'aria-label': `${c.name}を削除`, disabled: !canEdit, onclick: () => removeChar(c) }, '削除')),
+      c.status.length ? h('div', { class: 'stats' }, ...c.status.map((_, i) => statRow(c, i, canEdit))) : null,
+      lines.length ? detail('palette', `チャットパレット（${lines.length}）`, h('ul', { class: 'palette-list' }, ...lines.map((line) => {
+        const text = expandPalette(line, c);
+        return h('li', {}, h('button', { type: 'button', class: 'palette-line', 'data-palette': '1', title: text === line ? null : line, disabled: !canEdit, onclick: () => usePalette(c, text) }, text));
+      }))) : null,
+      c.params.length ? detail('params', `パラメータ（${c.params.length}）`, h('dl', { class: 'params' }, ...c.params.flatMap((p) => [h('dt', {}, p.label), h('dd', {}, p.value)]))) : null,
+      c.memo ? detail('memo', 'メモ', h('p', { class: 'memo' }, c.memo)) : null);
+  }
+
+  function renderChars() {
+    const canEdit = editable();
+    $('#btn-char-add').hidden = $('#btn-char-import').hidden = !canEdit;
+    $('#char-readonly').hidden = canEdit;
+    $('#char-count').textContent = String(cs.state.characters.length);
+    $('#char-empty').hidden = cs.state.characters.length > 0;
+    const sig = JSON.stringify([cs.state.characters, canEdit]);
+    if (sig === charSig) return; // 変わっていなければ作り直さない（操作中の見た目を壊さない）
+    charSig = sig;
+    $('#char-list').replaceChildren(...cs.state.characters.map((c) => charCard(c, canEdit)));
+  }
+
+  async function removeChar(c) {
+    if (!(await ask({ title: `「${c.name}」を削除しますか？`, message: '元に戻せません。', confirmOnly: true, okLabel: '削除する' }))) return;
+    try { await conn.send({ type: 'character.remove', id: c.id }); } catch (e) { report(`削除できませんでした: ${e.message}`); }
+  }
+  $('#btn-char-add').addEventListener('click', () => openCharDialog());
+
+  /** 編集ダイアログ。existing があれば character.update、無ければ character.add */
+  function openCharDialog(existing) {
+    let image = existing?.image;                 // 割り当て中の画像 hash（保存まで state には反映しない）
+    const rowsOf = (list) => (list ?? []).map((x) => ({ ...x }));
+    const statusRows = rowsOf(existing?.status), paramRows = rowsOf(existing?.params);
+    const err = h('p', { class: 'error', role: 'alert', hidden: true });
+    const f = {
+      name: h('input', { type: 'text', id: 'char-name', maxLength: 200, value: existing?.name ?? '', autocomplete: 'off' }),
+      color: h('input', { type: 'text', id: 'char-color-text', maxLength: 64, value: existing?.color ?? '', placeholder: '例: #cc3333', autocomplete: 'off' }),
+      picker: h('input', { type: 'color', 'aria-label': '色を選ぶ', value: /^#[0-9a-f]{6}$/i.test(existing?.color ?? '') ? existing.color : '#888888' }),
+      initiative: h('input', { type: 'number', step: 'any', id: 'char-initiative', value: existing?.initiative ?? '' }),
+      memo: h('textarea', { id: 'char-memo', rows: 3, maxLength: 50000, value: existing?.memo ?? '' }),
+      commands: h('textarea', { id: 'char-commands', rows: 5, maxLength: 50000, value: existing?.commands ?? '', placeholder: '1 行 1 コマンド。例:\n2d6+{筋力}\nCC<=60 【目星】\n{HP} / {MP}', spellcheck: false }),
+      ext: h('textarea', { id: 'char-ext', rows: 3, value: JSON.stringify(existing?.ext ?? {}, null, 2), spellcheck: false }),
+    };
+    f.picker.addEventListener('input', () => { f.color.value = f.picker.value; });
+    // 画像: 選んだらすぐ POST /images → hash を保持（保存で character.image に入る）
+    const preview = h('img', { class: 'avatar', alt: '選択中の画像', hidden: !image, src: image ? imageUrl(image) : null, 'data-hash': image ?? null });
+    const imgState = h('span', { class: 'hint', role: 'status' });
+    const file = h('input', { type: 'file', id: 'char-image-file', accept: IMAGE_TYPES.join(','), 'aria-label': '画像ファイル' });
+    file.addEventListener('change', async () => {
+      const f0 = file.files?.[0]; if (!f0) return;
+      imgState.textContent = 'アップロード中…'; save.disabled = true;
+      try { const r = await uploadImage(f0); image = r.hash; preview.src = imageUrl(image); preview.dataset.hash = image; preview.hidden = false; imgState.textContent = `${f0.name} を登録しました`; }
+      catch (e) { imgState.textContent = ''; showErr(`画像をアップロードできませんでした: ${e.message}`); }
+      finally { save.disabled = false; file.value = ''; }
+    });
+    const imgClear = h('button', { type: 'button', id: 'char-image-clear', onclick: () => { image = undefined; preview.hidden = true; preview.removeAttribute('src'); delete preview.dataset.hash; imgState.textContent = '画像を外します（保存で反映）'; } }, '画像を外す');
+
+    // 行エディタ（ステータス: label/value/max、パラメータ: label/value）
+    const rowEditor = (rows, kind) => {
+      const box = h('div', { class: 'rows', 'data-kind': kind });
+      const redraw = () => box.replaceChildren(...rows.map((r, i) => {
+        const inp = (key, ph, type = 'text', w = '') => h('input', { type, step: type === 'number' ? 'any' : null, placeholder: ph, value: r[key] ?? '', 'aria-label': `${kind}${i + 1}の${ph}`, class: w, style: w ? null : 'min-width:0', maxLength: type === 'text' ? (key === 'value' && kind === 'param' ? 2000 : 200) : null, oninput: (e) => { r[key] = e.target.value; } });
+        return h('div', { class: 'row', 'data-row': String(i) },
+          h('span', { class: 'grow' }, inp('label', 'ラベル')), h('span', { style: 'width:7em' }, inp('value', '値', kind === 'status' ? 'number' : 'text')),
+          kind === 'status' ? h('span', { style: 'width:7em' }, inp('max', '最大値', 'number')) : null,
+          h('button', { type: 'button', 'aria-label': `${kind}${i + 1}を削除`, onclick: () => { rows.splice(i, 1); redraw(); } }, '×'));
+      }));
+      redraw();
+      return h('div', {}, box, h('button', { type: 'button', 'data-add': kind, onclick: () => { rows.push(kind === 'status' ? { label: '', value: 0, max: '' } : { label: '', value: '' }); redraw(); } }, kind === 'status' ? '＋ ステータス' : '＋ パラメータ'));
+    };
+
+    const save = h('button', { type: 'button', class: 'primary', id: 'char-save' }, existing ? '保存' : '追加');
+    const cancel = h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル');
+    const showErr = (m) => { err.hidden = !m; err.textContent = m ?? ''; };
+    const field = (label, el) => h('label', { class: 'f' }, h('span', {}, label), el);
+    const form = h('form', { class: 'stack', onsubmit: (e) => e.preventDefault() },
+      h('h2', { style: 'font-size:16px' }, existing ? `キャラクターの編集: ${existing.name}` : 'キャラクターを追加'),
+      field('名前', f.name),
+      h('div', { class: 'row' }, field('色（発言色にも使われます）', f.color), f.picker, field('イニシアティブ', f.initiative)),
+      h('div', { class: 'stack' }, h('strong', {}, '画像'), h('div', { class: 'row' }, preview, file, imgClear), imgState,
+        h('p', { class: 'hint' }, 'アップロードした画像はこの部屋のサーバ（メモリ上）に置かれ、全員に表示されます。')),
+      h('div', {}, h('strong', {}, 'ステータス（HP など。増減ボタンが付きます）'), rowEditor(statusRows, 'status')),
+      h('div', {}, h('strong', {}, 'パラメータ（技能値など。文字列）'), rowEditor(paramRows, 'param')),
+      field('チャットパレット（1 行 1 コマンド。{ラベル} はステータス→パラメータの値に置き換わります）', f.commands),
+      field('メモ', f.memo),
+      field('拡張欄 ext（JSON のオブジェクト。他のクライアントが使う自由欄）', f.ext),
+      err, h('div', { class: 'row' }, save, cancel));
+    const dialog = h('dialog', { class: 'wide', 'aria-label': 'キャラクター編集' }, form);
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+
+    save.addEventListener('click', async () => {
+      showErr(null);
+      const name = f.name.value.trim();
+      if (!name) return showErr('名前を入力してください');
+      let ext;
+      try { ext = JSON.parse(f.ext.value || '{}'); if (typeof ext !== 'object' || ext === null || Array.isArray(ext)) throw new Error('オブジェクトではありません'); }
+      catch (e) { return showErr(`拡張欄が JSON のオブジェクトではありません（${e.message}）`); }
+      const status = [];
+      for (const r of statusRows) {
+        if (String(r.label).trim() === '' && String(r.value) === '') continue; // 空の行は捨てる
+        const value = Number(r.value);
+        if (r.value === '' || !Number.isFinite(value)) return showErr(`ステータス「${r.label}」の値が数ではありません`);
+        const max = r.max === '' || r.max === undefined ? undefined : Number(r.max);
+        if (max !== undefined && !Number.isFinite(max)) return showErr(`ステータス「${r.label}」の最大値が数ではありません`);
+        status.push({ label: String(r.label).trim(), value, ...(max !== undefined ? { max } : {}) });
+      }
+      const params = paramRows.filter((r) => String(r.label).trim() !== '' || String(r.value) !== '').map((r) => ({ label: String(r.label).trim(), value: String(r.value) }));
+      const color = f.color.value.trim();
+      const ini = f.initiative.value.trim() === '' ? undefined : Number(f.initiative.value);
+      save.disabled = true;
+      try {
+        if (existing) { // 外した項目は null（削除）で送る
+          await conn.send({ type: 'character.update', id: existing.id, patch: { name, image: image ?? null, color: color || null, initiative: ini ?? null, status, params, memo: f.memo.value, commands: f.commands.value, ext } });
+        } else {
+          await conn.send({ type: 'character.add', character: { name, ...(image ? { image } : {}), ...(color ? { color } : {}), ...(ini !== undefined ? { initiative: ini } : {}), status, params, memo: f.memo.value, commands: f.commands.value, ext } });
+        }
+        dialog.close();
+      } catch (e) { showErr(`保存できませんでした: ${e.message}`); save.disabled = false; }
+    });
+    dialog.showModal();
+    f.name.focus();
+  }
+
+  // ---------- ココフォリア形式のキャラクター JSON の取り込み（変換は convertCcfolia。G14） ----------
+  $('#btn-char-import').addEventListener('click', () => {
+    const ta = h('textarea', { id: 'import-text', rows: 10, spellcheck: false, placeholder: '{"kind":"character","data":{"name":"Chicken"}}', 'aria-label': 'ココフォリアのキャラクター JSON' });
+    const err = h('p', { class: 'error', role: 'alert', hidden: true });
+    const ok = h('button', { type: 'button', class: 'primary', id: 'import-ok' }, '取り込む');
+    const dialog = h('dialog', { class: 'wide', 'aria-label': 'ココフォリア取り込み' }, h('form', { class: 'stack', onsubmit: (e) => e.preventDefault() },
+      h('h2', { style: 'font-size:16px' }, 'ココフォリアのキャラクターを取り込む'),
+      h('p', { class: 'hint' }, 'ココフォリアでキャラクターをコピーし、ここに貼り付けてください（クリップボード形式の JSON）。画像（iconUrl）は外部 URL のため取り込まず、拡張欄に残します。'),
+      ta, err, h('div', { class: 'row' }, ok, h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル'))));
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    ok.addEventListener('click', async () => {
+      err.hidden = true;
+      let character;
+      try { character = convertCcfolia(ta.value); } catch (e) { err.hidden = false; err.textContent = `取り込めません: ${e.message}`; return; }
+      ok.disabled = true;
+      try { await conn.send({ type: 'character.add', character }); dialog.close(); }
+      catch (e) { err.hidden = false; err.textContent = `追加できませんでした: ${e.message}`; ok.disabled = false; }
+    });
+    dialog.showModal();
+    ta.focus();
+  });
+
+  // ============================================================
+  // 部屋の設定（使う spec: C: room.update { patch:{name?,system?} }（GM のみ）、E: room.updated、GET /api/systems）
+  // ============================================================
+  $('#btn-room-settings').addEventListener('click', async () => {
+    const room = cs.state.room;
+    let systems = [], system = room.system;
+    const norm = (s) => s.normalize('NFKC').toLowerCase();
+    const nameIn = h('input', { type: 'text', id: 'rs-name', maxLength: 200, value: room.name, autocomplete: 'off' });
+    const search = h('input', { type: 'search', id: 'rs-search', autocomplete: 'off', placeholder: '例: クトゥルフ / Cthulhu', 'aria-label': 'システムを検索' });
+    const list = h('select', { id: 'rs-list', size: 6, 'aria-label': 'システムの候補' });
+    const info = h('p', { class: 'hint', role: 'status' }, 'システム一覧を取得しています…');
+    const err = h('p', { class: 'error', role: 'alert', hidden: true });
+    const ok = h('button', { type: 'button', class: 'primary', id: 'rs-ok' }, '変更する');
+    const renderList = () => {
+      const words = norm(search.value).split(/\s+/).filter(Boolean);
+      const shown = systems.filter((s) => words.every((w) => norm(`${s.name} ${s.id}`).includes(w)));
+      list.replaceChildren(...shown.map((s) => h('option', { value: s.id, selected: s.id === system }, s.name === s.id ? s.name : `${s.name}（${s.id}）`)));
+      info.textContent = systems.length ? `${shown.length} 件 / 現在の選択: ${systems.find((s) => s.id === system)?.name ?? system}` : '一覧を取得できませんでした（今のシステムのまま名前だけ変えられます）';
+    };
+    search.addEventListener('input', renderList);
+    list.addEventListener('change', () => { system = list.value; renderList(); });
+    const dialog = h('dialog', { class: 'wide', 'aria-label': '部屋の設定' }, h('form', { class: 'stack sys-pick', onsubmit: (e) => e.preventDefault() },
+      h('h2', { style: 'font-size:16px' }, '部屋の設定（GM）'),
+      h('label', { class: 'f' }, h('span', {}, '部屋の名前'), nameIn),
+      h('div', { class: 'stack' }, h('strong', {}, `BCDice システム（今: ${room.system}）`), search, list, info),
+      err, h('div', { class: 'row' }, ok, h('button', { type: 'button', onclick: () => dialog.close() }, 'キャンセル'))));
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    ok.addEventListener('click', async () => {
+      const patch = {};
+      if (nameIn.value.trim() !== room.name) patch.name = nameIn.value.trim();
+      if (system !== room.system) patch.system = system;
+      if (Object.keys(patch).length === 0) return dialog.close();
+      ok.disabled = true; err.hidden = true;
+      try { await conn.send({ type: 'room.update', patch }); dialog.close(); }
+      catch (e) { err.hidden = false; err.textContent = `変更できませんでした: ${e.message}`; ok.disabled = false; }
+    });
+    dialog.showModal();
+    nameIn.focus();
+    try { systems = (await api('GET', '/api/systems')).systems; } catch { systems = []; }
+    renderList();
+  });
+
   // ---------- 全体の描画 ----------
   function render(forceBottom = false) {
     if (!cs) return;
@@ -746,7 +1117,8 @@ function startRoom(name, pid) {
     $('#room-meta').textContent = `システム: ${cs.state.room.system} ／ あなたは ${ROLE_LABEL[cs.self.role]}（${cs.self.name}）`;
     const total = [...unread.values()].reduce((a, b) => a + b, 0) + pageUnread;
     document.title = `${total > 0 ? `(${total}) ` : ''}${cs.state.room.name || '部屋'} — TRPG`;
-    renderPeople(); renderTabs(); renderSpeakers(); renderWhisper(); renderLog(forceBottom);
+    renderPeople(); renderTabs(); renderChars(); renderSpeakers(); renderWhisper(); renderLog(forceBottom);
+    $('#btn-room-settings').hidden = cs.self.role !== 'gm'; // room.update は GM のみ（RoomPatch の description）
     const canSpeak = cs.self.role !== 'spectator'; // 観戦は発言不可（権限表は spec に無い。G4）
     for (const el of ['#chat-speaker', '#chat-color', '#chat-whisper-btn', '#chat-secret', '#chat-input', '#chat-dice']) $(el).disabled = !canSpeak;
     $('#chat-send').disabled = !canSpeak || sending;
@@ -767,7 +1139,7 @@ function startRoom(name, pid) {
     const err = $('#chat-error'); err.hidden = true;
     const common = {
       tabId: activeTab, speaker: currentSpeaker(),
-      ...(color ? { color } : {}),
+      ...(effectiveColor() ? { color: effectiveColor() } : {}),
       ...(whisperTo.size > 0 ? { to: [...whisperTo] } : {}),
       ...($('#chat-secret').checked ? { secret: true } : {}),
     };

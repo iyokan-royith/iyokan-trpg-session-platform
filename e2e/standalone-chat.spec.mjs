@@ -121,7 +121,7 @@ test('standalone client S1: 部屋作成・招待入室・チャット一式・�
     // ---- 8. タブ: 追加（GM）・切替・未読・改名・削除 ----
     await gm.locator('#btn-tab-add').click();
     await gm.getByLabel('タブの名前').fill('雑談');
-    await gm.getByRole('button', { name: '追加' }).click();
+    await gm.getByRole('dialog').getByRole('button', { name: '追加' }).click(); // S2 でキャラ「追加」ボタンが増えたのでダイアログ内に限定
     for (const p of [gm, pl, spec]) await expect(p.getByRole('tab', { name: '雑談' })).toBeVisible();
     await expect(gm.getByRole('tab', { name: '雑談' })).toHaveAttribute('aria-selected', 'false'); // 追加しても選択は変わらない
     await pl.getByRole('tab', { name: '雑談' }).click();
