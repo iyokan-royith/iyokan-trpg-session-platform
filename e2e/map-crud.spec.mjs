@@ -38,20 +38,42 @@ async function mapAction(page, menu, action) { const summary=page.locator('.map-
     expect(mapWidthAfter).toBeGreaterThan(mapWidthBefore);
     await gm.getByRole('button', { name: 'チャットを表示' }).click();
 
+    const viewport = gm.locator('.map-viewport');
+    const board = gm.locator('.map-board');
+    const firstPiece = gm.getByRole('button', { name: '駒 駒' });
+    const pieceLeftBeforePan = await firstPiece.evaluate(el => parseFloat(el.style.left));
+    const transformBeforePan = await board.evaluate(el => el.style.transform);
+    const viewportBoxBeforePan = await viewport.boundingBox();
+    const panStartX = viewportBoxBeforePan.x + 5;
+    const panStartY = viewportBoxBeforePan.y + 5;
+    await gm.mouse.move(panStartX, panStartY);
+    await gm.mouse.down();
+    await gm.mouse.move(panStartX + 24, panStartY + 16, { steps: 3 });
+    await gm.mouse.up();
+    await expect.poll(() => board.evaluate(el => el.style.transform)).not.toBe(transformBeforePan);
+    await expect.poll(() => firstPiece.evaluate(el => parseFloat(el.style.left))).toBe(pieceLeftBeforePan);
+
     for (const [name, revisedName] of [['駒 駒', '駒 Piece revised'], ['パネル マーカー', 'パネル Panel revised']]) {
-      const viewport = gm.locator('.map-viewport');
       await viewport.evaluate(el => { el.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true, clientX: 500, clientY: 300 })); });
       await expect(gm.locator('.zoom-label')).toHaveText(/\d{3}%/);
       const object = gm.getByRole('button', { name });
-      const beforeLeft = await object.evaluate(el => el.style.left);
+      const beforeLeft = parseFloat(await object.evaluate(el => el.style.left));
+      const beforeTop = parseFloat(await object.evaluate(el => el.style.top));
       const box = await object.boundingBox();
+      const boardBox = await board.boundingBox();
       expect(box).toBeTruthy();
+      expect(boardBox).toBeTruthy();
+      const cellWidth = boardBox.width / 30;
+      const cellHeight = boardBox.height / 20;
       await gm.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await gm.mouse.down();
-      await gm.mouse.move(box.x + box.width / 2 + 36, box.y + box.height / 2 + 18, { steps: 3 });
+      await gm.mouse.move(box.x + box.width / 2 + cellWidth * 2, box.y + box.height / 2 + cellHeight, { steps: 4 });
       await gm.mouse.up();
-      await expect.poll(() => gm.getByRole('button', { name }).evaluate(el => el.style.left)).not.toBe(beforeLeft);
-      const movedLeft = await gm.getByRole('button', { name }).evaluate(el => el.style.left);
+      const expectedLeft = beforeLeft + 200 / 30;
+      const expectedTop = beforeTop + 5;
+      await expect.poll(() => object.evaluate((el, target) => Math.abs(parseFloat(el.style.left) - target), expectedLeft)).toBeLessThan(0.0001);
+      await expect.poll(() => object.evaluate((el, target) => Math.abs(parseFloat(el.style.top) - target), expectedTop)).toBeLessThan(0.0001);
+      const movedLeft = await object.evaluate(el => el.style.left);
       await expect.poll(() => pl.getByRole('button', { name }).evaluate(el => el.style.left)).toBe(movedLeft);
       const edited = gm.getByRole('button', { name });
       await edited.click({ button: 'right' });

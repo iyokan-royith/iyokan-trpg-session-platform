@@ -1,7 +1,9 @@
 import { RoomClient } from '../lib/client.ts';
 import { $, h, replaceChildren } from '../lib/dom.ts';
 import { visibleMessages } from '../lib/visibility.ts';
+import { appendTokenVisual } from '../lib/map-token.ts';
 import type { ClientState } from '../lib/state.ts';
+import type { Piece } from '../../../src/protocol/schemas.ts';
 
 const params = new URLSearchParams(location.search);
 const roomId = params.get('room') ?? '';
@@ -32,16 +34,14 @@ function render(cs: ClientState): void {
   board.style.setProperty('--mh', String(state.map.height));
   const children: HTMLElement[] = [];
   if (state.map.background) children.push(h('img', { class: 'obs-map', src: imageUrl(state.map.background), alt: '' }));
+  if(state.map.showGrid)children.push(h('div',{class:'obs-grid','aria-hidden':'true'}));
   for (const item of [...state.panels, ...state.pieces].sort((a, b) => a.z - b.z)) {
-    const isPiece = 'characterId' in item;
-    const el = h('div', { class: 'obs-object' });
+    const isPiece = state.pieces.some(piece => piece.id===item.id);
+    const el = h('div', { class: isPiece?'obs-object obs-piece':'obs-object obs-panel' });
     el.style.left = `${item.x / state.map.width * 100}%`; el.style.top = `${item.y / state.map.height * 100}%`;
     el.style.width = `${item.width / state.map.width * 100}%`; el.style.height = `${item.height / state.map.height * 100}%`; el.style.zIndex = String(Math.max(0, Math.min(10000, Math.round(item.z))));
-    if (item.image) el.append(h('img', { src: imageUrl(item.image), alt: '' }));
-    else if (isPiece && item.characterId) { const character = state.characters.find((c) => c.id === item.characterId); if (character?.image) el.append(h('img', { src: imageUrl(character.image), alt: '' })); }
-    const label = ('label' in item ? item.label : undefined) || ('text' in item ? item.text : undefined) || ('characterId' in item && item.characterId ? state.characters.find((c) => c.id === item.characterId)?.name : undefined) || '';
-    if (label) el.append(h('span', { class: 'obs-label' }, label));
-    if ('color' in item && item.color) el.style.backgroundColor = item.color;
+    if(isPiece){const piece=item as Piece,char=piece.characterId?state.characters.find(c=>c.id===piece.characterId):undefined;appendTokenVisual(el,piece,char,imageUrl);}
+    else {if(item.image)el.append(h('img',{src:imageUrl(item.image),alt:''}));if('color' in item&&item.color)el.style.backgroundColor=item.color;if('text' in item&&item.text)el.append(h('span',{class:'map-panel-label'},item.text));}
     children.push(el);
   }
   if (state.map.foreground) children.push(h('img', { class: 'obs-map', src: imageUrl(state.map.foreground), alt: '' }));

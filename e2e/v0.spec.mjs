@@ -72,7 +72,7 @@ test('v0 room flow: GM, PL, spectator, map, chat, backup and OBS', async ({ brow
     await expect(obs.locator('body')).not.toContainText('1d6');
 
     // Character form, status and palette.
-    await gm.getByRole('button', { name: '追加' }).first().click();
+    await gm.getByRole('button', { name: 'キャラクターを追加' }).click();
     const characterDialog = gm.getByRole('dialog');
     await characterDialog.getByLabel('名前').fill('Astra');
     await characterDialog.getByRole('button', { name: 'ステータスを追加' }).click();
@@ -95,10 +95,11 @@ test('v0 room flow: GM, PL, spectator, map, chat, backup and OBS', async ({ brow
     // Upload an actual PNG as a room background; the asset is served back by hash.
     const fileInput = gm.getByLabel('画像をアップロード');
     await fileInput.setInputFiles({ name: 'pixel.png', mimeType: 'image/png', buffer: png });
-    await gm.locator('.map-action-menu summary', { hasText: 'マップ設定' }).click();
-    const imageLayer = gm.getByLabel('画像を背景/前景に設定');
-    await expect(imageLayer.locator('option')).toHaveCount(3);
+    await gm.getByRole('button', { name: 'マップ設定' }).click();
+    const imageLayer = gm.getByLabel('背景画像');
+    await expect(imageLayer.locator('option')).toHaveCount(2);
     await imageLayer.selectOption({ index: 1 });
+    await gm.getByRole('button', { name: '設定を保存' }).click();
     await expect.poll(async () => (await fetch(`${baseURL}/api/rooms/${room}/state`, { headers: { authorization: `Bearer ${created.tokens.gm}` } }).then(r => r.json())).images.length).toBe(1);
     const stateResponse = await fetch(`${baseURL}/api/rooms/${room}/state`, { headers: { authorization: `Bearer ${created.tokens.gm}` } });
     const state = await stateResponse.json();

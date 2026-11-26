@@ -12,7 +12,10 @@ import { openImportDialog } from './import-dialog.ts';
 
 export function mountCharacters(ctx: PlayContext): Component {
   const list = $('#char-list');
+  const collapseBtn=$<HTMLButtonElement>('#btn-char-collapse');
   const empty = $('#char-empty');
+  let collapsed=false;
+  collapseBtn.addEventListener('click',()=>{collapsed=!collapsed;list.hidden=collapsed;empty.hidden=collapsed||list.childElementCount>0;collapseBtn.setAttribute('aria-expanded',String(!collapsed));$('#h-chars').textContent=`${collapsed?'›':'⌄'} キャラクター`;});
   const addBtn = $<HTMLButtonElement>('#btn-char-add');
   const importBtn = $<HTMLButtonElement>('#btn-char-import');
   let sig = '';
@@ -47,12 +50,16 @@ export function mountCharacters(ctx: PlayContext): Component {
       b.addEventListener('click', () => void patchStatus(c, i, s.value + d));
       return b;
     };
-    return h('div', { class: 'stat' }, h('span', { class: 'stat-label' }, s.label || '—'), step(-1, '−', '減らす'), input, s.max !== undefined ? h('span', { class: 'stat-max' }, `/ ${s.max}`) : null, step(1, '＋', '増やす'));
+    const max = s.max !== undefined && s.max > 0 ? s.max : Math.max(1, s.value);
+    const percent = Math.max(0, Math.min(100, s.value / max * 100));
+    return h('div', { class: 'stat' },
+      h('span', { class: 'stat-label' }, s.label || '—'),
+      h('span', { class: 'stat-meter', role: 'meter', 'aria-label': `${c.name} ${s.label} ${s.value}/${s.max ?? max}`, 'aria-valuemin': '0', 'aria-valuemax': String(max), 'aria-valuenow': String(s.value) }, h('span', { class: 'stat-meter-fill', style: { width: `${percent}%` } })),
+      h('span', { class: 'stat-value' }, `${s.value}${s.max !== undefined ? `/${s.max}` : ''}`),
+      step(-1, '−', '減らす'), step(1, '＋', '増やす'));
   }
 
   function card(c: Character, editable: boolean): HTMLElement {
-    const edit = h('button', { type: 'button', class: 'btn btn-small', 'data-key': `edit-${c.id}`, 'aria-label': `${c.name}を編集` }, '編集');
-    edit.addEventListener('click', () => openCharacterDialog(ctx, c));
     const del = h('button', { type: 'button', class: 'btn btn-small', 'data-key': `del-${c.id}`, 'aria-label': `${c.name}を削除` }, '削除');
     del.addEventListener('click', async () => {
       if (!(await confirmDialog({ title: `「${c.name}」を削除しますか？`, message: 'マップ上の駒も消えます。元に戻せません。', okLabel: '削除する' }))) return;
@@ -88,21 +95,14 @@ export function mountCharacters(ctx: PlayContext): Component {
       : null;
     const memo = c.memo ? h('details', null, h('summary', null, 'メモ'), h('p', { class: 'memo' }, c.memo)) : null;
 
-    return h(
-      'li',
-      { class: 'char', 'data-id': c.id },
-      h(
-        'div',
-        { class: 'char-head' },
-        h('span', { class: 'swatch', style: c.color ? { background: c.color } : undefined, 'aria-hidden': 'true' }),
-        h('h3', { class: 'char-name' }, c.name),
-        h('span', { class: 'char-tools' }, editable ? speak : null, editable ? edit : null, editable ? del : null),
-      ),
-      c.status.length ? h('div', { class: 'stats' }, ...c.status.map((_, i) => statusRow(c, i, editable))) : null,
-      palette,
-      params,
-      memo,
-    );
+    const actions=h('details',{class:'char-more'});
+    actions.append(h('summary',{ 'aria-label':`${c.name}のその他の操作`},'…'),h('div',{class:'char-more-menu'},editable?speak:null,editable?del:null));
+    const item=h('li',{class:'char','data-id':c.id,tabindex:editable?'0':undefined,'aria-label':`${c.name}。クリックで編集`},
+      h('div',{class:'char-head'},h('span',{class:'swatch',style:c.color?{background:c.color}:undefined,'aria-hidden':'true'}),h('h3',{class:'char-name'},c.name),actions),
+      c.status.length?h('div',{class:'stats'},...c.status.map((_,i)=>statusRow(c,i,editable))):null,palette,params,memo);
+    item.addEventListener('click',e=>{if(!editable||(e.target as HTMLElement).closest('button,input,details,summary,a'))return;openCharacterDialog(ctx,c);});
+    item.addEventListener('keydown',e=>{if(editable&&(e.key==='Enter'||e.key===' ')){if(e.target!==item)return;e.preventDefault();openCharacterDialog(ctx,c);}});
+    return item;
   }
 
   function render(cs: ClientState): void {

@@ -15,10 +15,18 @@
     </div>
     <div class="app-actions">
       <span id="conn-status" class="badge" role="status">接続中</span>
-      <button type="button" id="toggle-chat" class="btn btn-small" aria-expanded="true">チャットを隠す</button>
-      <button type="button" id="btn-rename" class="btn btn-small">名前を変更</button>
-      <button type="button" id="btn-room-settings" class="btn btn-small" hidden>部屋の設定</button>
-      <a href="/" class="btn btn-small" style="text-decoration: none">部屋作成へ</a>
+      <button type="button" id="btn-participants" class="btn btn-small" popovertarget="participants-popover" aria-label="参加者一覧">参加者 <span id="participant-count" class="badge">0</span></button>
+      <div id="participants-popover" popover class="participants-popover"><strong>参加者</strong><ul id="people" class="people"></ul></div>
+      <span id="header-save-state" class="save-state" role="status">控え: 未保存</span>
+      <button type="button" id="toggle-chat" class="btn btn-small icon-button" aria-expanded="true" aria-label="チャットを隠す" title="チャットを隠す">▤</button>
+      <details id="header-more-menu" class="header-menu">
+        <summary aria-label="その他の操作">…</summary>
+        <div id="header-more-content" class="header-menu-content">
+          <button type="button" id="btn-rename" class="btn btn-small">名前を変更</button>
+          <button type="button" id="btn-room-settings" class="btn btn-small" hidden>部屋の設定</button>
+          <a href="/" class="btn btn-small">部屋作成へ</a>
+        </div>
+      </details>
     </div>
   </header>
 
@@ -26,21 +34,17 @@
   <p id="global-error" class="banner banner-warn" role="status" hidden></p>
 
   <main class="play" id="play">
-    <section id="panel-side-left" class="side side-left" aria-label="キャラクターと参加者">
+    <section id="panel-side-left" class="side side-left" aria-label="盤面キャラクター一覧">
       <section id="panel-characters" class="panel" aria-labelledby="h-chars">
         <div class="panel-head">
-          <h2 id="h-chars">キャラクター</h2>
+          <button type="button" id="btn-char-collapse" class="section-toggle" aria-expanded="true" aria-controls="char-list" aria-labelledby="h-chars"><span id="h-chars">⌄ キャラクター</span></button>
           <div class="panel-tools">
-            <button type="button" id="btn-char-add" class="btn btn-small">追加</button>
-            <button type="button" id="btn-char-import" class="btn btn-small">駒 JSON を取り込む</button>
+            <button type="button" id="btn-char-add" class="btn btn-small" aria-label="キャラクターを追加">＋ キャラ</button>
+            <button type="button" id="btn-char-import" class="btn btn-small">JSON取込</button>
           </div>
         </div>
         <ul id="char-list" class="char-list"></ul>
         <p id="char-empty" class="hint">キャラクターはまだいません。</p>
-      </section>
-      <section id="panel-participants" class="panel" aria-labelledby="h-people">
-        <div class="panel-head"><h2 id="h-people">参加者</h2></div>
-        <ul id="people" class="people"></ul>
       </section>
     </section>
 
@@ -54,11 +58,14 @@
       <h2 id="h-chat" class="visually-hidden">チャット</h2>
       <div class="chat-tabs-row">
         <div id="chat-tabs" class="chat-tabs" role="tablist" aria-label="チャットタブ"></div>
-        <div id="chat-tab-tools" class="panel-tools" hidden>
-          <button type="button" id="btn-tab-add" class="btn btn-small" aria-label="タブを追加">＋</button>
-          <button type="button" id="btn-tab-rename" class="btn btn-small">改名</button>
-          <button type="button" id="btn-tab-remove" class="btn btn-small">削除</button>
-        </div>
+        <details id="chat-tab-tools" class="chat-tab-menu" hidden>
+          <summary aria-label="チャットタブ管理">＋</summary>
+          <div class="chat-tab-menu-content">
+            <button type="button" id="btn-tab-add" class="btn btn-small">タブを追加</button>
+            <button type="button" id="btn-tab-rename" class="btn btn-small">改名</button>
+            <button type="button" id="btn-tab-remove" class="btn btn-small">削除</button>
+          </div>
+        </details>
       </div>
       <div class="chat-log-wrap">
         <div id="chat-log" class="chat-log" role="log" aria-label="チャットログ" aria-relevant="additions" tabindex="0"></div>
@@ -66,29 +73,21 @@
       </div>
       <form id="chat-form" class="chat-form" aria-label="発言">
         <div class="chat-opts">
-          <div class="field">
-            <label for="chat-speaker">発言者</label>
-            <select id="chat-speaker"></select>
-          </div>
-          <div class="field">
-            <label for="chat-color">文字色</label>
-            <span class="color-row">
-              <input id="chat-color" type="color" value="#888888">
-              <button type="button" id="chat-color-reset" class="btn btn-small" disabled>既定</button>
-            </span>
-          </div>
-          <div class="field">
-            <label for="chat-whisper-btn">秘話</label>
-            <button type="button" id="chat-whisper-btn" class="btn btn-small" popovertarget="chat-whisper" aria-describedby="chat-whisper-state">宛先を選ぶ</button>
-            <span id="chat-whisper-state" class="visually-hidden"></span>
-          </div>
-          <label class="check"><input type="checkbox" id="chat-secret"> シークレットダイス</label>
+          <label class="visually-hidden" for="chat-speaker">発言者</label>
+          <select id="chat-speaker" aria-label="発言者"></select>
+          <label class="color-control" title="文字色"><span class="visually-hidden">文字色</span><input id="chat-color" type="color" value="#888888" aria-label="文字色"></label>
+          <button type="button" id="chat-color-reset" class="btn btn-small color-reset" aria-label="文字色を既定に戻す" disabled hidden>↺</button>
+          <button type="button" id="chat-palette-btn" class="btn btn-small" popovertarget="chat-palette" aria-label="発言者のチャットパレット">🎲</button>
+          <button type="button" id="chat-whisper-btn" class="btn btn-small" popovertarget="chat-whisper" aria-label="秘話の宛先を選択" aria-describedby="chat-whisper-state">宛先</button>
+          <span id="chat-whisper-state" class="visually-hidden"></span>
+          <label class="secret-toggle" title="シークレットダイス"><input type="checkbox" id="chat-secret" aria-label="シークレットダイス"><span>秘匿</span></label>
         </div>
         <fieldset id="chat-whisper" popover class="whisper-pop">
           <legend>秘話の宛先（選ぶと、宛先と自分だけに表示されます）</legend>
           <div id="chat-whisper-list" class="whisper-list"></div>
           <button type="button" class="btn btn-small" popovertarget="chat-whisper" popovertargetaction="hide">閉じる</button>
         </fieldset>
+        <div id="chat-palette" popover class="palette-popover"><strong>チャットパレット</strong><div id="chat-palette-list" class="chat-palette-list"></div></div>
         <div class="chat-input-row">
           <label for="chat-input" class="visually-hidden">発言内容（Enter で送信、Shift+Enter で改行）</label>
           <textarea id="chat-input" rows="2" maxlength="10000" placeholder="発言・ダイス（例: 2d6, CC&lt;=60）— Enter で送信、Shift+Enter で改行" enterkeyhint="send"></textarea>

@@ -13,6 +13,7 @@ export const ROLE_LABEL: Record<Role, string> = { gm: 'GM', pl: 'PL', spectator:
 
 export function mountParticipants(ctx: PlayContext): Component {
   const list = $('#people');
+  const count = $('#participant-count');
   const settingsBtn = $<HTMLButtonElement>('#btn-room-settings');
   const title = $('#room-title');
   const meta = $('#room-meta');
@@ -27,6 +28,7 @@ export function mountParticipants(ctx: PlayContext): Component {
       document.title = `${cs.state.room.name || '部屋'} — TRPG`;
       settingsBtn.hidden = cs.self.role !== 'gm';
       const next = JSON.stringify([cs.participants, cs.self.id]);
+      count.textContent=String(cs.participants.length);
       if (next === sig) return;
       sig = next;
       const order: Record<Role, number> = { gm: 0, pl: 1, spectator: 2 };

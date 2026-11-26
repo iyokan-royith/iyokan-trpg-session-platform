@@ -83,8 +83,10 @@ async function main(): Promise<void> {
   $('#toggle-chat').addEventListener('click', () => {
     const button = $<HTMLButtonElement>('#toggle-chat');
     const hidden = $('#panel-chat').classList.toggle('chat-hidden');
-    button.setAttribute('aria-expanded', String(!hidden));
-    button.textContent = hidden ? 'チャットを表示' : 'チャットを隠す';
+    button.setAttribute('aria-expanded',String(!hidden));
+    button.setAttribute('aria-label',hidden?'チャットを表示':'チャットを隠す');
+    button.title=hidden?'チャットを表示':'チャットを隠す';
+    button.textContent=hidden?'▥':'▤';
   });
   $('#btn-rename').addEventListener('click', async () => {
     const next = await promptDialog({ title: '表示名の変更', label: '新しい名前', value: latest?.self.name ?? '', okLabel: '変更' });

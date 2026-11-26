@@ -111,7 +111,7 @@ export function mountChat(ctx: PlayContext): Component & { composer: Composer } 
   }
   function updateWhisperLabel(cs: ClientState): void {
     const names = cs.participants.filter((p) => whisperTo.has(p.id)).map((p) => p.name);
-    whisperBtn.textContent = names.length ? `秘話: ${names.join('、')}` : '宛先を選ぶ';
+    whisperBtn.textContent = names.length ? `秘話: ${names.join('、')}` : '宛先';
     whisperBtn.classList.toggle('btn-primary', names.length > 0);
     whisperState.textContent = names.length ? `秘話の宛先: ${names.join('、')}` : '秘話なし（全員に送ります）';
   }
