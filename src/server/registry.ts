@@ -41,8 +41,20 @@ export interface Limits {
   maxImageBytes: number;
   /** 部屋あたりの画像合計の上限（バイト） */
   maxRoomImageBytes: number;
+  /** 全部屋の画像合計の上限（バイト）。Infinity で無制限 */
+  maxTotalImageBytes: number;
+  /** 同時に存在できる部屋数の上限。Infinity で無制限 */
+  maxRooms: number;
 }
-export const DEFAULT_LIMITS: Limits = { maxImageBytes: 20 * 1024 * 1024, maxRoomImageBytes: 200 * 1024 * 1024 };
+export const DEFAULT_LIMITS: Limits = {
+  maxImageBytes: 20 * 1024 * 1024,
+  maxRoomImageBytes: 200 * 1024 * 1024,
+  maxTotalImageBytes: Number.POSITIVE_INFINITY,
+  maxRooms: Number.POSITIVE_INFINITY,
+};
+export const DEFAULT_SELF_HOST_URL = 'https://github.com/iyokan-royith/iyokan-trpg-session-platform';
+
+const mib = (n: number) => `${Math.round((n / 1024 / 1024) * 10) / 10} MiB`;
 export const DEFAULT_IDLE_TTL_MS = 30 * 60 * 1000;
 
 export interface RegistryDeps {
@@ -51,11 +63,15 @@ export interface RegistryDeps {
   clock: Clock;
   idleTtlMs?: number;
   limits?: Partial<Limits>;
+  /** 満室・容量超過のエラー文に載せる、セルフデプロイの案内先 */
+  selfHostUrl?: string;
   /** ID（room id / participant id / message id…）と招待トークンの生成。テストで差し替え可 */
   randomId?: () => string;
   randomToken?: () => string;
   log?: (msg: string, err?: unknown) => void;
 }
+
+export const imageTooLargeMessage = (max: number) => `画像が大きすぎます（1 枚 ${mib(max)} まで）。`;
 
 const b64 = (n: number) => randomBytes(n).toString('base64url');
 
@@ -206,13 +222,14 @@ export class ServerRoom {
   putImage(bytes: Buffer, mime: string): ImageMeta {
     const { maxImageBytes, maxRoomImageBytes } = this.reg.limits;
     if (bytes.length === 0) throw new RoomError('BAD_REQUEST', 'empty image');
-    if (bytes.length > maxImageBytes) throw new RoomError('PAYLOAD_TOO_LARGE', `image exceeds ${maxImageBytes} bytes`);
+    if (bytes.length > maxImageBytes) throw new RoomError('PAYLOAD_TOO_LARGE', imageTooLargeMessage(maxImageBytes));
     const hash = createHash('sha256').update(bytes).digest('hex');
     const meta: ImageMeta = { hash, mime, size: bytes.length };
     if (!this.images.has(hash)) {
       if (this.imageBytes + bytes.length > maxRoomImageBytes) {
-        throw new RoomError('PAYLOAD_TOO_LARGE', `room image storage exceeds ${maxRoomImageBytes} bytes`);
+        throw new RoomError('PAYLOAD_TOO_LARGE', `この部屋の画像の合計が上限（${mib(maxRoomImageBytes)}）を超えます。使っていない画像は部屋に残るため、新しい部屋を作り直してください。`);
       }
+      this.reg.reserveImageBytes(bytes.length); // サーバ全体の上限（超えれば STORAGE_FULL）
       this.images.set(hash, { mime, bytes });
       this.imageBytes += bytes.length;
     }
@@ -293,9 +310,12 @@ export class RoomRegistry {
   private readonly randomId: () => string;
   private readonly randomToken: () => string;
   private readonly logger: (msg: string, err?: unknown) => void;
+  readonly selfHostUrl: string;
   private readonly rooms = new Map<string, ServerRoom>();
+  private totalImageBytes = 0;
 
   constructor(deps: RegistryDeps) {
+    this.selfHostUrl = deps.selfHostUrl ?? DEFAULT_SELF_HOST_URL;
     this.dice = deps.dice;
     this.scheduler = deps.scheduler;
     this.clock = deps.clock;
@@ -314,8 +334,25 @@ export class RoomRegistry {
     return this.rooms.size;
   }
 
-  /** 部屋を作り、3 種のトークンを発行する。system の存在確認は呼び出し側（HTTP 層）が済ませる */
+  /** 全部屋の画像の合計バイト数 */
+  get storedImageBytes(): number {
+    return this.totalImageBytes;
+  }
+
+  /** 画像を足す前にサーバ全体の上限を確かめて加算する。超えるなら STORAGE_FULL（加算しない） */
+  reserveImageBytes(n: number): void {
+    const max = this.limits.maxTotalImageBytes;
+    if (this.totalImageBytes + n > max) {
+      throw new RoomError('STORAGE_FULL', `サーバ全体の画像の保存容量がいっぱいです（上限 ${mib(max)}）。しばらくしてからやり直すか、セルフデプロイをご検討ください: ${this.selfHostUrl}`);
+    }
+    this.totalImageBytes += n;
+  }
+
+  /** 部屋を作り、3 種のトークンを発行する。system の存在確認は呼び出し側（HTTP 層）が済ませる。部屋数が上限なら SERVER_FULL */
   create(opts: { name?: string; system?: string }): ServerRoom {
+    if (this.rooms.size >= this.limits.maxRooms) {
+      throw new RoomError('SERVER_FULL', `この公開サーバは満室です（同時 ${this.limits.maxRooms} 部屋まで）。しばらくしてからやり直すか、セルフデプロイで自分のサーバを立ててください: ${this.selfHostUrl}`);
+    }
     let id = this.randomId();
     while (this.rooms.has(id)) id = this.randomId();
     const room = new Room(
@@ -337,6 +374,7 @@ export class RoomRegistry {
     const sr = this.rooms.get(id);
     if (!sr) return false;
     this.rooms.delete(id);
+    this.totalImageBytes -= sr.storedImageBytes; // sr.destroy が 0 に戻す前に引く
     sr.destroy(code, reason);
     return true;
   }

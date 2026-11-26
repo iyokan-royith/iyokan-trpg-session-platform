@@ -50,6 +50,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "エラー",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -450,6 +460,26 @@
             }
           },
           "413": {
+            "description": "エラー",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "エラー",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "エラー",
             "content": {
               "application/json": {
@@ -984,6 +1014,9 @@
           "CONFLICT",
           "NOT_DICE",
           "PAYLOAD_TOO_LARGE",
+          "UNSUPPORTED_IMAGE",
+          "SERVER_FULL",
+          "STORAGE_FULL",
           "INTERNAL"
         ]
       },

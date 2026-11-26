@@ -13,7 +13,8 @@ import { RoomError } from '../core/index.ts';
 import { CreateRoomRequestSchema, ENDPOINTS } from '../protocol/index.ts';
 import type { Endpoint, ErrorCode, Role } from '../protocol/index.ts';
 import { BcdiceRoller } from './bcdice.ts';
-import { CLOSE, RoomRegistry } from './registry.ts';
+import { sniffImageType } from './image-sniff.ts';
+import { CLOSE, RoomRegistry, imageTooLargeMessage } from './registry.ts';
 import type { Connection, DiceService, Limits, Scheduler, ServerRoom } from './registry.ts';
 
 export interface AppOptions {
@@ -26,6 +27,14 @@ export interface AppOptions {
   maxJsonBytes?: number;
   /** 単独クライアント（index.html）のパス。GET / と GET /index.html でだけ配る（存在しなければ配信しない） */
   clientFile?: string;
+  /** false なら clientFile があっても配らない（API のみ。/ は 404）。既定 true */
+  serveClient?: boolean;
+  /** 受け付ける画像の MIME。既定は protocol の 5 形式すべて */
+  allowedImageTypes?: readonly string[];
+  /** true なら宣言ではなく先頭バイトで形式を判定し、許可外・判定不能・宣言との不一致を拒否する。既定 false */
+  verifyImageContent?: boolean;
+  /** 満室・容量超過のエラー文に載せるセルフデプロイの案内先 */
+  selfHostUrl?: string;
   scheduler?: Scheduler;
   /** WS の死活確認間隔（ms）。0 で無効 */
   pingIntervalMs?: number;
@@ -46,6 +55,9 @@ const STATUS: Record<ErrorCode, number> = {
   CONFLICT: 409,
   NOT_DICE: 400,
   PAYLOAD_TOO_LARGE: 413,
+  UNSUPPORTED_IMAGE: 415,
+  SERVER_FULL: 503,
+  STORAGE_FULL: 503,
   INTERNAL: 500,
 };
 
@@ -81,11 +93,12 @@ function sendError(res: ServerResponse, code: ErrorCode, message: string, extra:
 }
 
 /** ボディを上限つきで読む。超過は PAYLOAD_TOO_LARGE */
-function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+function readBody(req: IncomingMessage, limit: number, tooLarge?: string): Promise<Buffer> {
+  const message = tooLarge ?? `body exceeds ${limit} bytes`;
   return new Promise((resolveBody, reject) => {
     const declared = Number(req.headers['content-length']);
     if (Number.isFinite(declared) && declared > limit) {
-      reject(new HttpError('PAYLOAD_TOO_LARGE', `body exceeds ${limit} bytes`));
+      reject(new HttpError('PAYLOAD_TOO_LARGE', message));
       return;
     }
     const chunks: Buffer[] = [];
@@ -96,7 +109,7 @@ function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
         chunks.length = 0;
         req.removeAllListeners('data');
         req.resume();
-        reject(new HttpError('PAYLOAD_TOO_LARGE', `body exceeds ${limit} bytes`));
+        reject(new HttpError('PAYLOAD_TOO_LARGE', message));
         return;
       }
       chunks.push(c);
@@ -166,12 +179,15 @@ export function createApp(opts: AppOptions = {}): App {
     clock: { now: () => Date.now() },
     ...(opts.idleTtlMs !== undefined ? { idleTtlMs: opts.idleTtlMs } : {}),
     ...(opts.limits ? { limits: opts.limits } : {}),
+    ...(opts.selfHostUrl !== undefined ? { selfHostUrl: opts.selfHostUrl } : {}),
     ...(opts.log ? { log: opts.log } : {}),
   });
   const log = opts.log ?? ((m: string, e?: unknown) => console.error(`[server] ${m}`, e));
   const maxJson = opts.maxJsonBytes ?? DEFAULT_MAX_JSON_BYTES;
+  const allowedImages = new Set((opts.allowedImageTypes ?? ENDPOINTS.find((e) => e.operationId === 'uploadImage')!.rawBody!.contentTypes).map((t) => t.toLowerCase()));
+  const verifyImage = opts.verifyImageContent ?? false;
   const wsMax = opts.wsMaxMessageBytes ?? DEFAULT_WS_MAX_MESSAGE_BYTES;
-  const clientFile = opts.clientFile && existsSync(opts.clientFile) && statSync(opts.clientFile).isFile() ? resolve(opts.clientFile) : undefined;
+  const clientFile = opts.serveClient !== false && opts.clientFile && existsSync(opts.clientFile) && statSync(opts.clientFile).isFile() ? resolve(opts.clientFile) : undefined;
 
   // ---- ハンドラ（キー = operationId。ENDPOINTS と 1 対 1 でなければ起動時に例外） ----
   const handlers: Record<string, Handler> = {
@@ -199,7 +215,17 @@ export function createApp(opts: AppOptions = {}): App {
       const mime = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
       const ep = ENDPOINTS.find((e) => e.operationId === 'uploadImage')!;
       if (!ep.rawBody!.contentTypes.includes(mime)) throw new HttpError('BAD_REQUEST', `unsupported Content-Type: ${mime || '(none)'}`);
-      const meta = room.putImage(body, mime);
+      let stored = mime;
+      if (verifyImage && body.length > 0) {
+        const real = sniffImageType(body);
+        if (!real) throw new HttpError('UNSUPPORTED_IMAGE', `画像として読み取れませんでした。${allowedLabel()}の画像を選んでください。`);
+        if (!allowedImages.has(real)) throw new HttpError('UNSUPPORTED_IMAGE', `この形式（${IMAGE_LABEL[real] ?? real}）の画像は使えません。${allowedLabel()}の画像を選んでください。`);
+        if (real !== mime) throw new HttpError('UNSUPPORTED_IMAGE', `ファイルの種類の申告（${IMAGE_LABEL[mime] ?? mime}）と中身（${IMAGE_LABEL[real] ?? real}）が一致しません。`);
+        stored = real;
+      } else if (!allowedImages.has(mime)) {
+        throw new HttpError('UNSUPPORTED_IMAGE', `この形式（${IMAGE_LABEL[mime] ?? mime}）の画像は使えません。${allowedLabel()}の画像を選んでください。`);
+      }
+      const meta = room.putImage(body, stored);
       sendJson(res, 200, meta);
     },
     getImage: ({ req, res, params, room }) => {
@@ -243,6 +269,9 @@ export function createApp(opts: AppOptions = {}): App {
     if (!ENDPOINTS.some((e) => e.operationId === id)) throw new Error(`handler without endpoint: ${id}`);
   }
 
+  const IMAGE_LABEL: Record<string, string> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/webp': 'WebP', 'image/svg+xml': 'SVG' };
+  const allowedLabel = () => [...allowedImages].map((t) => IMAGE_LABEL[t] ?? t).join('・');
+
   function bodyLimit(ep: Endpoint): number {
     if (ep.rawBody) return registry.limits.maxImageBytes;
     return ep.operationId === 'createRoom' ? SMALL_JSON_BYTES : maxJson;
@@ -285,7 +314,7 @@ export function createApp(opts: AppOptions = {}): App {
         if (!role) throw new HttpError('UNAUTHORIZED', 'missing or invalid token');
         if (!c.ep.auth.includes(role)) throw new HttpError('FORBIDDEN', `${role} cannot ${c.ep.operationId}`);
       }
-      const body = c.ep.body || c.ep.rawBody ? await readBody(req, bodyLimit(c.ep)) : Buffer.alloc(0);
+      const body = c.ep.body || c.ep.rawBody ? await readBody(req, bodyLimit(c.ep), c.ep.rawBody ? imageTooLargeMessage(registry.limits.maxImageBytes) : undefined) : Buffer.alloc(0);
       await c.handler({ req, res, url, params, room: room as ServerRoom, role: role as Role, body });
       return;
     }

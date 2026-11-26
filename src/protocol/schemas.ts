@@ -231,6 +231,12 @@ export const ErrorCodeSchema = z
     'CONFLICT',
     'NOT_DICE',
     'PAYLOAD_TOO_LARGE',
+    /** 画像の形式が許可されていない・中身が宣言と違う・判定できない（415） */
+    'UNSUPPORTED_IMAGE',
+    /** 同時に存在できる部屋数の上限（公開サーバの満室。503） */
+    'SERVER_FULL',
+    /** サーバ全体の画像保存量の上限（503） */
+    'STORAGE_FULL',
     'INTERNAL',
   ])
   .meta({ id: 'ErrorCode' });

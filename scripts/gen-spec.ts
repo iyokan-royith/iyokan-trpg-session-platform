@@ -96,6 +96,8 @@ function buildOpenApiRaw(): Json {
     const err = { description: 'エラー', content: { 'application/json': { schema: { $ref: `${refPrefix}ErrorResponse` } } } };
     const codes = ep.auth === 'none' ? ['400'] : ['400', '401', '403', '404'];
     if (ep.body || ep.rawBody) codes.push('413');
+    if (ep.operationId === 'createRoom') codes.push('503'); // SERVER_FULL
+    if (ep.operationId === 'uploadImage') codes.push('415', '503'); // UNSUPPORTED_IMAGE / STORAGE_FULL
     for (const code of codes) responses[code] = err;
     op.responses = responses;
     const p = (paths[ep.path] ??= {}) as Json;

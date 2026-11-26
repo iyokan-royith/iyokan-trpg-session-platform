@@ -1,42 +1,47 @@
 /**
- * エントリ。`npm start`。環境変数:
- * PORT(8787) HOST(0.0.0.0) ROOM_IDLE_TTL_MS(1800000) MAX_IMAGE_BYTES(20MiB) MAX_ROOM_IMAGE_BYTES(200MiB)
- * WS_MAX_MESSAGE_BYTES(1MiB) MAX_JSON_BYTES(16MiB) CLIENT_FILE(clients/standalone/index.html)
+ * エントリ。`npm start`。設定の解決は config.ts（SERVER_PROFILE で既定値を選び、個別の環境変数で上書き。不正値は起動時にエラー）。
+ *
+ * 環境変数                    意味                                         selfhost 既定                    public 既定
+ * SERVER_PROFILE             既定値の組（selfhost | public）               selfhost                         -
+ * PORT                       待ち受けポート                                8787                             8787
+ * HOST                       待ち受けアドレス                              0.0.0.0                          0.0.0.0
+ * ROOM_IDLE_TTL_MS           誰も居ない部屋を消すまで（ms）                1800000（30 分）                 1800000
+ * MAX_IMAGE_BYTES            画像 1 枚の上限（バイト）                     20 MiB                           10 MiB
+ * MAX_ROOM_IMAGE_BYTES       1 部屋の画像合計の上限（バイト）              200 MiB                          100 MiB
+ * MAX_TOTAL_IMAGE_BYTES      全部屋の画像合計の上限（バイト。0=無制限）    0（無制限）                      1288490188（1.2GiB の切り捨て）
+ * MAX_ROOMS                  同時に存在できる部屋数（0=無制限）            0（無制限）                      20
+ * ALLOWED_IMAGE_TYPES        受け付ける画像の MIME（カンマ区切り）         image/png,image/jpeg,image/gif,  image/webp,image/jpeg
+ *                                                                          image/webp,image/svg+xml        （image/svg+xml は public では指定不可）
+ * VERIFY_IMAGE_CONTENT       先頭バイトで形式を判定し、許可外・判定不能・  false（宣言の Content-Type を信じる） true（false にできない）
+ *                            宣言との不一致を拒否する
+ * SERVE_CLIENT               / と /index.html でクライアントを配るか       true                             false（API のみ。/ は 404）
+ * CLIENT_FILE                配るクライアントのパス                        clients/standalone/index.html    同左（SERVE_CLIENT=true のときだけ使う）
+ * SELF_HOST_URL              満室・容量超過のエラー文に載せる案内先 URL    https://github.com/iyokan-royith/iyokan-trpg-session-platform（両方同じ）
+ * WS_MAX_MESSAGE_BYTES       WS の 1 メッセージ上限                        1 MiB                            1 MiB
+ * MAX_JSON_BYTES             JSON ボディの上限（PUT /state）               16 MiB                           16 MiB
+ *
+ * 満室は 503 SERVER_FULL、全体の画像容量超過は 503 STORAGE_FULL、形式の拒否は 415 UNSUPPORTED_IMAGE（いずれも日本語の message つき）。
  */
 import { networkInterfaces } from 'node:os';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createApp } from './http.ts';
+import { appOptionsFromConfig, resolveConfig } from './config.ts';
 
-function intEnv(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined || raw === '') return fallback;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < 0) throw new Error(`${name} must be a non-negative integer (got "${raw}")`);
-  return n;
-}
+const cfg = resolveConfig();
+const port = cfg.port;
+const host = cfg.host;
+const clientFile = cfg.clientFile;
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const port = intEnv('PORT', 8787);
-const host = process.env.HOST || '0.0.0.0';
-const clientFile = process.env.CLIENT_FILE || resolve(root, 'clients', 'standalone', 'index.html');
-
-const app = createApp({
-  idleTtlMs: intEnv('ROOM_IDLE_TTL_MS', 30 * 60 * 1000),
-  limits: {
-    maxImageBytes: intEnv('MAX_IMAGE_BYTES', 20 * 1024 * 1024),
-    maxRoomImageBytes: intEnv('MAX_ROOM_IMAGE_BYTES', 200 * 1024 * 1024),
-  },
-  wsMaxMessageBytes: intEnv('WS_MAX_MESSAGE_BYTES', 1024 * 1024),
-  maxJsonBytes: intEnv('MAX_JSON_BYTES', 16 * 1024 * 1024),
-  clientFile,
-});
+const app = createApp(appOptionsFromConfig(cfg));
 
 const actual = await app.listen(port, host);
-console.log(`listening on ${host}:${actual} (idle TTL ${app.registry.idleTtlMs} ms, client: ${clientFile})`);
-// 0.0.0.0 / :: は「全インターフェースで待ち受ける」意味で、ブラウザの接続先には使えない。開ける URL を列挙する。
-for (const url of reachableUrls(host, actual)) console.log(`  open: ${url}`);
-console.log('  上の open: の URL をブラウザで開くと単独クライアント（clients/standalone/index.html）が出ます。招待リンクは開いたページのアドレスで作られます。他の PC から入る人がいるなら、localhost ではなく LAN/VPN のアドレスで部屋を作ってください。');
+console.log(`listening on ${host}:${actual} (profile ${cfg.profile}, idle TTL ${app.registry.idleTtlMs} ms, client: ${cfg.serveClient ? clientFile : '(API only)'})`);
+if (cfg.serveClient) {
+  // 0.0.0.0 / :: は「全インターフェースで待ち受ける」意味で、ブラウザの接続先には使えない。開ける URL を列挙する。
+  for (const url of reachableUrls(host, actual)) console.log(`  open: ${url}`);
+  console.log('  上の open: の URL をブラウザで開くと単独クライアント（clients/standalone/index.html）が出ます。招待リンクは開いたページのアドレスで作られます。他の PC から入る人がいるなら、localhost ではなく LAN/VPN のアドレスで部屋を作ってください。');
+} else {
+  console.log('  API のみ（クライアントは配りません）。');
+}
 
 function reachableUrls(bindHost: string, p: number): string[] {
   const wildcard = bindHost === '0.0.0.0' || bindHost === '::';

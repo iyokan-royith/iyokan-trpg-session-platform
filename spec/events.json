@@ -789,6 +789,9 @@
         "CONFLICT",
         "NOT_DICE",
         "PAYLOAD_TOO_LARGE",
+        "UNSUPPORTED_IMAGE",
+        "SERVER_FULL",
+        "STORAGE_FULL",
         "INTERNAL"
       ]
     },
