@@ -32,7 +32,11 @@ export const CLOSE = {
   UNAUTHORIZED: 4401,
   /** 部屋が存在しない */
   ROOM_NOT_FOUND: 4404,
-  /** 部屋が寿命（ROOM_IDLE_TTL_MS）で破棄された */
+  /**
+   * 部屋が破棄された。reason 文字列で理由を区別する:
+   * "room destroyed (idle)" = 空になって ROOM_IDLE_TTL_MS 経過 / "room destroyed (expired)" = 作成から ROOM_MAX_LIFETIME_MS /
+   * "room destroyed (admin)" = 運営者の削除 / "room destroyed" = その他（registry.destroy の既定）
+   */
   ROOM_DESTROYED: 4410,
 } as const;
 
@@ -56,12 +60,18 @@ export const DEFAULT_SELF_HOST_URL = 'https://github.com/iyokan-royith/iyokan-tr
 
 const mib = (n: number) => `${Math.round((n / 1024 / 1024) * 10) / 10} MiB`;
 export const DEFAULT_IDLE_TTL_MS = 30 * 60 * 1000;
+/** 終了予告の既定（終了の 30 分前） */
+export const DEFAULT_EXPIRY_WARNING_MS = 30 * 60 * 1000;
 
 export interface RegistryDeps {
   dice: DiceService;
   scheduler: Scheduler;
   clock: Clock;
   idleTtlMs?: number;
+  /** 作成からの強制終了までの時間（ms）。0 または省略 = 無期限 */
+  maxLifetimeMs?: number;
+  /** 強制終了の何 ms 前に room.expiring を配るか（既定 30 分。maxLifetimeMs が 0 なら使わない）。寿命より長ければ作成直後に配る */
+  expiryWarningMs?: number;
   limits?: Partial<Limits>;
   /** 満室・容量超過のエラー文に載せる、セルフデプロイの案内先 */
   selfHostUrl?: string;
@@ -91,6 +101,10 @@ export class ServerRoom {
   private readonly images = new Map<string, { mime: string; bytes: Buffer }>();
   private imageBytes = 0;
   private idleTimer: unknown;
+  private lifetimeTimer: unknown;
+  private warningTimer: unknown;
+  /** 強制終了の時刻（epoch ms）。無期限なら undefined */
+  readonly expiresAt: number | undefined;
   private chain: Promise<unknown> = Promise.resolve();
   private destroyed = false;
 
@@ -101,6 +115,7 @@ export class ServerRoom {
     this.id = id;
     this.room = room;
     this.tokens = tokens;
+    this.expiresAt = reg.maxLifetimeMs > 0 ? reg.now() + reg.maxLifetimeMs : undefined;
   }
 
   get isDestroyed(): boolean {
@@ -143,7 +158,7 @@ export class ServerRoom {
     const name = opts.name?.trim() || (prev && prev.role === role ? prev.name : '') || DEFAULT_NAMES[role];
     const { participant, events, snapshot } = this.room.join({ role, name, ...(id ? { id } : {}) });
     this.conns.set(conn, participant.id);
-    this.sendTo(conn, snapshot);
+    this.sendTo(conn, this.expiresAt !== undefined ? { ...snapshot, expiresAt: this.expiresAt } : snapshot);
     for (const e of events) this.broadcast(e, conn);
   }
 
@@ -262,11 +277,34 @@ export class ServerRoom {
     this.idleTimer = undefined;
   }
 
+  /** 作成直後に呼ぶ: 強制終了と終了予告のタイマーを張る（無期限なら何もしない） */
+  startLifetime(): void {
+    const max = this.reg.maxLifetimeMs;
+    if (this.expiresAt === undefined) return;
+    const expiresAt = this.expiresAt;
+    this.lifetimeTimer = this.reg.scheduler.setTimeout(() => {
+      this.lifetimeTimer = undefined;
+      this.reg.destroy(this.id, CLOSE.ROOM_DESTROYED, 'room destroyed (expired)');
+    }, max);
+    const warnAfter = Math.max(0, max - this.reg.expiryWarningMs);
+    this.warningTimer = this.reg.scheduler.setTimeout(() => {
+      this.warningTimer = undefined;
+      void this.enqueue(() => {
+        if (this.destroyed) return;
+        for (const e of this.room.announce({ type: 'room.expiring', expiresAt })) this.broadcast(e);
+      }).catch((e) => this.reg.log('expiry warning failed', e));
+    }, warnAfter);
+  }
+
   /** 破棄: タイマー停止・全接続を close・画像を解放 */
   destroy(code: number, reason: string): void {
     if (this.destroyed) return;
     this.destroyed = true;
     this.cancelIdle();
+    if (this.lifetimeTimer !== undefined) this.reg.scheduler.clearTimeout(this.lifetimeTimer);
+    if (this.warningTimer !== undefined) this.reg.scheduler.clearTimeout(this.warningTimer);
+    this.lifetimeTimer = undefined;
+    this.warningTimer = undefined;
     const conns = [...this.conns.keys()];
     this.conns.clear();
     for (const c of conns) {
@@ -306,6 +344,8 @@ export class RoomRegistry {
   readonly scheduler: Scheduler;
   readonly limits: Limits;
   readonly idleTtlMs: number;
+  readonly maxLifetimeMs: number;
+  readonly expiryWarningMs: number;
   private readonly clock: Clock;
   private readonly randomId: () => string;
   private readonly randomToken: () => string;
@@ -320,10 +360,16 @@ export class RoomRegistry {
     this.scheduler = deps.scheduler;
     this.clock = deps.clock;
     this.idleTtlMs = deps.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
+    this.maxLifetimeMs = deps.maxLifetimeMs ?? 0;
+    this.expiryWarningMs = deps.expiryWarningMs ?? DEFAULT_EXPIRY_WARNING_MS;
     this.limits = { ...DEFAULT_LIMITS, ...deps.limits };
     this.randomId = deps.randomId ?? (() => b64(9));
     this.randomToken = deps.randomToken ?? (() => b64(24));
     this.logger = deps.log ?? ((m, e) => console.error(`[registry] ${m}`, e));
+  }
+
+  now(): number {
+    return this.clock.now();
   }
 
   log(msg: string, err?: unknown): void {
@@ -363,6 +409,7 @@ export class RoomRegistry {
     const sr = new ServerRoom(this, id, room, tokens);
     this.rooms.set(id, sr);
     sr.startIdleTimer(); // 作成後に誰も来ない部屋も同じ寿命
+    sr.startLifetime();
     return sr;
   }
 

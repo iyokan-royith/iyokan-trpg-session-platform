@@ -6,7 +6,9 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENDPOINTS } from '../protocol/index.ts';
+import { MIN_ADMIN_KEY_LENGTH } from './http.ts';
 import type { AppOptions } from './http.ts';
+import type { RateLimitSpec } from './rate-limit.ts';
 import { DEFAULT_SELF_HOST_URL } from './registry.ts';
 
 export type ServerProfile = 'selfhost' | 'public';
@@ -16,6 +18,16 @@ export interface ServerConfig {
   port: number;
   host: string;
   idleTtlMs: number;
+  /** 作成からの強制終了（ms）。0 = 無期限 */
+  maxLifetimeMs: number;
+  /** 強制終了の何 ms 前に room.expiring を配るか */
+  expiryWarningMs: number;
+  /** 管理鍵（DELETE /api/admin/rooms/{roomId}）。未設定なら管理操作は無効（404）。ログに出さない */
+  adminKey?: string;
+  /** 利用者 IP を信じる前段のヘッダ名（小文字）。未設定 = 接続元アドレスだけを使う */
+  clientIpHeader?: string;
+  /** IP ごとのレート制限（max = 0 で無効） */
+  rateLimits: { roomCreate: RateLimitSpec; wsConnect: RateLimitSpec; imageUpload: RateLimitSpec };
   limits: {
     maxImageBytes: number;
     maxRoomImageBytes: number;
@@ -39,7 +51,16 @@ const GiB = 1024 * MiB;
 /** アップロードを受けられる形式（protocol の定義と同じ） */
 export const KNOWN_IMAGE_TYPES: readonly string[] = ENDPOINTS.find((e) => e.operationId === 'uploadImage')!.rawBody!.contentTypes;
 
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+/** setTimeout が扱える最大（約 24.8 日） */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
 interface ProfileDefaults {
+  idleTtlMs: number;
+  /** 0 = 無期限 */
+  maxLifetimeMs: number;
+  rateLimits: { roomCreate: RateLimitSpec; wsConnect: RateLimitSpec; imageUpload: RateLimitSpec };
   maxImageBytes: number;
   maxRoomImageBytes: number;
   /** 0 = 無制限 */
@@ -54,6 +75,14 @@ interface ProfileDefaults {
 export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
   // 従来の挙動（制限なし・今の形式・/ でクライアントを配る）
   selfhost: {
+    idleTtlMs: 30 * MINUTE,
+    maxLifetimeMs: 0,
+    // レート制限は無効（max 0）。窓の値は有効化したときの目安
+    rateLimits: {
+      roomCreate: { max: 0, windowMs: HOUR },
+      wsConnect: { max: 0, windowMs: 10 * MINUTE },
+      imageUpload: { max: 0, windowMs: 10 * MINUTE },
+    },
     maxImageBytes: 20 * MiB,
     maxRoomImageBytes: 200 * MiB,
     maxTotalImageBytes: 0,
@@ -64,6 +93,14 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
   },
   // 試用の公開サーバ（VPS 2GB 1 台）
   public: {
+    idleTtlMs: 10 * MINUTE,
+    maxLifetimeMs: 24 * HOUR,
+    // 値の理由は PROGRESS.md「B1b の結果」。1 卓（同じ回線に数人）の普通の遊び方では当たらない水準
+    rateLimits: {
+      roomCreate: { max: 10, windowMs: HOUR },
+      wsConnect: { max: 120, windowMs: 10 * MINUTE },
+      imageUpload: { max: 120, windowMs: 10 * MINUTE },
+    },
     maxImageBytes: 10 * MiB,
     maxRoomImageBytes: 100 * MiB,
     maxTotalImageBytes: Math.floor(1.2 * GiB),
@@ -127,6 +164,28 @@ function urlEnv(env: Env, name: string, fallback: string): string {
   return v;
 }
 
+function rateEnv(env: Env, prefix: string, d: RateLimitSpec): RateLimitSpec {
+  const max = intEnv(env, `${prefix}_MAX`, d.max);
+  const windowMs = intEnv(env, `${prefix}_WINDOW_MS`, d.windowMs, MAX_TIMER_MS);
+  if (max > 0 && windowMs === 0) throw new Error(`${prefix}_WINDOW_MS must be > 0 when ${prefix}_MAX > 0`);
+  return { max, windowMs };
+}
+
+function headerNameEnv(env: Env, name: string): string | undefined {
+  const v = raw(env, name)?.trim();
+  if (v === undefined) return undefined;
+  if (!/^[A-Za-z0-9-]+$/.test(v)) throw new Error(`${name} must be an HTTP header name such as x-real-ip (got "${v}")`);
+  return v.toLowerCase();
+}
+
+/** 管理鍵。値そのものはエラー文に入れない */
+function adminKeyEnv(env: Env): string | undefined {
+  const v = raw(env, 'ADMIN_KEY');
+  if (v === undefined) return undefined;
+  if (v.length < MIN_ADMIN_KEY_LENGTH) throw new Error(`ADMIN_KEY must be at least ${MIN_ADMIN_KEY_LENGTH} characters (got ${v.length}). 例: openssl rand -base64 48`);
+  return v;
+}
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 export function resolveConfig(env: Env = process.env): ServerConfig {
@@ -144,13 +203,24 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
 
   const maxImageBytes = intEnv(env, 'MAX_IMAGE_BYTES', d.maxImageBytes);
   const maxRoomImageBytes = intEnv(env, 'MAX_ROOM_IMAGE_BYTES', d.maxRoomImageBytes);
+  const adminKey = adminKeyEnv(env);
+  const clientIpHeader = headerNameEnv(env, 'CLIENT_IP_HEADER');
   const unlimited = (n: number) => (n === 0 ? Number.POSITIVE_INFINITY : n);
 
   return {
     profile,
     port: intEnv(env, 'PORT', 8787, 65535),
     host: raw(env, 'HOST') ?? '0.0.0.0',
-    idleTtlMs: intEnv(env, 'ROOM_IDLE_TTL_MS', 30 * 60 * 1000),
+    idleTtlMs: intEnv(env, 'ROOM_IDLE_TTL_MS', d.idleTtlMs, MAX_TIMER_MS),
+    maxLifetimeMs: intEnv(env, 'ROOM_MAX_LIFETIME_MS', d.maxLifetimeMs, MAX_TIMER_MS),
+    expiryWarningMs: intEnv(env, 'ROOM_EXPIRY_WARNING_MS', 30 * MINUTE, MAX_TIMER_MS),
+    ...(adminKey !== undefined ? { adminKey } : {}),
+    ...(clientIpHeader !== undefined ? { clientIpHeader } : {}),
+    rateLimits: {
+      roomCreate: rateEnv(env, 'RATE_LIMIT_ROOM_CREATE', d.rateLimits.roomCreate),
+      wsConnect: rateEnv(env, 'RATE_LIMIT_WS_CONNECT', d.rateLimits.wsConnect),
+      imageUpload: rateEnv(env, 'RATE_LIMIT_IMAGE_UPLOAD', d.rateLimits.imageUpload),
+    },
     limits: {
       maxImageBytes,
       maxRoomImageBytes,
@@ -171,6 +241,11 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
 export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
   return {
     idleTtlMs: cfg.idleTtlMs,
+    maxLifetimeMs: cfg.maxLifetimeMs,
+    expiryWarningMs: cfg.expiryWarningMs,
+    ...(cfg.adminKey !== undefined ? { adminKey: cfg.adminKey } : {}),
+    ...(cfg.clientIpHeader !== undefined ? { clientIpHeader: cfg.clientIpHeader } : {}),
+    rateLimits: cfg.rateLimits,
     limits: cfg.limits,
     wsMaxMessageBytes: cfg.wsMaxMessageBytes,
     maxJsonBytes: cfg.maxJsonBytes,
@@ -180,4 +255,15 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
     verifyImageContent: cfg.verifyImageContent,
     selfHostUrl: cfg.selfHostUrl,
   };
+}
+
+/** 起動時に 1 行ずつ出す警告（エラーではないが運用上の注意）。鍵の値は含めない */
+export function configWarnings(cfg: ServerConfig): string[] {
+  const w: string[] = [];
+  if (cfg.profile === 'public' && cfg.adminKey === undefined) w.push('警告: ADMIN_KEY が未設定です。管理削除（DELETE /api/admin/rooms/{roomId}）は無効です。');
+  const limited = cfg.rateLimits.roomCreate.max > 0 || cfg.rateLimits.wsConnect.max > 0 || cfg.rateLimits.imageUpload.max > 0;
+  if (cfg.profile === 'public' && limited && cfg.clientIpHeader === undefined) {
+    w.push('警告: CLIENT_IP_HEADER が未設定です。プロキシ（CDN 等）の後ろでは全員が同じ IP として数えられます（例: CLIENT_IP_HEADER=x-real-ip）。');
+  }
+  return w;
 }

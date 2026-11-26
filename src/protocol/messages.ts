@@ -112,6 +112,12 @@ export const RoomEventSchema = z
     ev('participant.left', { id: Id }),
     ev('participant.updated', { participant: ParticipantSchema }),
     ev('state.replaced', { state: RoomStateSchema }),
+    ev('room.expiring', { expiresAt: z.number().int() }).meta({
+      description:
+        '部屋の強制終了（作成から ROOM_MAX_LIFETIME_MS）の予告。終了の ROOM_EXPIRY_WARNING_MS 前に、接続中の全員へ 1 回配る。' +
+        'expiresAt = 終了時刻（epoch ms）。その時刻に WS は close 4410（reason "room destroyed (expired)"）で閉じ、部屋は消える。' +
+        '状態（state）には載らない。予告より後に入った人は snapshot.expiresAt・GET /api/rooms/{roomId} の expiresAt で終了時刻を知る',
+    }),
   ])
   .meta({ id: 'RoomEvent', description: '更新系イベントは更新後の完全なオブジェクトを運ぶ（クライアントは差し替えるだけでよい）' });
 export type RoomEvent = z.infer<typeof RoomEventSchema>;
@@ -123,6 +129,8 @@ export const SnapshotMessageSchema = z
     state: RoomStateSchema,
     self: ParticipantSchema,
     participants: z.array(ParticipantSchema),
+    /** 部屋の強制終了時刻（epoch ms）。期限の無いサーバ（ROOM_MAX_LIFETIME_MS=0。セルフデプロイの既定）では無い */
+    expiresAt: z.number().int().optional(),
   })
   .meta({ id: 'SnapshotMessage', description: '接続直後に 1 回。以降の event の seq は snapshot.seq + 1 から連番' });
 

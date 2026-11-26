@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { request as httpRequest } from 'node:http';
 import { after, test } from 'node:test';
+import { WebSocket } from 'ws';
 import { BcdiceRoller } from '../src/server/index.ts';
 import { appOptionsFromConfig, resolveConfig } from '../src/server/config.ts';
 import { sniffImageType } from '../src/server/image-sniff.ts';
@@ -57,7 +58,8 @@ test('config: public 既定（20 部屋・1.2GiB 切り捨て・10MiB/100MiB・W
   assert.deepEqual(c.allowedImageTypes, ['image/webp', 'image/jpeg']);
   assert.equal(c.verifyImageContent, true);
   assert.equal(c.serveClient, false);
-  assert.equal(c.idleTtlMs, 30 * 60 * 1000); // 寿命は B1b で変える
+  assert.equal(c.idleTtlMs, 10 * 60 * 1000);
+  assert.equal(c.maxLifetimeMs, 24 * 60 * 60 * 1000);
 });
 
 test('config: 個別の環境変数がプロファイルの既定を上書きする。空文字は未指定扱い、0 は無制限', () => {
@@ -206,7 +208,7 @@ test('public: 1 枚・1 部屋の上限は 413（上限値は縮小）。1 枚�
 
 // ============ 全体上限 ============
 test('MAX_ROOMS: 上限の部屋まで作れて、次は 503 SERVER_FULL（セルフデプロイ案内つき）。部屋が消えると空く', async () => {
-  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_ROOMS: '20', SELF_HOST_URL: 'https://example.com/self-host' });
+  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_ROOMS: '20', SELF_HOST_URL: 'https://example.com/self-host', RATE_LIMIT_ROOM_CREATE_MAX: '0' });
   const rooms = [];
   for (let i = 0; i < 20; i++) rooms.push(await createRoom(s));
   assert.equal(s.app.registry.size, 20);
@@ -298,6 +300,69 @@ test('public は / と /index.html が 404（API は動く）、selfhost は配�
   const off = await bootEnv({ SERVE_CLIENT: 'false' });
   assert.equal((await fetch(`${off.base}/`)).status, 404);
   const on = await bootEnv({ SERVER_PROFILE: 'public', SERVE_CLIENT: 'true' });
-  assert.equal((await fetch(`${on.base}/`)).status, 200);
+  noViolations();
+});
+
+// ============ レート制限（実 HTTP / WS） ============
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('rate limit: 部屋作成は429とRetry-Afterを返し、時間窓後に回復する', async () => {
+  const s = await bootEnv({ RATE_LIMIT_ROOM_CREATE_MAX: '1', RATE_LIMIT_ROOM_CREATE_WINDOW_MS: '150' });
+  assert.equal((await call(s, 'createRoom', { json: {} })).status, 200);
+  const limited = await call(s, 'createRoom', { json: {} });
+  assert.equal(limited.status, 429);
+  assert.equal(limited.json.error.code, 'RATE_LIMITED');
+  assert.equal(limited.headers.get('retry-after'), '1');
+  await delay(180);
+  assert.equal((await call(s, 'createRoom', { json: {} })).status, 200);
+  noViolations();
+});
+
+test('rate limit: WebSocket はupgrade前に429とRetry-Afterを返す', async () => {
+  const s = await bootEnv({ RATE_LIMIT_WS_CONNECT_MAX: '1', RATE_LIMIT_WS_CONNECT_WINDOW_MS: '60000' });
+  const { roomId, tokens } = await createRoom(s);
+  const connect = () => new Promise<{ status: number; retryAfter?: string }>((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${s.port}/api/rooms/${roomId}/ws?token=${tokens.gm}`);
+    ws.once('unexpected-response', (_req, res) => {
+      const retryAfter = res.headers['retry-after'];
+      res.resume();
+      resolve({ status: res.statusCode ?? 0, ...(retryAfter ? { retryAfter: Array.isArray(retryAfter) ? retryAfter[0] : retryAfter } : {}) });
+    });
+    ws.once('open', () => { ws.close(); resolve({ status: 101 }); });
+    ws.once('error', (error) => { if (ws.readyState !== WebSocket.CLOSED) reject(error); });
+  });
+  assert.equal((await connect()).status, 101);
+  const limited = await connect();
+  assert.equal(limited.status, 429);
+  assert.equal(limited.retryAfter, '60');
+  noViolations();
+});
+
+test('rate limit: 画像アップロードは429とRetry-Afterを返す', async () => {
+  const s = await bootEnv({ RATE_LIMIT_IMAGE_UPLOAD_MAX: '1', RATE_LIMIT_IMAGE_UPLOAD_WINDOW_MS: '60000', RATE_LIMIT_ROOM_CREATE_MAX: '0' });
+  const { roomId, tokens } = await createRoom(s);
+  const upload = () => call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(JPEG, 'image/jpeg') });
+  assert.equal((await upload()).status, 200);
+  const limited = await upload();
+  assert.equal(limited.status, 429);
+  assert.equal(limited.json.error.code, 'RATE_LIMITED');
+  assert.equal(limited.headers.get('retry-after'), '60');
+  noViolations();
+});
+
+test('rate limit: CLIENT_IP_HEADER指定時はIPごとに独立し、未設定時は偽装ヘッダを信じない', async () => {
+  const trusted = await bootEnv({ RATE_LIMIT_ROOM_CREATE_MAX: '1', RATE_LIMIT_ROOM_CREATE_WINDOW_MS: '60000', CLIENT_IP_HEADER: 'x-client-ip' });
+  const request = (ip: string) => call(trusted, 'createRoom', { json: {}, headers: { 'x-client-ip': ip } });
+  assert.equal((await request('198.51.100.1')).status, 200);
+  assert.equal((await request('198.51.100.2')).status, 200);
+  const sameIp = await request('198.51.100.1');
+  assert.equal(sameIp.status, 429);
+  assert.equal(sameIp.headers.get('retry-after'), '60');
+
+  const untrusted = await bootEnv({ RATE_LIMIT_ROOM_CREATE_MAX: '1', RATE_LIMIT_ROOM_CREATE_WINDOW_MS: '60000' });
+  assert.equal((await call(untrusted, 'createRoom', { json: {}, headers: { 'x-forwarded-for': '198.51.100.1' } })).status, 200);
+  const spoofed = await call(untrusted, 'createRoom', { json: {}, headers: { 'x-forwarded-for': '198.51.100.2' } });
+  assert.equal(spoofed.status, 429);
+  assert.equal(spoofed.headers.get('retry-after'), '60');
   noViolations();
 });

@@ -24,9 +24,10 @@
  */
 import { networkInterfaces } from 'node:os';
 import { createApp } from './http.ts';
-import { appOptionsFromConfig, resolveConfig } from './config.ts';
+import { appOptionsFromConfig, configWarnings, resolveConfig } from './config.ts';
 
 const cfg = resolveConfig();
+for (const warning of configWarnings(cfg)) console.warn(warning);
 const port = cfg.port;
 const host = cfg.host;
 const clientFile = cfg.clientFile;

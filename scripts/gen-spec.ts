@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { ClientMessageSchema, ENDPOINTS, ErrorResponseSchema, PROTOCOL_VERSION, ServerMessageSchema } from '../src/protocol/index.ts';
+import { ClientMessageSchema, ENDPOINTS, ErrorResponseSchema, PROTOCOL_VERSION, SPEC_VERSION, ServerMessageSchema } from '../src/protocol/index.ts';
 import type { Endpoint } from '../src/protocol/index.ts';
 
 type Json = Record<string, unknown>;
@@ -63,7 +63,9 @@ function buildOpenApiRaw(): Json {
       required: true,
       schema: name === 'hash' ? { type: 'string', pattern: '^[0-9a-f]{64}$' } : { type: 'string' },
     }));
-    if (ep.auth !== 'none') {
+    if (ep.auth === 'admin') {
+      op.security = [{ adminKey: [] }];
+    } else if (ep.auth !== 'none') {
       if (!ep.upgrade) {
         parameters.push({ name: 'token', in: 'query', required: false, schema: { type: 'string' }, description: 'Bearer の代替（GET のみ。OBS・img タグ用）' });
       }
@@ -94,11 +96,22 @@ function buildOpenApiRaw(): Json {
     }
     if (ep.upgrade) responses['101'] = { description: 'Switching Protocols（WebSocket）' };
     const err = { description: 'エラー', content: { 'application/json': { schema: { $ref: `${refPrefix}ErrorResponse` } } } };
-    const codes = ep.auth === 'none' ? ['400'] : ['400', '401', '403', '404'];
+    const codes = ep.auth === 'none' ? ['400'] : ep.auth === 'admin' ? ['401', '404'] : ['400', '401', '403', '404'];
     if (ep.body || ep.rawBody) codes.push('413');
     if (ep.operationId === 'createRoom') codes.push('503'); // SERVER_FULL
     if (ep.operationId === 'uploadImage') codes.push('415', '503'); // UNSUPPORTED_IMAGE / STORAGE_FULL
-    for (const code of codes) responses[code] = err;
+    // 公開サーバの IP レート制限（RATE_LIMITED）。selfhost の既定では無効
+    if (['createRoom', 'uploadImage', 'connectWebSocket'].includes(ep.operationId)) codes.push('429');
+    for (const code of codes) {
+      responses[code] =
+        code === '429'
+          ? {
+              ...err,
+              description: 'IP ごとのレート制限（error.code = RATE_LIMITED）。Retry-After（秒）だけ待ってやり直す',
+              headers: { 'Retry-After': { description: '再試行までの秒数', schema: { type: 'integer', minimum: 1 } } },
+            }
+          : err;
+    }
     op.responses = responses;
     const p = (paths[ep.path] ??= {}) as Json;
     p[ep.method] = op;
@@ -110,15 +123,19 @@ function buildOpenApiRaw(): Json {
     openapi: '3.1.0',
     info: {
       title: 'trpg-session-platform API',
-      version: String(PROTOCOL_VERSION),
+      version: SPEC_VERSION,
       description:
+        `spec のバージョン ${SPEC_VERSION}。0.x の間（公開ベータ）は破壊的変更があり得る。変更点は CHANGELOG.md。\n` +
         '生成物（src/protocol から scripts/gen-spec.ts で生成。手で編集しない）。\n' +
         '秘匿性は無い: メッセージの secret / to はフラグであり、サーバは全員（観戦者含む）に配る。隠すのは UI の責任。\n' +
         'WebSocket（GET /api/rooms/{roomId}/ws?token=）のメッセージは spec/events.json を参照。',
     },
     paths,
     components: {
-      securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: '部屋の招待トークン（gm / pl / spectator）' } },
+      securitySchemes: {
+        bearer: { type: 'http', scheme: 'bearer', description: '部屋の招待トークン（gm / pl / spectator）' },
+        adminKey: { type: 'http', scheme: 'bearer', description: '運営者の管理鍵（サーバの環境変数 ADMIN_KEY）。部屋の招待トークンとは別。Authorization ヘッダのみ' },
+      },
       schemas,
     },
   };
@@ -133,8 +150,9 @@ export function buildEvents(): Json {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     title: 'trpg-session-platform WebSocket messages',
     description:
-      '生成物（手で編集しない）。接続: GET /api/rooms/{roomId}/ws?token=<token>。' +
+      `生成物（手で編集しない）。spec バージョン ${SPEC_VERSION}（0.x の間は破壊的変更があり得る）。接続: GET /api/rooms/{roomId}/ws?token=<token>。` +
       '接続直後に snapshot、以降は event（seq 連番）と reply（reqId 対応）。秘匿性は無い（secret/to は全員に配られるフラグ）。',
+    version: SPEC_VERSION,
     protocolVersion: PROTOCOL_VERSION,
     clientMessage: client.schema,
     serverMessage: server.schema,

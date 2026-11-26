@@ -2,6 +2,7 @@
  * HTTP（REST・画像・静的配信）と WebSocket のアダプタ。部屋の中身は registry.ts / core が持つ。
  * ルーティング表は src/protocol の ENDPOINTS から作る（OpenAPI と同じ元）。
  */
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -14,12 +15,26 @@ import { CreateRoomRequestSchema, ENDPOINTS } from '../protocol/index.ts';
 import type { Endpoint, ErrorCode, Role } from '../protocol/index.ts';
 import { BcdiceRoller } from './bcdice.ts';
 import { sniffImageType } from './image-sniff.ts';
+import { RateLimiter, clientIp } from './rate-limit.ts';
+import type { RateLimitSpec } from './rate-limit.ts';
 import { CLOSE, RoomRegistry, imageTooLargeMessage } from './registry.ts';
 import type { Connection, DiceService, Limits, Scheduler, ServerRoom } from './registry.ts';
 
 export interface AppOptions {
   dice?: DiceService & { listSystems(): Array<{ id: string; name: string; sortKey?: string }> };
   idleTtlMs?: number;
+  /** 作成からの強制終了（ms）。0 または省略 = 無期限 */
+  maxLifetimeMs?: number;
+  /** 強制終了の何 ms 前に room.expiring を配るか（既定 30 分） */
+  expiryWarningMs?: number;
+  /** 管理鍵。未設定なら DELETE /api/admin/rooms/{roomId} は存在しない扱い（404）。MIN_ADMIN_KEY_LENGTH 文字以上 */
+  adminKey?: string;
+  /** 利用者 IP を信じる前段のヘッダ名。未設定 = 接続元アドレスだけ（ヘッダを信じるリスクは rate-limit.ts の clientIp を参照） */
+  clientIpHeader?: string;
+  /** IP ごとのレート制限。省略した項目は無効 */
+  rateLimits?: { roomCreate?: RateLimitSpec; wsConnect?: RateLimitSpec; imageUpload?: RateLimitSpec };
+  /** 時計（レート制限と部屋の終了時刻に使う）。試験で差し替える */
+  clock?: { now(): number };
   limits?: Partial<Limits>;
   /** WS の 1 メッセージ上限（バイト）。超えると 1009 で切断 */
   wsMaxMessageBytes?: number;
@@ -46,6 +61,8 @@ export const DEFAULT_MAX_JSON_BYTES = 16 * 1024 * 1024;
 /** 接続ごとの送信待ちがこれを超えたら遅すぎる受信者として切る */
 const MAX_WS_BUFFERED = 16 * 1024 * 1024;
 const SMALL_JSON_BYTES = 64 * 1024;
+/** 管理鍵の最短の長さ（文字） */
+export const MIN_ADMIN_KEY_LENGTH = 32;
 
 const STATUS: Record<ErrorCode, number> = {
   BAD_REQUEST: 400,
@@ -58,22 +75,25 @@ const STATUS: Record<ErrorCode, number> = {
   UNSUPPORTED_IMAGE: 415,
   SERVER_FULL: 503,
   STORAGE_FULL: 503,
+  RATE_LIMITED: 429,
   INTERNAL: 500,
 };
 
 class HttpError extends Error {
   readonly code: ErrorCode;
-  constructor(code: ErrorCode, message: string) {
+  readonly headers: Record<string, string>;
+  constructor(code: ErrorCode, message: string, headers: Record<string, string> = {}) {
     super(message);
     this.code = code;
+    this.headers = headers;
   }
 }
 
 const CORS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match',
-  'Access-Control-Expose-Headers': 'ETag, Cache-Control',
+  'Access-Control-Expose-Headers': 'ETag, Cache-Control, Retry-After',
   'Access-Control-Max-Age': '86400',
 };
 
@@ -163,7 +183,38 @@ export interface App {
   close(): Promise<void>;
 }
 
+const sha256 = (s: string) => createHash('sha256').update(s).digest();
+
+const RATE_LABEL: Record<string, string> = {
+  createRoom: '部屋の作成',
+  connectWebSocket: '部屋への接続',
+  uploadImage: '画像のアップロード',
+};
+
+function rateLimitedError(operationId: string, retryAfterMs: number): HttpError {
+  const secs = Math.max(1, Math.ceil(retryAfterMs / 1000));
+  return new HttpError('RATE_LIMITED', `${RATE_LABEL[operationId] ?? 'リクエスト'}の回数が多すぎます。${secs} 秒ほど待ってからやり直してください。`, { 'Retry-After': String(secs) });
+}
+
 export function createApp(opts: AppOptions = {}): App {
+  if (opts.adminKey !== undefined && opts.adminKey.length < MIN_ADMIN_KEY_LENGTH) throw new Error(`adminKey must be at least ${MIN_ADMIN_KEY_LENGTH} characters`);
+  const clock = opts.clock ?? { now: () => Date.now() };
+  const adminHash = opts.adminKey ? sha256(opts.adminKey) : undefined;
+  const limiters: Record<string, RateLimiter> = {};
+  for (const [op, spec] of [
+    ['createRoom', opts.rateLimits?.roomCreate],
+    ['connectWebSocket', opts.rateLimits?.wsConnect],
+    ['uploadImage', opts.rateLimits?.imageUpload],
+  ] as const) {
+    if (spec && spec.max > 0) limiters[op] = new RateLimiter(spec, () => clock.now());
+  }
+  /** IP ごとの判定。超過なら HttpError(RATE_LIMITED) */
+  const rateCheck = (operationId: string, req: IncomingMessage): void => {
+    const lim = limiters[operationId];
+    if (!lim) return;
+    const d = lim.check(clientIp(req, opts.clientIpHeader));
+    if (!d.ok) throw rateLimitedError(operationId, d.retryAfterMs);
+  };
   const dice = opts.dice ?? new BcdiceRoller();
   const scheduler: Scheduler = opts.scheduler ?? {
     setTimeout: (fn, ms) => {
@@ -176,8 +227,10 @@ export function createApp(opts: AppOptions = {}): App {
   const registry = new RoomRegistry({
     dice,
     scheduler,
-    clock: { now: () => Date.now() },
+    clock,
     ...(opts.idleTtlMs !== undefined ? { idleTtlMs: opts.idleTtlMs } : {}),
+    ...(opts.maxLifetimeMs !== undefined ? { maxLifetimeMs: opts.maxLifetimeMs } : {}),
+    ...(opts.expiryWarningMs !== undefined ? { expiryWarningMs: opts.expiryWarningMs } : {}),
     ...(opts.limits ? { limits: opts.limits } : {}),
     ...(opts.selfHostUrl !== undefined ? { selfHostUrl: opts.selfHostUrl } : {}),
     ...(opts.log ? { log: opts.log } : {}),
@@ -200,7 +253,11 @@ export function createApp(opts: AppOptions = {}): App {
       sendJson(res, 200, { roomId: sr.id, tokens: sr.tokens });
     },
     getRoom: ({ res, room, role }) => {
-      sendJson(res, 200, { room: room.room.roomInfo(), role, participants: room.participants() });
+      sendJson(res, 200, { room: room.room.roomInfo(), role, participants: room.participants(), ...(room.expiresAt !== undefined ? { expiresAt: room.expiresAt } : {}) });
+    },
+    deleteRoom: ({ res, params }) => {
+      if (!registry.destroy(params.roomId!, CLOSE.ROOM_DESTROYED, 'room destroyed (admin)')) throw new HttpError('NOT_FOUND', 'room not found');
+      sendJson(res, 200, { ok: true });
     },
     getState: ({ res, room }) => {
       sendJson(res, 200, room.room.exportState());
@@ -272,6 +329,9 @@ export function createApp(opts: AppOptions = {}): App {
   const IMAGE_LABEL: Record<string, string> = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/gif': 'GIF', 'image/webp': 'WebP', 'image/svg+xml': 'SVG' };
   const allowedLabel = () => [...allowedImages].map((t) => IMAGE_LABEL[t] ?? t).join('・');
 
+  // ADMIN_KEY が無いサーバでは管理操作を一覧から外す（パスの存在も示さない。他の未知のパスと同じ 404）
+  const active = compiled.filter((c) => c.ep.auth !== 'admin' || adminHash !== undefined);
+
   function bodyLimit(ep: Endpoint): number {
     if (ep.rawBody) return registry.limits.maxImageBytes;
     return ep.operationId === 'createRoom' ? SMALL_JSON_BYTES : maxJson;
@@ -296,7 +356,7 @@ export function createApp(opts: AppOptions = {}): App {
     if (!path.startsWith('/api/')) return serveStatic(req, res, path, method);
 
     let pathMatched = false;
-    for (const c of compiled) {
+    for (const c of active) {
       const m = c.re.exec(path);
       if (!m) continue;
       pathMatched = true;
@@ -305,9 +365,14 @@ export function createApp(opts: AppOptions = {}): App {
       const params: Record<string, string> = {};
       c.names.forEach((n, i) => (params[n] = decodeURIComponent(m[i + 1]!)));
 
+      rateCheck(c.ep.operationId, req); // 認証・ボディ読み込みより前（巨大な画像を読む前に断る）
       let room: ServerRoom | undefined;
       let role: Role | undefined;
-      if (c.ep.auth !== 'none') {
+      if (c.ep.auth === 'admin') {
+        // 管理鍵は Authorization ヘッダだけ（クエリは受けない）。長さの違いも安全に比べるため、ハッシュ同士を定数時間で比較する
+        const given = bearer(req, url, false);
+        if (!given || !adminHash || !timingSafeEqual(sha256(given), adminHash)) throw new HttpError('UNAUTHORIZED', 'missing or invalid admin key');
+      } else if (c.ep.auth !== 'none') {
         room = registry.get(params.roomId!);
         if (!room) throw new HttpError('NOT_FOUND', 'room not found');
         role = room.authenticate(bearer(req, url, c.ep.method === 'get'));
@@ -356,7 +421,7 @@ export function createApp(opts: AppOptions = {}): App {
       }
       if (e instanceof HttpError || e instanceof RoomError) {
         // 大きすぎるボディは読み切らずに返すので接続を閉じる
-        sendError(res, e.code, e.message, e.code === 'PAYLOAD_TOO_LARGE' ? { Connection: 'close' } : {});
+        sendError(res, e.code, e.message, { ...(e instanceof HttpError ? e.headers : {}), ...(e.code === 'PAYLOAD_TOO_LARGE' ? { Connection: 'close' } : {}) });
         return;
       }
       log('unhandled error', e);
@@ -375,6 +440,18 @@ export function createApp(opts: AppOptions = {}): App {
     const m = wsRe.exec(url.pathname);
     if (!m) {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    try {
+      rateCheck('connectWebSocket', req); // upgrade の前に断る（429 を普通の HTTP 応答で返す）
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      const text = JSON.stringify({ error: { code: e.code, message: e.message } });
+      socket.write(
+        `HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${e.headers['Retry-After'] ?? '1'}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: Retry-After\r\n` +
+          `Content-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(text)}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n${text}`,
+      );
       socket.destroy();
       return;
     }
@@ -437,6 +514,10 @@ export function createApp(opts: AppOptions = {}): App {
         }, pingMs)
       : undefined;
   pinger?.unref();
+  // IP ごとの記録の掃除（満タンに戻ったものを捨てる）。無効なら張らない
+  const limiterList = Object.values(limiters);
+  const sweeper = limiterList.length > 0 ? setInterval(() => limiterList.forEach((l) => l.sweep()), 60_000) : undefined;
+  sweeper?.unref();
 
   return {
     server,
@@ -454,6 +535,7 @@ export function createApp(opts: AppOptions = {}): App {
     close: () =>
       new Promise((resolveClose) => {
         if (pinger) clearInterval(pinger);
+        if (sweeper) clearInterval(sweeper);
         registry.shutdown(); // 全 WS を 1001 で close
         for (const ws of sockets) ws.terminate();
         wss.close();

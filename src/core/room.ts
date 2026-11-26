@@ -220,6 +220,14 @@ export class Room {
     } satisfies RoomState);
   }
 
+  /**
+   * サーバ都合の通知イベント（room.expiring など）。状態は変えず、seq を 1 つ使って返す。
+   * 呼び出し側が接続中の全員へ配る（seq の連番を保つため、必ず Room を通す）。
+   */
+  announce(event: RoomEvent): EventMessage[] {
+    return this.commit([event]);
+  }
+
   snapshotFor(participantId: string): SnapshotMessage {
     const self = this.participants.get(participantId);
     if (!self) throw new RoomError('NOT_FOUND', `unknown participant: ${participantId}`);

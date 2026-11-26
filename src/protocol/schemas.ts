@@ -8,6 +8,13 @@ import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
 
+/**
+ * spec（spec/openapi.json の info.version と spec/events.json の version）の版。定義はここ 1 か所。
+ * ベータの間（0.x）は破壊的変更があり得る。変更点は CHANGELOG.md に書く。
+ * PROTOCOL_VERSION（状態のデータ形式の版。RoomState.version）とは別物。
+ */
+export const SPEC_VERSION = '0.1.0';
+
 export const Id = z.string().min(1).max(100).meta({ id: 'Id' });
 export const Sha256 = z
   .string()
@@ -237,6 +244,8 @@ export const ErrorCodeSchema = z
     'SERVER_FULL',
     /** サーバ全体の画像保存量の上限（503） */
     'STORAGE_FULL',
+    /** IP ごとのレート制限（429。Retry-After 秒を見て待つ）。公開サーバ用。部屋作成・WS 接続・画像アップロード */
+    'RATE_LIMITED',
     'INTERNAL',
   ])
   .meta({ id: 'ErrorCode' });

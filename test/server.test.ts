@@ -360,6 +360,22 @@ test('state: 大きすぎる JSON は 413', async () => {
   noViolations();
 });
 
+test('寿命: 強制終了時刻は概要とsnapshotに載り、予告イベント後に4410で終了する', async () => {
+  const s = await boot({ maxLifetimeMs: 400, expiryWarningMs: 250, idleTtlMs: 5_000 });
+  const { roomId, tokens } = await createRoom(s);
+  const before = await call(s, 'getRoom', { params: { roomId }, token: tokens.gm });
+  assert.equal(typeof before.json.expiresAt, 'number');
+  const gm = await connect(s, roomId, tokens.gm);
+  assert.equal(gm.snap.expiresAt, before.json.expiresAt);
+  const expiring = await gm.c.event('room.expiring');
+  assert.equal(expiring.event.expiresAt, before.json.expiresAt);
+  const close = await gm.c.waitClosed();
+  assert.equal(close.code, 4410);
+  assert.match(close.reason, /expired/);
+  assert.equal(s.app.registry.get(roomId), undefined);
+  noViolations();
+});
+
 test('寿命: 作成後に誰も接続しない部屋は TTL で消える', async () => {
   const s = await boot({ idleTtlMs: 150 });
   const { roomId, tokens } = await createRoom(s);
@@ -439,6 +455,25 @@ test('単独クライアントの配信: / と /index.html だけ（no-cache）�
 });
 
 // ---- 仕様一致 ----
+test('管理削除: 未設定鍵は404、設定時は誤鍵401・正鍵200でWSを切断し部屋を消す', async () => {
+  const disabled = await boot();
+  const room = await createRoom(disabled);
+  assert.equal((await call(disabled, 'deleteRoom', { params: { roomId: room.roomId }, token: 'x'.repeat(32) })).status, 404);
+
+  const key = 'a'.repeat(32);
+  const enabled = await boot({ adminKey: key });
+  const target = await createRoom(enabled);
+  const gm = await connect(enabled, target.roomId, target.tokens.gm);
+  assert.equal((await call(enabled, 'deleteRoom', { params: { roomId: target.roomId }, token: 'b'.repeat(32) })).status, 401);
+  const deleted = await call(enabled, 'deleteRoom', { params: { roomId: target.roomId }, token: key });
+  assert.equal(deleted.status, 200);
+  assert.deepEqual(deleted.json, { ok: true });
+  assert.equal((await gm.c.waitClosed()).code, 4410);
+  assert.equal((await call(enabled, 'getRoom', { params: { roomId: target.roomId }, token: target.tokens.gm })).status, 404);
+  assert.equal((await call(enabled, 'deleteRoom', { params: { roomId: target.roomId }, token: key })).status, 404);
+  noViolations();
+});
+
 test('ルーティング表 == ENDPOINTS == OpenAPI の paths（operationId・method・path が 1 対 1）', async () => {
   const s = await boot();
   const key = (x: { operationId: string; method: string; path: string }) => `${x.method} ${x.path} ${x.operationId}`;

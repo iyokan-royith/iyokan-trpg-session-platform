@@ -1,7 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "trpg-session-platform WebSocket messages",
-  "description": "生成物（手で編集しない）。接続: GET /api/rooms/{roomId}/ws?token=<token>。接続直後に snapshot、以降は event（seq 連番）と reply（reqId 対応）。秘匿性は無い（secret/to は全員に配られるフラグ）。",
+  "description": "生成物（手で編集しない）。spec バージョン 0.1.0（0.x の間は破壊的変更があり得る）。接続: GET /api/rooms/{roomId}/ws?token=<token>。接続直後に snapshot、以降は event（seq 連番）と reply（reqId 対応）。秘匿性は無い（secret/to は全員に配られるフラグ）。",
+  "version": "0.1.0",
   "protocolVersion": 1,
   "clientMessage": {
     "$ref": "#/$defs/ClientMessage"
@@ -792,6 +793,7 @@
         "UNSUPPORTED_IMAGE",
         "SERVER_FULL",
         "STORAGE_FULL",
+        "RATE_LIMITED",
         "INTERNAL"
       ]
     },
@@ -1730,6 +1732,26 @@
             "state"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "room.expiring"
+            },
+            "expiresAt": {
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          "required": [
+            "type",
+            "expiresAt"
+          ],
+          "additionalProperties": false,
+          "description": "部屋の強制終了（作成から ROOM_MAX_LIFETIME_MS）の予告。終了の ROOM_EXPIRY_WARNING_MS 前に、接続中の全員へ 1 回配る。expiresAt = 終了時刻（epoch ms）。その時刻に WS は close 4410（reason \"room destroyed (expired)\"）で閉じ、部屋は消える。状態（state）には載らない。予告より後に入った人は snapshot.expiresAt・GET /api/rooms/{roomId} の expiresAt で終了時刻を知る"
         }
       ],
       "description": "更新系イベントは更新後の完全なオブジェクトを運ぶ（クライアントは差し替えるだけでよい）"
@@ -1855,6 +1877,11 @@
           "items": {
             "$ref": "#/$defs/Participant"
           }
+        },
+        "expiresAt": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
         }
       },
       "required": [

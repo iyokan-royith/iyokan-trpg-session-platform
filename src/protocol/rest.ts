@@ -17,7 +17,13 @@ export const CreateRoomResponseSchema = z
   })
   .meta({ id: 'CreateRoomResponse', description: '3 種の招待トークン。GM トークンの持ち主が部屋の管理者' });
 export const RoomSummarySchema = z
-  .object({ room: RoomSchema, role: RoleSchema, participants: z.array(ParticipantSchema) })
+  .object({
+    room: RoomSchema,
+    role: RoleSchema,
+    participants: z.array(ParticipantSchema),
+    /** 部屋の強制終了時刻（epoch ms）。期限の無いサーバ（ROOM_MAX_LIFETIME_MS=0。セルフデプロイの既定）では無い */
+    expiresAt: z.number().int().optional(),
+  })
   .meta({ id: 'RoomSummary' });
 export const SystemInfoSchema = z
   .object({ id: z.string(), name: z.string(), sortKey: z.string().optional() })
@@ -29,12 +35,12 @@ export const ImageUploadResponseSchema = ImageMetaSchema.meta({ id: 'ImageUpload
 
 export interface Endpoint {
   operationId: string;
-  method: 'get' | 'post' | 'put';
+  method: 'get' | 'post' | 'put' | 'delete';
   /** OpenAPI 形式のパス */
   path: string;
   summary: string;
-  /** 認証が要るか。要る場合の必要ロール */
-  auth: 'none' | Role[];
+  /** 認証が要るか。要る場合の必要ロール。'admin' = 運営者の管理鍵（Bearer のみ。ADMIN_KEY 未設定のサーバでは 404） */
+  auth: 'none' | 'admin' | Role[];
   pathParams?: string[];
   /** 追加のクエリパラメータ（token は auth から自動で付くので書かない。upgrade の場合は token も明示する） */
   query?: Array<{ name: string; description: string; required?: boolean }>;
@@ -116,7 +122,8 @@ export const ENDPOINTS: Endpoint[] = [
     summary:
       'WebSocket 接続（メッセージは spec/events.json）。接続直後に snapshot、以後 event（seq 連番）と reply。' +
       '認証失敗・部屋なしは Upgrade 後に close コードで通知する（ブラウザから見えるように）: 4401=トークン無効 / 4404=部屋なし / ' +
-      '4410=部屋が寿命で破棄 / 1001=サーバ停止 / 1009=メッセージが大きすぎる',
+      '4410=部屋が破棄された（reason が "room destroyed (expired)"=作成からの最大寿命 / "(admin)"=運営者による削除 / "(idle)"・無印=その他）/ 1001=サーバ停止 / 1009=メッセージが大きすぎる。' +
+      '429（RATE_LIMITED, Retry-After 付き）は Upgrade 前の HTTP 応答として返る（ブラウザの WebSocket API からは本文が見えず、接続失敗になる）',
     auth: ALL,
     pathParams: ['roomId'],
     upgrade: true,
@@ -133,5 +140,18 @@ export const ENDPOINTS: Endpoint[] = [
     summary: 'BCDice のシステム一覧',
     auth: 'none',
     response: SystemsResponseSchema,
+  },
+  {
+    operationId: 'deleteRoom',
+    method: 'delete',
+    path: '/api/admin/rooms/{roomId}',
+    summary:
+      '【運営者用】部屋を削除する。`Authorization: Bearer <管理鍵>`（環境変数 ADMIN_KEY。クエリでは受けない）。' +
+      '接続中の WS は close 4410（reason "room destroyed (admin)"）で閉じ、画像も解放される。' +
+      'サーバに ADMIN_KEY が設定されていなければこの操作は無効で、どの入力にも 404（存在しないパスと同じ応答）。' +
+      '設定されていて鍵が無い・違う場合は 401。部屋が無ければ 404',
+    auth: 'admin',
+    pathParams: ['roomId'],
+    response: OkResponseSchema,
   },
 ];
