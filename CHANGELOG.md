@@ -38,6 +38,14 @@
 - `tools/load-public/`: 公開プロファイルの 20 部屋・画像総量上限・BCDice 全システムを対象にした負荷試験の再現手順（Docker のメモリ上限付き）。結果は `docs/LOAD-TEST.md` と `docs/evidence/`。
 - 公開サーバの上限値（総画像量など）は、利用者の判断待ちで変更していない。2 GB の VPS に収まるかは未確定。
 
+### F1–F3 — 資源防御（4c2ee11）
+- RoomState byte capを追加（selfhost 64 MiB / public 16 MiB）、collectionsをcharacters/pieces/panels=500各、tabs=32、messages=5000に制限。character `ext` は16 KiB。設定はprotocol hard maximaを越えられない。
+- 参加者上限500は接続中+切断済み履歴を数える。上限時はWS close 4429、close前に `STATE_LIMIT` reply。
+- WS message上限1 MiBに加え、頻度/burstを追加（selfhost 0/0=無効、public 30/秒・burst 60）。
+- 画像metadata件数は1000/部屋・20000全体、upload body読込slotは8/process・2/IP。これらはimage byte capsと別制限。
+- body読込前の容量予約により、容量不足時は既存hashの再送もbody読込前に拒否され得る。公開既定20部屋・floor(1.2 GiB)総画像byteは変更なし。
+
+
 ## spec の変更一覧（0.1.0。利用者向け）
 
 実物は `src/protocol/` と `spec/openapi.json`・`spec/events.json`。バージョンは `SPEC_VERSION`、WebSocket の `protocolVersion` は 1。
@@ -53,15 +61,16 @@
 ### イベント・項目
 - イベント `room.expiring`: `{ expiresAt: number }`（終了時刻、epoch ms）。公開プロファイルでは終了の 30 分前（`ROOM_EXPIRY_WARNING_MS`）に配られる。state には載らない。
 - `expiresAt`: `snapshot` と `GET /api/rooms/{roomId}`（`RoomSummary`）に任意項目として追加。最大寿命が無いサーバ（`ROOM_MAX_LIFETIME_MS=0`、selfhost の既定）では付かない。
-- WebSocket close 4410 の reason: `room destroyed (expired)`（最大寿命）・`room destroyed (admin)`（運営者の削除）・`room destroyed (idle)` など。
+- WebSocket close codes: 4410のreason `room destroyed (expired)`・`room destroyed (admin)`・`room destroyed (idle)`などに加え、4429は参加者履歴上限を示す。4429 close前に `STATE_LIMIT` replyを送る。
 
 ### エラーコード（`ErrorCode` への追加分）
 | コード | HTTP | 意味 |
 |---|---|---|
 | `UNSUPPORTED_IMAGE` | 415 | 画像の形式が許可されていない・中身が宣言と違う・判定できない |
 | `SERVER_FULL` | 503 | 同時に存在できる部屋数の上限（満室） |
-| `STORAGE_FULL` | 503 | サーバ全体の画像保存量の上限 |
-| `RATE_LIMITED` | 429 | IP ごとのレート制限（部屋作成・WS 接続・画像アップロード）。`Retry-After` の秒数を待つ |
+| `STORAGE_FULL` | 503 | サーバ全体の画像保存byte上限または画像metadata件数上限 |
+| `RATE_LIMITED` | 429 | IP単位の作成/WS接続/upload制限および同時upload slot上限。`Retry-After` の秒数を待つ |
+| `STATE_LIMIT` | 413 | RoomState/collection上限、または部屋内画像metadata件数上限。WebSocket参加者履歴上限時にもreplyで使う。 |
 
 追加前から `BAD_REQUEST`・`UNAUTHORIZED`・`FORBIDDEN`・`NOT_FOUND`・`CONFLICT`・`NOT_DICE`・`PAYLOAD_TOO_LARGE`・`INTERNAL` がある。
 

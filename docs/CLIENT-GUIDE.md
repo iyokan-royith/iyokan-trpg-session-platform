@@ -45,6 +45,7 @@ HTTP応答コードは各OpenAPI operationの `responses` が正本です。GET 
 - `4401`: 無効トークン。再接続せず資格を確認。
 - `4404`: 部屋なし。再接続せず控えから新規部屋へ復元する案内。
 - `4410`: 部屋破棄。reason `room destroyed (expired)` は寿命、`(admin)` は管理削除、`(idle)` は空室TTLによる破棄、無印はその他。
+- `4429`: 参加者履歴上限。サーバはclose前に `STATE_LIMIT` replyを送ります。再接続を繰り返さず、参加履歴上限として扱ってください。
 - `1001`: サーバ停止。close後の扱いはユーザーに説明し、盲目的ループをしない。
 - `1009`: メッセージ過大。ペイロードを縮小。
 - WS接続のIP rate limit `429 RATE_LIMITED` はUpgrade前HTTP応答でRetry-Afterあり。ブラウザWebSocket APIから本文/ヘッダが読めない場合があり、単なる接続失敗としてバックオフ。
@@ -67,25 +68,28 @@ HTTP応答コードは各OpenAPI operationの `responses` が正本です。GET 
 
 ## 5. 画像・レート制限・寿命
 
-固定specのupload MIMEは5種（上記）。サーバ実装が保持するのはメモリ上のみ。specの`413`/`415`が示す以外のサイズ値を推定しないこと。`ImageMeta.size`はバイト数。`Sha256`は小文字hex64文字。GET画像はhashが変わらない前提のimmutable cache。
+固定specのupload MIMEは5種（上記）。サーバ実装が保持するのはメモリ上のみ。specの`413`/`415`が示す以外のサイズ値を推定しないこと。`ImageMeta.size`はバイト数。`Sha256`は小文字hex64文字。GET画像はhashが変わらない前提のimmutable cache。実装上のprofile別サイズ上限・metadata件数上限・並列upload数は [`SELF-HOSTING.md`](./SELF-HOSTING.md) を参照してください。これらはspec単独が保証する値とは区別します。
 
 部屋作成・画像アップロード・WS接続にはIPごとの429 `RATE_LIMITED` と `Retry-After`（秒）があります。回数はOpenAPIに固定されず、固定版実装の `selfhost` profileでは3種類とも無効、`public` profileでは作成10/時、WS120/10分、画像120/10分/IPです（`src/server/config.ts`）。上書き可能な環境変数やproxy IP header設定に注意してください。
+
+WebSocketの接続頻度（IP単位429）とは別に、各接続の受信message頻度も制限されます（public 30/秒・burst60、selfhostは無効）。画像metadata件数は1000/部屋・20000全体、upload bodyの同時読込は8/process・2/IPで、画像byte上限とは別です。容量判定/予約がrequest body読込前に行われるため、すでに保存された同一hashの再送も容量不足時にはbody受信前に `STORAGE_FULL` で拒否され得ます。
 
 寿命予告イベントと削除の詳細は上記WS節に記載。アイドルTTLや公開サーバURLは固定版specから確定できないため、値を決め打ちしないでください。
 
 ## 6. エラー処理
 
-ErrorCode enum（全12）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `NOT_DICE`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_IMAGE`, `SERVER_FULL`, `STORAGE_FULL`, `RATE_LIMITED`, `INTERNAL`。意味はHTTP status/operation contextとmessageを併せて判断し、未記載のコード意味を捏造しないでください。特に:
+ErrorCode enum（全13）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `NOT_DICE`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_IMAGE`, `SERVER_FULL`, `STORAGE_FULL`, `RATE_LIMITED`, `STATE_LIMIT`, `INTERNAL`. 意味はHTTP status/operation contextとmessageを併せて判断し、未記載のコード意味を捏造しないでください。特に:
 
 - 400 BAD_REQUEST: schema違反・廃止フィールド等。
 - 401 UNAUTHORIZED: トークン/管理鍵の不正。
 - 403 FORBIDDEN: ロール権限なし。
 - 404 NOT_FOUND: 部屋/対象なし、または管理鍵機能無効時の隠蔽。
 - 409 CONFLICT: 状態競合（例: 同キャラへの2個目の駒）。
-- 413 PAYLOAD_TOO_LARGE: サイズ超過。数値上限はAPI specにない。
+- 413 PAYLOAD_TOO_LARGE: upload byte limit or other payload size exceeded; per-profile byte values are in `docs/SELF-HOSTING.md` and are implementation settings, not numeric guarantees in the protocol spec.
+- 413 STATE_LIMIT: room-state/collection limit, including room image metadata count; WS participant-history exhaustion is returned as a `STATE_LIMIT` reply before close 4429.
 - 415 UNSUPPORTED_IMAGE: 対応外形式。
-- 429 RATE_LIMITED: Retry-Afterを待って再試行。
-- 503/ SERVER_FULL / STORAGE_FULL: サーバ容量系。自動再試行の頻度を抑える。
+- 429 RATE_LIMITED: Retry-Afterを待って再試行（同時upload上限時は `Retry-After: 1`）。
+- 503 `SERVER_FULL`: 部屋数上限。`STORAGE_FULL`: サーバ全体の画像bytesまたは画像metadata件数上限。自動再試行の頻度を抑える。
 - `NOT_DICE`: dice.rollで不正/非ダイスの場合の可能性はあるが厳密な対応はspecで定めない。messageを表示。
 
 ## 7. 実装チェックリスト
@@ -95,9 +99,9 @@ ErrorCode enum（全12）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUN
 3. snapshotでstate/participants/self/seqを初期化し、以後eventを連番適用・完全オブジェクト置換。
 4. `secret`/`to` を保存・伝送上の秘匿と誤認せず、必ず表示マスクを適用。観戦者にも届く前提。
 5. image hash照合、アップロード形式、エラー、Retry-Afterを扱う。
-6. expiryを画面で知らせ、4410/4404時に復元可能性を示す。
+6. expiryを画面で知らせ、4410/4404時に復元可能性を示す。4429/`STATE_LIMIT`は参加者履歴上限として扱う。
 7. versioned backup移行、画像先行再アップロード、参加者ID不一致の注意を実装。
-8. 公開運用の制限値やサーバURLは公開版spec確認まで未確定のまま保つ。
+8. protocol型・制約はOpenAPI/eventsに従い、設定可能な資源上限とprofile defaultsは `src/server/config.ts` および `docs/SELF-HOSTING.md` を参照。specだけからruntime値を推測しない。
 
 ## 8. サンプルの検証状態
 
@@ -176,8 +180,17 @@ Content-Type: application/json
 | MIME | PNG/JPEG/GIF/WebP/SVG | WebP/JPEG |
 | 先頭バイト検査 | false | true（publicでは無効化不可） |
 | クライアント配信 | true | false（`/`は404） |
+| RoomState byte上限 | 64 MiB | 16 MiB |
+| characters / pieces / panels | 500 / 500 / 500 | 500 / 500 / 500 |
+| tabs / messages | 32 / 5000 | 32 / 5000 |
+| character `ext` byte上限 | 16 KiB | 16 KiB |
+| participant履歴（接続中+切断） | 500 | 500 |
+| WS message byte上限 | 1 MiB | 1 MiB |
+| WS message頻度 / burst | 無効（0 / 0） | 30/秒 / 60 |
+| 画像metadata件数（room / total） | 1000 / 20000 | 1000 / 20000 |
+| upload同時body read（process / IP） | 8 / 2 | 8 / 2 |
 
-固定版 `src/server/config.ts` `PROFILE_DEFAULTS` の値。profileは `SERVER_PROFILE=selfhost|public`（既定selfhost）。個別環境変数で上書き可能。追加既定: `PORT=8787`、`HOST=0.0.0.0`、WSメッセージ上限1 MiB、JSON body上限16 MiB、終了予告30分。publicではSVG許可と内容検査無効化を拒否。管理鍵は任意だが、設定時は32文字以上。未設定なら管理削除は404で無効。`CLIENT_IP_HEADER`未設定でproxy下に置くと、全接続が同一IP扱いとなる警告があります。
+固定版 `src/server/config.ts` `PROFILE_DEFAULTS` の値。profileは `SERVER_PROFILE=selfhost|public`（既定selfhost）。個別環境変数で上書き可能。追加既定: `PORT=8787`、`HOST=0.0.0.0`、WSメッセージ上限1 MiB、JSON body上限16 MiB（`PUT /state`用）、終了予告30分。publicではSVG許可と内容検査無効化を拒否。管理鍵は任意だが、設定時は32文字以上。未設定なら管理削除は404で無効。`CLIENT_IP_HEADER`未設定でproxy下に置くと、全接続が同一IP扱いとなる警告があります。詳細な環境変数名とHTTP statusは `docs/SELF-HOSTING.md` を参照してください。
 
 ## 12. query token の仕様対実装差
 

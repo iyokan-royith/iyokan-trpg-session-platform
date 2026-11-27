@@ -11,8 +11,10 @@
 
 環境変数 `SERVER_PROFILE`（`selfhost` または `public`）で既定値の組を選びます。個別の環境変数で上書きでき、不正な値は起動時にエラーで止まります。
 
-- **`selfhost`（既定）**: 従来の挙動。画面を `/` で配る、空室 30 分で破棄、作成からの期限なし、部屋数・画像総量・レート制限は無制限（無効）、1 枚 20 MiB・1 部屋 200 MiB、PNG / JPEG / GIF / WebP / SVG を許可（宣言の Content-Type を信じる）。
-- **`public`**: 公開サーバ用。API のみ、空室 10 分・最大 24 時間（終了 30 分前に `room.expiring`）、20 部屋、画像は WebP / JPEG のみ（先頭バイトで検査。SVG は不可）、1 枚 10 MiB・1 部屋 100 MiB・全体 1.2 GiB、IP ごとのレート制限、管理鍵 `ADMIN_KEY` による部屋の削除（`DELETE /api/admin/rooms/{roomId}`）。
+- **`selfhost`（既定）**: 従来のセルフホスト向け挙動。画面を `/` で配る、空室 30 分で破棄、作成からの期限なし、IP 単位のレート制限・部屋数・全体画像バイト上限は無効/無制限、1 枚 20 MiB・1 部屋 200 MiB、PNG / JPEG / GIF / WebP / SVG を許可（宣言の Content-Type を信頼）。ただしroom state・各要素数・チャット/参加者履歴・WS message size/frequency・画像metadata件数・同時upload読み込みには上限があります。
+- **`public`**: 公開サーバ用。API のみ、空室 10 分・最大 24 時間（終了 30 分前に `room.expiring`）、20 部屋、画像は WebP / JPEG のみ（先頭バイトで検査。SVG は不可）、1 枚 10 MiB・1 部屋 100 MiB・全体 1.2 GiB、IP ごとのレート制限、管理鍵 `ADMIN_KEY` による部屋の削除（`DELETE /api/admin/rooms/{roomId}`）。state・WS・metadata件数・同時uploadの上限も適用します。
+
+両profileの追加資源設定と既定値は [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) を参照してください。画像容量判定はrequest body読込前に行われる場合があり、容量不足時には既に保存された同一hashの再送も `STORAGE_FULL` で拒否され得ます。publicの20部屋・floor(1.2 GiB)既定は変更していません。
 
 環境変数の全一覧と既定値は [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) を参照してください。
 

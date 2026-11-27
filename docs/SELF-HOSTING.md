@@ -4,8 +4,8 @@ This package runs the repository's actual `npm start` entry point (`tsx src/serv
 
 ## Choose a profile
 
-- **Default: `SERVER_PROFILE=selfhost`**. Keeps the current self-hosting behavior: client served at `/` and `/index.html`; 30-minute idle expiry; no forced lifetime; no rate limits, room count cap, or aggregate-image cap; 20 MiB per image and 200 MiB per room; declared MIME is trusted; PNG/JPEG/GIF/WebP/SVG accepted.
-- **Public: `SERVER_PROFILE=public`**. API-only (`GET /` is 404); 10-minute idle expiry; 24-hour maximum room lifetime; limits of 10 room creations/hour, 120 WebSocket connections/10 minutes, 120 image uploads/10 minutes; 20 rooms; 1.2 GiB aggregate images; WebP/JPEG only, verified against file bytes; 10 MiB/image and 100 MiB/room. `VERIFY_IMAGE_CONTENT=false` and SVG are rejected in this profile.
+- **Default: `SERVER_PROFILE=selfhost`**. Keeps the current self-hosting behavior: client served at `/` and `/index.html`; 30-minute idle expiry; no forced lifetime; no IP-based rate limits, room count cap, or aggregate-image byte cap; 20 MiB per image and 200 MiB per room; declared MIME is trusted; PNG/JPEG/GIF/WebP/SVG accepted. Room state, collection counts, chat history, participant history, message size/frequency, image metadata counts, and simultaneous upload reads remain bounded.
+- **Public: `SERVER_PROFILE=public`**. API-only (`GET /` is 404); 10-minute idle expiry; 24-hour maximum room lifetime; limits of 10 room creations/hour, 120 WebSocket connections/10 minutes, 120 image uploads/10 minutes; 20 rooms; 1.2 GiB aggregate images; WebP/JPEG only, verified against file bytes; 10 MiB/image and 100 MiB/room. `VERIFY_IMAGE_CONTENT=false` and SVG are rejected in this profile. State, WS, metadata-count, and upload-concurrency defaults are listed below.
 
 Profile defaults are defined in `src/server/config.ts`; any supported environment setting below overrides its default subject to validation. `SERVER_PROFILE` is the only switch needed to select public defaults. Public profile is not a complete deployment security boundary: use HTTPS, firewalling, and a trusted reverse proxy as appropriate.
 
@@ -64,9 +64,27 @@ Values are derived from `src/server/config.ts`; sizes are bytes and times are mi
 | `CLIENT_FILE` | `clients/standalone/index.html` | same | Path served when `SERVE_CLIENT=true` |
 | `SELF_HOST_URL` | `https://github.com/iyokan-royith/iyokan-trpg-session-platform` | same | Help URL in full-capacity errors |
 | `WS_MAX_MESSAGE_BYTES` | `1048576` | `1048576` | Maximum WebSocket message |
-| `MAX_JSON_BYTES` | `16777216` | `16777216` | Maximum JSON body for state update |
+| `MAX_JSON_BYTES` | `16777216` | `16777216` | Maximum JSON body for `PUT /state` |
+| `MAX_ROOM_STATE_BYTES` | `67108864` | `16777216` | Maximum serialized room state bytes |
+| `MAX_ROOM_CHARACTERS` | `500` | `500` | Characters per room (protocol maximum) |
+| `MAX_ROOM_PIECES` | `500` | `500` | Pieces per room (protocol maximum) |
+| `MAX_ROOM_PANELS` | `500` | `500` | Panels per room (protocol maximum) |
+| `MAX_ROOM_TABS` | `32` | `32` | Tabs per room; minimum 1 |
+| `MAX_ROOM_MESSAGES` | `5000` | `5000` | Retained chat messages per room |
+| `MAX_CHARACTER_EXT_BYTES` | `16384` | `16384` | Serialized `ext` bytes per character |
+| `MAX_ROOM_PARTICIPANTS` | `500` | `500` | Connected participants plus disconnected participant history |
+| `RATE_LIMIT_WS_MESSAGES_PER_SECOND` | `0` | `30` | Incoming WS message rate per connection; 0 disables |
+| `RATE_LIMIT_WS_BURST` | `0` | `60` | Incoming WS burst allowance per connection; 0 disables |
+| `MAX_CONCURRENT_IMAGE_UPLOADS` | `8` | `8` | Concurrent upload body reads process-wide |
+| `MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP` | `2` | `2` | Concurrent upload body reads per client IP |
+| `MAX_ROOM_IMAGES` | `1000` | `1000` | Image metadata items per room |
+| `MAX_TOTAL_IMAGES` | `20000` | `20000` | Image metadata items across all rooms |
 
-Invalid values fail startup. Public profile also rejects a disabled content verifier and SVG. Keep rate-limit windows positive when the corresponding maximum is nonzero.
+Invalid values fail startup. Public profile also rejects a disabled content verifier and SVG. Keep rate-limit windows positive when the corresponding maximum is nonzero. `MAX_ROOM_TABS` cannot exceed 32; the protocol collection ceilings and `MAX_CHARACTER_EXT_BYTES` are maxima, so environment values cannot raise them. Upload concurrency settings must be positive.
+
+The byte, count, and concurrency limits are distinct. `MAX_ROOM_IMAGES` is a per-room metadata count ceiling; exceeding it is `STATE_LIMIT` (HTTP 413). `MAX_TOTAL_IMAGES` is the process-wide metadata ceiling; exceeding it is `STORAGE_FULL` (HTTP 503). Global image-byte exhaustion is also `STORAGE_FULL` (HTTP 503); room-count exhaustion is `SERVER_FULL` (HTTP 503). Concurrent-upload saturation returns `RATE_LIMITED` (HTTP 429, `Retry-After: 1`). Room state or collection limit errors use `STATE_LIMIT` (HTTP 413).
+
+Image capacity is reserved/checked before the request body is read. Consequently a retry with a hash already stored may still be rejected before body consumption with `STORAGE_FULL` if the applicable byte capacity is exhausted; duplicate hashes do not bypass admission checks.
 
 ## HTTPS, proxy, firewall, and logs
 
