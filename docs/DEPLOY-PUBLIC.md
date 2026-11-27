@@ -292,7 +292,7 @@ SERVE_CLIENT=false
 
 ### public profileの解決済み設定（公開時の合格値）
 
-この表は固定版`src/server/config.ts`の解決値です。環境変数を個別に設定するとprofileの値を上書きできるため、**運営者権限で可能でも、公開手順では下記値を維持してください**。意図的に変える場合は、理由・承認者・変更前後の値・負荷試験/セキュリティ試験の根拠・戻し条件を運用記録に残し、公開前ゲートを再確認します。理由や根拠のない変更は採用しません。
+この表は固定版`src/server/config.ts`・`src/protocol/schemas.ts`の解決値です。環境変数を個別に設定するとprofileの値を上書きできるため、公開サーバの既定値は下表の通りです。所有者は運用要件に合わせて設定を変更できますが、公開前に解決値を確認し、資源上限を緩める場合は容量・負荷・セキュリティへの影響と戻し条件を評価してください。設定変更そのものを禁止するものではありません。
 
 | 解決設定 | 公開値 | 対応環境変数 |
 |---|---:|---|
@@ -307,6 +307,17 @@ SERVE_CLIENT=false
 | クライアント配信 | `false`（APIのみ） | `SERVE_CLIENT` |
 | 受入画像MIME | `image/webp,image/jpeg` | `ALLOWED_IMAGE_TYPES` |
 | 画像実体の先頭バイト検査 | `true` | `VERIFY_IMAGE_CONTENT` |
+| 部屋あたり画像metadata件数 | 1,000 | `MAX_ROOM_IMAGES` |
+| 全体画像metadata件数 | 20,000 | `MAX_TOTAL_IMAGES` |
+| 部屋あたり参加者（接続中+切断履歴） | 500 | `MAX_ROOM_PARTICIPANTS` |
+| 部屋状態JSON上限 | 16 MiB = 16,777,216 bytes | `MAX_ROOM_STATE_BYTES` |
+| JSON body上限 | 16 MiB = 16,777,216 bytes | `MAX_JSON_BYTES` |
+| 部屋キャラクター / 駒 / パネル / タブ / メッセージ数上限 | 500 / 500 / 500 / 32 / 5,000 | `MAX_ROOM_CHARACTERS` / `MAX_ROOM_PIECES` / `MAX_ROOM_PANELS` / `MAX_ROOM_TABS` / `MAX_ROOM_MESSAGES` |
+| キャラクター`ext`上限 | 16 KiB = 16,384 bytes | `MAX_CHARACTER_EXT_BYTES` |
+| WebSocketメッセージ上限 | 1 MiB = 1,048,576 bytes | `WS_MAX_MESSAGE_BYTES` |
+| WebSocket送信頻度 / burst | 30 messages/s / 60 | `RATE_LIMIT_WS_MESSAGES_PER_SECOND` / `RATE_LIMIT_WS_BURST` |
+| 読込中画像upload上限（全体 / IPごと） | 8 / 2 | `MAX_CONCURRENT_IMAGE_UPLOADS` / `MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP` |
+| IPレート制限（部屋作成 / WS接続 / 画像upload） | 10/時 / 120/10分 / 120/10分 | `RATE_LIMIT_ROOM_CREATE_MAX`+`RATE_LIMIT_ROOM_CREATE_WINDOW_MS` / `RATE_LIMIT_WS_CONNECT_MAX`+`RATE_LIMIT_WS_CONNECT_WINDOW_MS` / `RATE_LIMIT_IMAGE_UPLOAD_MAX`+`RATE_LIMIT_IMAGE_UPLOAD_WINDOW_MS` |
 
 設定確認時に`env`全体、`systemctl show ... Environment`、設定ファイル全文、ADMIN_KEYを含む出力を表示/記録しないでください。次の検査はEnvironmentFileを読み込んで、許可した非秘密の解決値だけを出します。鍵値は出力しません。**環境変数すべてを表示するコマンドは実行しないでください。**
 
@@ -326,6 +337,22 @@ const safe = {
   serveClient: c.serveClient,
   allowedImageTypes: c.allowedImageTypes,
   verifyImageContent: c.verifyImageContent,
+  maxRoomImages: c.limits.maxRoomImages,
+  maxTotalImages: c.limits.maxTotalImages,
+  maxRoomParticipants: c.maxRoomParticipants,
+  maxRoomStateBytes: c.maxRoomStateBytes,
+  maxJsonBytes: c.maxJsonBytes,
+  maxRoomCharacters: c.maxRoomCharacters,
+  maxRoomPieces: c.maxRoomPieces,
+  maxRoomPanels: c.maxRoomPanels,
+  maxRoomTabs: c.maxRoomTabs,
+  maxRoomMessages: c.maxRoomMessages,
+  maxCharacterExtBytes: c.maxCharacterExtBytes,
+  wsMaxMessageBytes: c.wsMaxMessageBytes,
+  wsMessagesPerSecond: c.wsMessagesPerSecond,
+  wsMessageBurst: c.wsMessageBurst,
+  maxConcurrentImageUploads: c.maxConcurrentImageUploads,
+  maxConcurrentImageUploadsPerIp: c.maxConcurrentImageUploadsPerIp,
   rateLimits: c.rateLimits
 };
 console.log(JSON.stringify(safe, null, 2));
@@ -334,11 +361,22 @@ if (c.profile !== "public" || c.limits.maxRooms !== 20 ||
     c.limits.maxTotalImageBytes !== 1288490188 || c.idleTtlMs !== 600000 ||
     c.maxLifetimeMs !== 86400000 || c.expiryWarningMs !== 1800000 ||
     c.serveClient !== false || c.allowedImageTypes.join(",") !== "image/webp,image/jpeg" ||
-    c.verifyImageContent !== true) process.exit(1);
+    c.verifyImageContent !== true || c.limits.maxRoomImages !== 1000 ||
+    c.limits.maxTotalImages !== 20000 || c.maxRoomParticipants !== 500 ||
+    c.maxRoomStateBytes !== 16777216 || c.maxJsonBytes !== 16777216 ||
+    c.maxRoomCharacters !== 500 || c.maxRoomPieces !== 500 || c.maxRoomPanels !== 500 ||
+    c.maxRoomTabs !== 32 || c.maxRoomMessages !== 5000 || c.maxCharacterExtBytes !== 16384 ||
+    c.wsMaxMessageBytes !== 1048576 || c.wsMessagesPerSecond !== 30 || c.wsMessageBurst !== 60 ||
+    c.maxConcurrentImageUploads !== 8 || c.maxConcurrentImageUploadsPerIp !== 2 ||
+    JSON.stringify(c.rateLimits) !== JSON.stringify({
+      roomCreate: { max: 10, windowMs: 3600000 },
+      wsConnect: { max: 120, windowMs: 600000 },
+      imageUpload: { max: 120, windowMs: 600000 }
+    })) process.exit(1);
 JS'
 ```
 
-コマンドが非ゼロ終了、または表示値が表と違う場合は公開を止めて原因を確認します。JSONには意図的に`adminKey`やprocess.envを含めていません。個別envを上書きする場合はその変更の理由/負荷試験根拠を記録してから同じ解決値検査を実施します。
+コマンドが非ゼロ終了、または表示値が検査条件と違う場合は公開を止めて原因を確認します。JSONには意図的に`adminKey`やprocess.envを含めていません。所有者が設定を意図的に変更する場合、この検査の期待値も承認した設定に合わせて明示的に更新し、公開前に解決値と資源影響を確認してください。設定変更自体を禁止するものではありません。
 
 CDNの接続元しかnginxに届かないFW設定を先に完成させてください。`CLIENT_IP_HEADER=x-real-ip`はその境界がある場合にのみ信頼します。nginxはCDN IP範囲からの接続で受けた`x-real-ip`をNodeへ転送します。FWが直接接続を許す状態では送信者が偽装でき、レート制限を迂回できます。
 
