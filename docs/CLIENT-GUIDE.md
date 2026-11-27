@@ -57,7 +57,7 @@ HTTP応答コードは各OpenAPI operationの `responses` が正本です。GET 
 - `RoomState` version=1: room,map,characters,pieces,panels,tabs,messages,images。参加者・トークンは含みません。tabsは最低1件。
 - `MapState`: width/heightは正数のマス数、x/y/サイズはマス単位。backgroundはズーム・パン非追従で表示領域全体、foregroundは盤面上でグリッド/駒の下。foregroundFitはcontain/cover、anchorは中央/上下左右/四隅の9値。gridSizeは正数だが保存専用、描画に使わない。古いforegroundRectは廃止（PUT/snapshotでは無視、map.updateではBAD_REQUEST）。
 - `Piece`: 必須characterId。キャラと駒は1対1、存在しないキャラNOT_FOUND、重複CONFLICT、キャラ削除で駒も削除。label/image省略時の標準表示はキャラ名/画像（なければ名前の頭文字）。座標は盤面外も可。
-- 画像の許可形式はREST schema上5種ですが、`src/server/config.ts` の既定値はprofile依存です。`selfhost` は20 MiB/枚、200 MiB/部屋、総量・部屋数無制限、PNG/JPEG/GIF/WebP/SVG、内容検査false。`public` は10 MiB/枚、100 MiB/部屋、総量floor(1.2 GiB)、最大20部屋、WebP/JPEGのみ、先頭バイト検査true。これらは実装config値であり、API spec単独の保証事項とは区別してください。
+- 画像の許可形式はREST schema上5種ですが、`src/server/config.ts` の既定値はprofile依存です。`selfhost` は20 MiB/枚、200 MiB/部屋、総量・部屋数無制限、PNG/JPEG/GIF/WebP/SVG、内容検査false。`public` は10 MiB/枚、100 MiB/部屋、総量1 GiB、最大20部屋、WebP/JPEGのみ、先頭バイト検査true。これらは実装config値であり、API spec単独の保証事項とは区別してください。
 - serverの寿命は概要/WS snapshotの`expiresAt`と`room.expiring`で伝えます。イベントは全接続へ終了時刻(epoch ms)を通知し、その時刻に4410 expiredで終了。状態に保存されません。新規参加者はsnapshot/GET summaryで確認します。
 
 ### 控え（standalone形式でありAPI仕様ではない）
@@ -175,7 +175,7 @@ Content-Type: application/json
 | 画像upload rate limit | 無効 | 120/IP/10分 |
 | 画像1枚上限 | 20 MiB | 10 MiB |
 | 部屋内画像上限 | 200 MiB | 100 MiB |
-| 全画像総量 | 無制限 | floor(1.2 GiB) |
+| 全体画像合計 | 無制限 | 1 GiB = 1,073,741,824 bytes |
 | 部屋数 | 無制限 | 20 |
 | MIME | PNG/JPEG/GIF/WebP/SVG | WebP/JPEG |
 | 先頭バイト検査 | false | true（publicでは無効化不可） |

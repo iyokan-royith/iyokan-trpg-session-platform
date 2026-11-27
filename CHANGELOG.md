@@ -43,7 +43,7 @@
 - 参加者上限500は接続中+切断済み履歴を数える。上限時はWS close 4429、close前に `STATE_LIMIT` reply。
 - WS message上限1 MiBに加え、頻度/burstを追加（selfhost 0/0=無効、public 30/秒・burst 60）。
 - 画像metadata件数は1000/部屋・20000全体、upload body読込slotは8/process・2/IP。これらはimage byte capsと別制限。
-- body読込前の容量予約により、容量不足時は既存hashの再送もbody読込前に拒否され得る。公開既定20部屋・floor(1.2 GiB)総画像byteは変更なし。
+- body読込前の容量予約により、容量不足時は既存hashの再送もbody読込前に拒否され得る。公開既定20部屋・floor(1.2 GiB)総画像byteは当時変更なし（2026-11-28に1 GiBへ変更）。
 
 
 ## spec の変更一覧（0.1.0。利用者向け）
@@ -75,4 +75,4 @@
 追加前から `BAD_REQUEST`・`UNAUTHORIZED`・`FORBIDDEN`・`NOT_FOUND`・`CONFLICT`・`NOT_DICE`・`PAYLOAD_TOO_LARGE`・`INTERNAL` がある。
 
 ### 公開プロファイル（`SERVER_PROFILE=public`）の要点
-API のみ（`GET /` は 404）、20 部屋、画像は WebP / JPEG のみ（先頭バイトで検査、SVG は不可）、1 枚 10 MiB・1 部屋 100 MiB・全体 1.2 GiB、空室 10 分・最大 24 時間。環境変数の全一覧は `docs/SELF-HOSTING.md`。
+API のみ（`GET /` は 404）、20 部屋、画像は WebP / JPEG のみ（先頭バイトで検査、SVG は不可）、1 枚 10 MiB・1 部屋 100 MiB・全体 1 GiB、空室 10 分・最大 24 時間。環境変数の全一覧は `docs/SELF-HOSTING.md`。

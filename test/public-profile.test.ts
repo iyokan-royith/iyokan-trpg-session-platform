@@ -220,12 +220,12 @@ test('config: selfhost 既定は部屋数・画像byte総量が無制限、metad
   assert.equal(c.selfHostUrl, 'https://github.com/iyokan-royith/iyokan-trpg-session-platform');
 });
 
-test('config: public 既定（20 部屋・1.2GiB 切り捨て・10MiB/100MiB・WebP+JPEG・API のみ）', () => {
+test('config: public 既定（20 部屋・1GiB・10MiB/100MiB・WebP+JPEG・API のみ）', () => {
   const c = resolveConfig({ SERVER_PROFILE: 'public' });
   assert.equal(c.profile, 'public');
   assert.equal(c.limits.maxRooms, 20);
-  assert.equal(c.limits.maxTotalImageBytes, 1288490188);
-  assert.equal(c.limits.maxTotalImageBytes, Math.floor(1.2 * 1024 ** 3));
+  assert.equal(c.limits.maxTotalImageBytes, 1073741824);
+  assert.equal(c.limits.maxTotalImageBytes, 1024 ** 3);
   assert.equal(c.limits.maxImageBytes, 10 * 1024 * 1024);
   assert.equal(c.limits.maxRoomImageBytes, 100 * 1024 * 1024);
   assert.deepEqual(c.allowedImageTypes, ['image/webp', 'image/jpeg']);

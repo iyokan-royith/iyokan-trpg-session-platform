@@ -8,7 +8,7 @@
  * ROOM_IDLE_TTL_MS           誰も居ない部屋を消すまで（ms）                1800000（30 分）                 1800000
  * MAX_IMAGE_BYTES            画像 1 枚の上限（バイト）                     20 MiB                           10 MiB
  * MAX_ROOM_IMAGE_BYTES       1 部屋の画像合計の上限（バイト）              200 MiB                          100 MiB
- * MAX_TOTAL_IMAGE_BYTES      全部屋の画像合計の上限（バイト。0=無制限）    0（無制限）                      1288490188（1.2GiB の切り捨て）
+ * MAX_TOTAL_IMAGE_BYTES      全部屋の画像合計の上限（バイト。0=無制限）    0（無制限）                      1073741824（1 GiB）
  * MAX_ROOMS                  同時に存在できる部屋数（0=無制限）            0（無制限）                      20
  * ALLOWED_IMAGE_TYPES        受け付ける画像の MIME（カンマ区切り）         image/png,image/jpeg,image/gif,  image/webp,image/jpeg
  *                                                                          image/webp,image/svg+xml        （image/svg+xml は public では指定不可）

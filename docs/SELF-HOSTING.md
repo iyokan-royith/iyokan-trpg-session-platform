@@ -5,7 +5,7 @@ This package runs the repository's actual `npm start` entry point (`tsx src/serv
 ## Choose a profile
 
 - **Default: `SERVER_PROFILE=selfhost`**. Keeps the current self-hosting behavior: client served at `/` and `/index.html`; 30-minute idle expiry; no forced lifetime; no IP-based rate limits, room count cap, or aggregate-image byte cap; 20 MiB per image and 200 MiB per room; declared MIME is trusted; PNG/JPEG/GIF/WebP/SVG accepted. Room state, collection counts, chat history, participant history, message size, image metadata counts, and simultaneous upload reads remain bounded. Per-connection message frequency limiting is disabled by default in selfhost; configure it explicitly if needed.
-- **Public: `SERVER_PROFILE=public`**. API-only (`GET /` is 404); 10-minute idle expiry; 24-hour maximum room lifetime; limits of 10 room creations/hour, 120 WebSocket connections/10 minutes, 120 image uploads/10 minutes; 20 rooms; 1.2 GiB aggregate images; WebP/JPEG only, verified against file bytes; 10 MiB/image and 100 MiB/room. `VERIFY_IMAGE_CONTENT=false` and SVG are rejected in this profile. State, WS, metadata-count, and upload-concurrency defaults are listed below.
+- **Public: `SERVER_PROFILE=public`**. API-only (`GET /` is 404); 10-minute idle expiry; 24-hour maximum room lifetime; limits of 10 room creations/hour, 120 WebSocket connections/10 minutes, 120 image uploads/10 minutes; 20 rooms; 1 GiB aggregate images; WebP/JPEG only, verified against file bytes; 10 MiB/image and 100 MiB/room. `VERIFY_IMAGE_CONTENT=false` and SVG are rejected in this profile. State, WS, metadata-count, and upload-concurrency defaults are listed below.
 
 Profile defaults are defined in `src/server/config.ts`; any supported environment setting below overrides its default subject to validation. `SERVER_PROFILE` is the only switch needed to select public defaults. Public profile is not a complete deployment security boundary: use HTTPS, firewalling, and a trusted reverse proxy as appropriate.
 
@@ -56,7 +56,7 @@ Values are derived from `src/server/config.ts`; sizes are bytes and times are mi
 | `RATE_LIMIT_IMAGE_UPLOAD_WINDOW_MS` | `600000` | `600000` | Upload window |
 | `MAX_IMAGE_BYTES` | `20971520` | `10485760` | Maximum one image |
 | `MAX_ROOM_IMAGE_BYTES` | `209715200` | `104857600` | Maximum image bytes in one room |
-| `MAX_TOTAL_IMAGE_BYTES` | `0` (unlimited) | `1288490188` | Aggregate image bytes across rooms (public default is floor(1.2 GiB)) |
+| `MAX_TOTAL_IMAGE_BYTES` | `0` (unlimited) | `1073741824` | Aggregate image bytes across rooms (public default is 1 GiB) |
 | `MAX_ROOMS` | `0` (unlimited) | `20` | Concurrent room limit |
 | `ALLOWED_IMAGE_TYPES` | `image/png,image/jpeg,image/gif,image/webp,image/svg+xml` | `image/webp,image/jpeg` | Comma-separated supported MIME list; public cannot include SVG |
 | `VERIFY_IMAGE_CONTENT` | `false` | `true` | Verify image signature and declared type; public cannot disable |
@@ -96,7 +96,7 @@ Do not log URL query strings (invite URLs carry `?token=`), request bodies, or `
 
 ## Memory and operational limits
 
-All room state and uploaded bytes are held in process memory. The public aggregate image cap alone permits about 1.2 GiB of image payload, before Node/V8, BCDice tables, room metadata, WebSocket buffers, temporary upload copies, and OS/container overhead. That does **not** establish that a 2 GiB VPS can safely handle the configured maximum; do not treat the cap as a memory budget or set a tight container limit that would silently OOM the process. Provision memory with headroom (a 4 GiB host is the conservative starting point absent a measured workload) and monitor process RSS and host memory. `docs/LOAD-TEST.md` records a measured maximum-load run and its limits; it does not establish safe operation on a 2 GiB VPS.
+All room state and uploaded bytes are held in process memory. The public aggregate image cap permits 1 GiB of image payload, before Node/V8, BCDice tables, room metadata, WebSocket buffers, temporary upload copies, and OS/container overhead. That does **not** establish that a 2 GiB VPS can safely handle the configured maximum; do not treat the cap as a memory budget or set a tight container limit that would silently OOM the process. Provision memory with headroom (a 4 GiB host is the conservative starting point absent a measured workload) and monitor process RSS and host memory. `docs/LOAD-TEST.md` records a measured maximum-load run and its limits; it does not establish safe operation on a 2 GiB VPS.
 
 Only one process/instance is supported: rooms and rate-limit counters are process-local. Do not run multiple replicas behind a load balancer. A restart, upgrade, rollback, crash, or host reboot ends every active room; users must restore from their client-side backup if available. Roll back by stopping the new container and starting the prior known-good image/source, accepting that active sessions are lost. Test upgrades with disposable sessions before scheduling them.
 

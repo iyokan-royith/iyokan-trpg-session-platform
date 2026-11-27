@@ -300,7 +300,7 @@ SERVE_CLIENT=false
 | 最大同時部屋 | 20 | `MAX_ROOMS` |
 | 画像1枚上限 | 10 MiB = 10,485,760 bytes | `MAX_IMAGE_BYTES` |
 | 1部屋画像合計 | 100 MiB = 104,857,600 bytes | `MAX_ROOM_IMAGE_BYTES` |
-| 全体画像合計 | 1.2 GiB切り捨て = 1,288,490,188 bytes | `MAX_TOTAL_IMAGE_BYTES` |
+| 全体画像合計 | 1 GiB = 1,073,741,824 bytes | `MAX_TOTAL_IMAGE_BYTES` |
 | 部屋アイドル寿命 | 10分 = 600,000 ms | `ROOM_IDLE_TTL_MS` |
 | 作成からの最大寿命 | 24時間 = 86,400,000 ms | `ROOM_MAX_LIFETIME_MS` |
 | 終了予告 | 30分前 = 1,800,000 ms | `ROOM_EXPIRY_WARNING_MS` |
@@ -358,7 +358,7 @@ const safe = {
 console.log(JSON.stringify(safe, null, 2));
 if (c.profile !== "public" || c.limits.maxRooms !== 20 ||
     c.limits.maxImageBytes !== 10485760 || c.limits.maxRoomImageBytes !== 104857600 ||
-    c.limits.maxTotalImageBytes !== 1288490188 || c.idleTtlMs !== 600000 ||
+    c.limits.maxTotalImageBytes !== 1073741824 || c.idleTtlMs !== 600000 ||
     c.maxLifetimeMs !== 86400000 || c.expiryWarningMs !== 1800000 ||
     c.serveClient !== false || c.allowedImageTypes.join(",") !== "image/webp,image/jpeg" ||
     c.verifyImageContent !== true || c.limits.maxRoomImages !== 1000 ||
@@ -432,7 +432,7 @@ sudo tail -n 100 /var/log/nginx/trpg-error.log
 
 期待値は`/`が404（クライアント非配信）、`/api/systems`が200、nginx/TLSが稼働。journal/error logにトークン、本文、管理鍵、URL queryがないか確認します。CDN Dashboard/Analytics/Eventsにqueryが一切ないとは保証できません。Logpushを構成するならqueryを含むURIフィールドを選ばないでください。
 
-外部の別ネットワークから確認：`https://<PUBLIC_HOSTNAME>`で証明書検証が成功し、API応答、HTTPSへのHTTP redirect、WebSocket接続、ルーム作成・会話・WebP/JPEG画像アップロードが動くことを確認します。テストルームに本物の個人情報を入れないでください。負荷試験・20部屋/1.2GiB到達試験は事前の合格証拠がなければ公開前ゲートです。2GBで収まることを推測で断定せず、実測結果と閾値を別途記録してください。
+外部の別ネットワークから確認：`https://<PUBLIC_HOSTNAME>`で証明書検証が成功し、API応答、HTTPSへのHTTP redirect、WebSocket接続、ルーム作成・会話・WebP/JPEG画像アップロードが動くことを確認します。テストルームに本物の個人情報を入れないでください。公開前に20部屋/1 GiB上限の負荷試験と実VPS相当環境でのメモリ余裕確認が必要です（container-only測定はVPS安全性の証明ではありません。`docs/LOAD-TEST.md`参照）。2GBで収まることを推測で断定せず、実測結果と閾値を別途記録してください。
 
 監視対象：`systemctl is-active trpg-public nginx`、CPU/RAM/swap/disk、journalの再起動・OOM、nginx 5xx、CDN TLS状態、Origin証明書期限。週次または変更時にCDN公式IPv4/IPv6一覧とFW許可範囲を照合します。CDN WebSocketの標準アイドル秒数は確認資料に具体値なし。HTTP proxy timeout数値をWebSocket寿命として流用せず、無通信時切断とheartbeat/reconnectは実環境で測ります。
 

@@ -117,7 +117,7 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
     },
     maxImageBytes: 10 * MiB,
     maxRoomImageBytes: 100 * MiB,
-    maxTotalImageBytes: Math.floor(1.2 * GiB),
+    maxTotalImageBytes: GiB,
     maxRooms: 20,
     allowedImageTypes: ['image/webp', 'image/jpeg'],
     verifyImageContent: true,
