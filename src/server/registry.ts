@@ -247,6 +247,7 @@ export class ServerRoom {
 
   /** 画像を保存して sha256 を返す。上限超過は RoomError(PAYLOAD_TOO_LARGE) */
   putImage(bytes: Buffer, mime: string): ImageMeta {
+    if (this.destroyed || this.reg.get(this.id) !== this) throw new RoomError('NOT_FOUND', 'room not found');
     const { maxImageBytes, maxRoomImageBytes } = this.reg.limits;
     if (bytes.length === 0) throw new RoomError('BAD_REQUEST', 'empty image');
     if (bytes.length > maxImageBytes) throw new RoomError('PAYLOAD_TOO_LARGE', imageTooLargeMessage(maxImageBytes));
@@ -273,11 +274,6 @@ export class ServerRoom {
   }
   get storedImageBytes(): number {
     return this.imageBytes;
-  }
-
-  hasImageSize(size: number): boolean {
-    for (const image of this.images.values()) if (image.bytes.length === size) return true;
-    return false;
   }
 
   addUploadReservation(reservation: UploadReservation): void {
@@ -446,12 +442,11 @@ export class RoomRegistry {
   /** 部屋・全体の保存済みと読込中の容量を同時に予約する。 */
   reserveUpload(room: ServerRoom, n: number): () => void {
     if (room.isDestroyed || this.rooms.get(room.id) !== room) throw new RoomError('NOT_FOUND', 'room not found');
-    const duplicateCandidate = room.hasImageSize(n);
     const roomMax = this.limits.maxRoomImageBytes;
-    if (!duplicateCandidate && room.storedImageBytes + room.reservedImageBytes + n > roomMax) {
+    if (room.storedImageBytes + room.reservedImageBytes + n > roomMax) {
       throw new RoomError('PAYLOAD_TOO_LARGE', `この部屋の画像容量に空きがありません（上限 ${mib(roomMax)}）。使っていない画像は部屋に残るため、新しい部屋を作り直してください。`);
     }
-    if (!duplicateCandidate) this.assertImageBytesAvailable(n);
+    this.assertImageBytesAvailable(n);
     const reservation = { bytes: n, released: false };
     room.addUploadReservation(reservation);
     this.reservedImageBytes += n;

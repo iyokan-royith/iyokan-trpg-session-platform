@@ -220,7 +220,7 @@ test('public: 1 枚・1 部屋の上限は 413（上限値は縮小）。1 枚�
   const room = await up(900, 3);
   assert.equal(room.status, 413); // 合計 1800 > 1500
   assert.equal(room.json.error.code, 'PAYLOAD_TOO_LARGE');
-  assert.equal((await up(900, 2)).status, 200); // 同一内容は加算されない
+  assert.equal((await up(900, 2)).status, 413); // 同hashでも満杯時は読前の保守予約で拒否（重複加算はしない）
   assert.equal(s.app.registry.get(roomId)!.storedImageBytes, 900);
 
   // 宣言サイズが上限超なら本文を 1 バイトも送らないうちに 413 が返る（読まずに拒否）
@@ -241,7 +241,7 @@ test('public: 1 枚・1 部屋の上限は 413（上限値は縮小）。1 枚�
 });
 
 test('F3 regression: upload capacity is reserved before body read and released after success or disconnect', async () => {
-  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '100', MAX_TOTAL_IMAGE_BYTES: '200', MAX_CONCURRENT_IMAGE_UPLOADS: '2', MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP: '2' });
+  const s = await bootEnv({ SERVER_PROFILE: 'public', ADMIN_KEY: 'test-admin-key-for-f3-race-repair-0001', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '100', MAX_TOTAL_IMAGE_BYTES: '200', MAX_CONCURRENT_IMAGE_UPLOADS: '2', MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP: '2' });
   const { roomId, tokens } = await createRoom(s);
   const openUpload = (targetRoomId: string, token: string, length: number) => {
     const req = httpRequest({ host: '127.0.0.1', port: s.port, path: `/api/rooms/${targetRoomId}/images`, method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg', 'Content-Length': String(length) } });
@@ -268,13 +268,24 @@ test('F3 regression: upload capacity is reserved before body read and released a
   const abandoned = openUpload(other.roomId, other.tokens.gm, 80);
   await delay(30);
   assert.equal(s.app.registry.get(other.roomId)!.reservedImageBytes, 80);
-  s.app.registry.destroy(other.roomId); // 破棄時点で予約byteを即時解放
-  abandoned.req.write(JPEG);
-  abandoned.req.destroy();
-  await delay(50);
+  const destroyedRoom = s.app.registry.get(other.roomId)!;
+  s.app.registry.destroy(other.roomId); // 管理削除と同じ破棄経路
+  abandoned.req.end(Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 8)]));
+  assert.equal(await abandoned.response, 404);
+  assert.equal(s.app.registry.storedImageBytes, 0);
+  assert.throws(() => destroyedRoom.putImage(JPEG, 'image/jpeg'), { code: 'NOT_FOUND' });
   const retryRoom = await createRoom(s);
   const retry = await call(s, 'uploadImage', { params: { roomId: retryRoom.roomId }, token: retryRoom.tokens.gm, raw: raw(JPEG, 'image/jpeg') });
   assert.equal(retry.status, 200);
+
+  const adminRoom = await createRoom(s);
+  const adminPending = openUpload(adminRoom.roomId, adminRoom.tokens.gm, 80);
+  await delay(30);
+  const deleted = await fetch(`http://127.0.0.1:${s.port}/api/admin/rooms/${adminRoom.roomId}`, { method: 'DELETE', headers: { Authorization: 'Bearer test-admin-key-for-f3-race-repair-0001' } });
+  assert.equal(deleted.status, 200);
+  adminPending.req.end(Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 5)]));
+  assert.equal(await adminPending.response, 404);
+  assert.equal(s.app.registry.storedImageBytes, JPEG.length); // 先のretryRoomの画像だけ
 
   const chunkRoom = await createRoom(s);
   const chunked = await new Promise<number>((resolve, reject) => {
@@ -286,6 +297,45 @@ test('F3 regression: upload capacity is reserved before body read and released a
   assert.equal(s.app.registry.get(chunkRoom.roomId)!.reservedImageBytes, 0);
   noViolations();
 });
+
+test('F3 regression: equal-size uploads reserve capacity before reading body, without size-based dedupe', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '80', MAX_TOTAL_IMAGE_BYTES: '80' });
+  const { roomId, tokens } = await createRoom(s);
+  const first = Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 1)]);
+  const different = Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 2)]);
+  assert.equal((await call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(first, 'image/jpeg') })).status, 200);
+  const req = httpRequest({ host: '127.0.0.1', port: s.port, path: `/api/rooms/${roomId}/images`, method: 'POST', headers: { Authorization: `Bearer ${tokens.gm}`, 'Content-Type': 'image/jpeg', 'Content-Length': '80' } });
+  req.on('error', () => {});
+  const status = new Promise<number>((resolve) => req.once('response', (res) => { res.resume(); resolve(res.statusCode ?? 0); }));
+  req.flushHeaders();
+  assert.equal(await status, 413); // body未送信の時点で拒否
+  assert.equal(s.app.registry.get(roomId)!.reservedImageBytes, 0);
+  assert.equal(s.app.registry.storedImageBytes, 80);
+  req.end(different); // 別hash本文は拒否後にだけ送る
+  noViolations();
+});
+
+test('F3 regression: idle destruction rejects a pending upload without poisoning image accounting', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', ROOM_IDLE_TTL_MS: '50', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '100', MAX_TOTAL_IMAGE_BYTES: '100' });
+  const { roomId, tokens } = await createRoom(s);
+  const req = httpRequest({ host: '127.0.0.1', port: s.port, path: `/api/rooms/${roomId}/images`, method: 'POST', headers: { Authorization: `Bearer ${tokens.gm}`, 'Content-Type': 'image/jpeg', 'Content-Length': '80' } });
+  req.on('error', () => {});
+  const status = new Promise<number>((resolve) => req.once('response', (res) => { res.resume(); resolve(res.statusCode ?? 0); }));
+  req.flushHeaders();
+  await delay(120);
+  assert.equal(s.app.registry.get(roomId), undefined);
+  assert.equal(s.app.registry.storedImageBytes, 0);
+  req.end(Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 9)]));
+  assert.equal(await status, 404);
+  assert.equal(s.app.registry.size, 0);
+  assert.equal(s.app.registry.storedImageBytes, 0);
+  const retryRoom = await createRoom(s);
+  const retry = await call(s, 'uploadImage', { params: { roomId: retryRoom.roomId }, token: retryRoom.tokens.gm, raw: raw(Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 3)]), 'image/jpeg') });
+  assert.equal(retry.status, 200);
+  assert.equal(s.app.registry.storedImageBytes, 80);
+  noViolations();
+});
+
 
 test('F3 concurrent upload slots return 429 with a reason and are released after disconnect', async () => {
   const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '100', MAX_TOTAL_IMAGE_BYTES: '100', MAX_CONCURRENT_IMAGE_UPLOADS: '1', MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP: '1' });
@@ -337,7 +387,7 @@ test('MAX_ROOMS の既定の案内先 URL と、selfhost の無制限', async ()
 });
 
 test('MAX_TOTAL_IMAGE_BYTES: 全部屋の合計を超えるアップロードは 503 STORAGE_FULL。部屋の破棄で総量が戻る。同一内容の再送は加算しない', async () => {
-  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_IMAGE_BYTES: '1000', MAX_ROOM_IMAGE_BYTES: '1000', MAX_TOTAL_IMAGE_BYTES: '1500' });
+  const s = await bootEnv({ SERVER_PROFILE: 'public', MAX_IMAGE_BYTES: '2000', MAX_ROOM_IMAGE_BYTES: '2000', MAX_TOTAL_IMAGE_BYTES: '2000' });
   const reg = s.app.registry;
   const a = await createRoom(s);
   const b = await createRoom(s);
@@ -349,19 +399,19 @@ test('MAX_TOTAL_IMAGE_BYTES: 全部屋の合計を超えるアップロードは
   assert.equal(reg.storedImageBytes, 900);
   assert.equal((await upA(img(900, 1))).status, 200); // 同一内容
   assert.equal(reg.storedImageBytes, 900);
-  const full = await upB(img(900, 2)); // 1800 > 1500
+  const full = await upB(img(1200, 2)); // 2100 > 2000
   assert.equal(full.status, 503);
   assert.equal(full.json.error.code, 'STORAGE_FULL');
   assert.match(full.json.error.message, /容量/);
   assert.equal(reg.storedImageBytes, 900);
   assert.equal(reg.get(b.roomId)!.storedImageBytes, 0);
-  assert.equal((await upB(img(500, 3))).status, 200); // 1400 <= 1500
-  assert.equal(reg.storedImageBytes, 1400);
+  assert.equal((await upB(img(200, 3))).status, 200); // 1100 <= 2000
+  assert.equal(reg.storedImageBytes, 1100);
 
   assert.equal(reg.destroy(a.roomId), true); // 部屋が消えたら総量から引く
-  assert.equal(reg.storedImageBytes, 500);
+  assert.equal(reg.storedImageBytes, 200);
   assert.equal((await upB(img(500, 4))).status, 200);
-  assert.equal(reg.storedImageBytes, 1000);
+  assert.equal(reg.storedImageBytes, 700);
   reg.shutdown();
   assert.equal(reg.storedImageBytes, 0);
   noViolations();

@@ -290,7 +290,7 @@ test('画像: 1 枚の上限・部屋合計の上限は 413（ボディを読み
   assert.equal(big.json.error.code, 'PAYLOAD_TOO_LARGE');
   assert.equal((await call(s, 'uploadImage', { params: p, token: tokens.gm, raw: png(900, 2) })).status, 200);
   assert.equal((await call(s, 'uploadImage', { params: p, token: tokens.gm, raw: png(900, 3) })).status, 413); // 合計 1800 > 1500
-  assert.equal((await call(s, 'uploadImage', { params: p, token: tokens.gm, raw: png(900, 2) })).status, 200); // 既存と同一内容は加算されない
+  assert.equal((await call(s, 'uploadImage', { params: p, token: tokens.gm, raw: png(900, 2) })).status, 413); // 同hashでも容量満杯なら保守予約で読前拒否
   assert.equal(s.app.registry.get(roomId)!.storedImageBytes, 900);
   noViolations();
 });

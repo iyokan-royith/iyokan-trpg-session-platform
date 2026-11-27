@@ -452,6 +452,9 @@ export function createApp(opts: AppOptions = {}): App {
           const body = await readBody(req, bodyLimit(c.ep), imageTooLargeMessage(registry.limits.maxImageBytes));
           releaseReservation();
           releaseReservation = undefined;
+          if (registry.get(room!.id) !== room || room!.isDestroyed) {
+            throw new HttpError('NOT_FOUND', 'room not found');
+          }
           await c.handler({ req, res, url, params, room: room as ServerRoom, role: role as Role, body });
         } finally {
           releaseReservation?.();
