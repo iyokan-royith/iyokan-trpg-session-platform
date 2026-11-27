@@ -122,6 +122,7 @@ export class ServerRoom {
   reservedImageBytes = 0;
   reservedImageSlots = 0;
   private readonly uploadReservations = new Set<UploadReservation>();
+  private readonly stateImageReservations = new Set<() => void>();
   private idleTimer: unknown;
   private lifetimeTimer: unknown;
   private warningTimer: unknown;
@@ -203,6 +204,7 @@ export class ServerRoom {
     // 同じ participant の接続が他に残っていれば離脱扱いにしない
     for (const other of this.conns.values()) if (other === pid) return;
     void this.enqueue(() => {
+      if (this.destroyed || this.reg.get(this.id) !== this) return;
       for (const e of this.room.leave(pid)) this.broadcast(e);
       if (this.room.connectedCount() === 0) this.startIdle();
     }).catch((e) => this.reg.log('leave failed', e));
@@ -254,6 +256,9 @@ export class ServerRoom {
     const releaseSlots = this.reg.reserveStateImageSlots(this, additional);
     return this.enqueue(() => {
       try {
+        if (this.destroyed || this.reg.get(this.id) !== this) {
+          throw new RoomError('NOT_FOUND', 'room not found');
+        }
         const before = this.room.imageMetadataCount;
         const sys = (body as { room?: { system?: unknown } } | null)?.room?.system;
         if (typeof sys === 'string' && !this.reg.dice.hasSystem(sys)) {
@@ -326,11 +331,19 @@ export class ServerRoom {
     this.reservedImageBytes -= reservation.bytes;
     this.reservedImageSlots -= reservation.slots;
   }
-  reserveImageMetadataSlots(count: number): void {
+  reserveImageMetadataSlots(count: number): () => void {
     this.reservedImageSlots += count;
+    const release = () => {
+      if (this.stateImageReservations.delete(release)) {
+        this.reservedImageSlots -= count;
+        this.reg.releaseStateImageSlots(count);
+      }
+    };
+    this.stateImageReservations.add(release);
+    return release;
   }
-  releaseImageMetadataSlots(count: number): void {
-    this.reservedImageSlots -= count;
+  releaseStateImageReservations(): void {
+    for (const release of [...this.stateImageReservations]) release();
   }
   uploadReservationsForRegistry(): readonly UploadReservation[] {
     return [...this.uploadReservations];
@@ -367,7 +380,7 @@ export class ServerRoom {
     this.warningTimer = this.reg.scheduler.setTimeout(() => {
       this.warningTimer = undefined;
       void this.enqueue(() => {
-        if (this.destroyed) return;
+        if (this.destroyed || this.reg.get(this.id) !== this) return;
         for (const e of this.room.announce({ type: 'room.expiring', expiresAt })) this.broadcast(e);
       }).catch((e) => this.reg.log('expiry warning failed', e));
     }, warnAfter);
@@ -394,6 +407,7 @@ export class ServerRoom {
     this.images.clear();
     this.imageBytes = 0;
     this.reg.releaseRoomUploads(this);
+    this.releaseStateImageReservations();
   }
 
   // ---- 送信 ----
@@ -441,7 +455,8 @@ export class RoomRegistry {
   private totalImageBytes = 0;
   private reservedImageBytes = 0;
   private totalImageMetadataCount = 0;
-  private reservedImageMetadataSlots = 0;
+  private reservedImageMetadataSlotCount = 0;
+  get reservedImageMetadataSlots(): number { return this.reservedImageMetadataSlotCount; }
   private readonly uploadReservations = new Set<UploadReservation>();
 
   constructor(deps: RegistryDeps) {
@@ -487,7 +502,7 @@ export class RoomRegistry {
   }
   recordImageMetadata(delta: number): void {
     const next = this.totalImageMetadataCount + delta;
-    if (next < 0 || next + this.reservedImageMetadataSlots > this.limits.maxTotalImages) {
+    if (next < 0 || next + this.reservedImageMetadataSlotCount > this.limits.maxTotalImages) {
       throw new RoomError('STORAGE_FULL', `サーバ全体の画像メタデータ数が上限（${this.limits.maxTotalImages}）です。`);
     }
     this.totalImageMetadataCount = next;
@@ -499,18 +514,15 @@ export class RoomRegistry {
     if (room.room.imageMetadataCount + room.reservedImageSlots + count > this.limits.maxRoomImages) {
       throw new RoomError('STATE_LIMIT', `部屋の画像メタデータ数が上限（${this.limits.maxRoomImages}）です。`);
     }
-    if (this.totalImageMetadataCount + this.reservedImageMetadataSlots + count > this.limits.maxTotalImages) {
+    if (this.totalImageMetadataCount + this.reservedImageMetadataSlotCount + count > this.limits.maxTotalImages) {
       throw new RoomError('STORAGE_FULL', `サーバ全体の画像メタデータ数が上限（${this.limits.maxTotalImages}）です。`);
     }
-    this.reservedImageMetadataSlots += count;
-    room.reserveImageMetadataSlots(count);
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      this.reservedImageMetadataSlots -= count;
-      room.releaseImageMetadataSlots(count);
-    };
+    this.reservedImageMetadataSlotCount += count;
+    return room.reserveImageMetadataSlots(count);
+  }
+
+  releaseStateImageSlots(count: number): void {
+    this.reservedImageMetadataSlotCount -= count;
   }
 
   /** 画像容量を予約する前の検査。同期的な putImage 内で登録を先行させるために使う。 */
@@ -527,7 +539,7 @@ export class RoomRegistry {
     if (room.room.imageMetadataCount + room.reservedImageSlots + 1 > this.limits.maxRoomImages) {
       throw new RoomError('STATE_LIMIT', `部屋の画像メタデータ数が上限（${this.limits.maxRoomImages}）です。`);
     }
-    if (this.totalImageMetadataCount + this.reservedImageMetadataSlots + 1 > this.limits.maxTotalImages) {
+    if (this.totalImageMetadataCount + this.reservedImageMetadataSlotCount + 1 > this.limits.maxTotalImages) {
       throw new RoomError('STORAGE_FULL', `サーバ全体の画像メタデータ数が上限（${this.limits.maxTotalImages}）です。`);
     }
     const roomMax = this.limits.maxRoomImageBytes;
@@ -538,14 +550,14 @@ export class RoomRegistry {
     const reservation = { bytes: n, released: false, slots: 1 };
     room.addUploadReservation(reservation);
     this.reservedImageBytes += n;
-    this.reservedImageMetadataSlots++;
+    this.reservedImageMetadataSlotCount++;
     this.uploadReservations.add(reservation);
     return () => {
       if (reservation.released) return;
       reservation.released = true;
       this.uploadReservations.delete(reservation);
       this.reservedImageBytes -= n;
-      this.reservedImageMetadataSlots -= reservation.slots;
+      this.reservedImageMetadataSlotCount -= reservation.slots;
       room.releaseUploadReservation(reservation);
     };
   }
@@ -557,7 +569,7 @@ export class RoomRegistry {
       reservation.released = true;
       this.uploadReservations.delete(reservation);
       this.reservedImageBytes -= reservation.bytes;
-      this.reservedImageMetadataSlots -= reservation.slots;
+      this.reservedImageMetadataSlotCount -= reservation.slots;
       room.releaseUploadReservation(reservation);
     }
   }

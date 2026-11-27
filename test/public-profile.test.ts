@@ -69,6 +69,49 @@ test('WebSocket participant limit rejects new history with a reply and permits r
   noViolations();
 });
 
+test('destroyed room rejects a queued state PUT and releases metadata reservation without poisoning the next room', async () => {
+  let entered!: () => void;
+  let unblock!: () => void;
+  const enteredRoll = new Promise<void>((resolve) => { entered = resolve; });
+  const gate = new Promise<void>((resolve) => { unblock = resolve; });
+  const s = await start({
+    adminKey: 'test-admin-key-for-race-check-32-chars',
+    dice: { hasSystem: () => true, listSystems: () => [], roll: async () => { entered(); await gate; return null; } },
+    limits: { maxRooms: 20, maxRoomImages: 1, maxTotalImages: 1, maxImageBytes: 64, maxRoomImageBytes: 64, maxTotalImageBytes: 64 },
+  });
+  servers.push(s);
+  const created = await createRoom(s);
+  const ws = new WebSocket(`ws://127.0.0.1:${s.port}/api/rooms/${created.roomId}/ws?token=${created.tokens.gm}`);
+  const snapshot = await new Promise<any>((resolve, reject) => { ws.once('message', (d) => resolve(JSON.parse(d.toString()))); ws.once('error', reject); });
+  ws.send(JSON.stringify({ type: 'dice.roll', reqId: 'blocking-roll', tabId: snapshot.state.tabs[0].id, speaker: { kind: 'player', name: 'GM' }, command: '2D6' }));
+  await enteredRoll;
+  const initial = (await call(s, 'getState', { params: { roomId: created.roomId }, token: created.tokens.gm })).json;
+  initial.images = [{ hash: 'a'.repeat(64), mime: 'image/jpeg', size: 5 }];
+  const putPromise = call(s, 'putState', { params: { roomId: created.roomId }, token: created.tokens.gm, json: initial });
+  for (let i = 0; i < 100 && s.app.registry.reservedImageMetadataSlots !== 1; i++) await new Promise((resolve) => setTimeout(resolve, 2));
+  assert.equal(s.app.registry.reservedImageMetadataSlots, 1);
+  const oldRoom = s.app.registry.get(created.roomId)!;
+  const deletion = await fetch(`${s.base}/api/admin/rooms/${created.roomId}`, { method: 'DELETE', headers: { authorization: 'Bearer test-admin-key-for-race-check-32-chars' } });
+  assert.equal(deletion.status, 200);
+  assert.equal(s.app.registry.size, 0);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 0);
+  assert.equal(s.app.registry.reservedImageMetadataSlots, 0);
+  unblock();
+  const result = await putPromise;
+  assert.equal(result.status, 404);
+  assert.equal(result.json.error.code, 'NOT_FOUND');
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 0);
+  assert.equal(s.app.registry.reservedImageMetadataSlots, 0);
+  assert.equal(oldRoom.room.imageMetadataCount, 0);
+  const next = await createRoom(s);
+  const nextState = (await call(s, 'getState', { params: { roomId: next.roomId }, token: next.tokens.gm })).json;
+  nextState.images = [{ hash: 'b'.repeat(64), mime: 'image/jpeg', size: 5 }];
+  assert.equal((await call(s, 'putState', { params: { roomId: next.roomId }, token: next.tokens.gm, json: nextState })).status, 200);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 1);
+  ws.close();
+  noViolations();
+});
+
 test('画像 metadata の PUT state は部屋/全体上限を適用し、置換・部屋破棄で集計を戻す', async () => {
   const s = await bootEnv({ SERVER_PROFILE: 'public', RATE_LIMIT_ROOM_CREATE_MAX: '0', MAX_ROOM_IMAGES: '2', MAX_TOTAL_IMAGES: '2' });
   const a = await createRoom(s);
