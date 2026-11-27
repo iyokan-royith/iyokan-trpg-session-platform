@@ -52,6 +52,7 @@ export interface AppOptions {
   maxRoomTabs?: number;
   maxRoomMessages?: number;
   maxCharacterExtBytes?: number;
+  maxRoomParticipants?: number;
   /** JSON リクエストボディの上限（PUT /state 用。バイト） */
   maxJsonBytes?: number;
   /** 単独クライアント（index.html）のパス。GET / と GET /index.html でだけ配る（存在しなければ配信しない） */
@@ -281,6 +282,7 @@ export function createApp(opts: AppOptions = {}): App {
     ...(opts.maxRoomTabs !== undefined ? { maxRoomTabs: opts.maxRoomTabs } : {}),
     ...(opts.maxRoomMessages !== undefined ? { maxRoomMessages: opts.maxRoomMessages } : {}),
     ...(opts.maxCharacterExtBytes !== undefined ? { maxCharacterExtBytes: opts.maxCharacterExtBytes } : {}),
+    ...(opts.maxRoomParticipants !== undefined ? { maxRoomParticipants: opts.maxRoomParticipants } : {}),
     ...(opts.log ? { log: opts.log } : {}),
   });
   const log = opts.log ?? ((m: string, e?: unknown) => console.error(`[server] ${m}`, e));

@@ -32,7 +32,125 @@ const HTML = Buffer.from('<html><body><script>alert(1)</script></body></html>');
 const raw = (body: Buffer, contentType: string) => ({ body, contentType });
 
 // ============ 設定モジュール ============
-test('config: selfhost 既定は従来の値（無制限・5 形式・クライアントを配る）', () => {
+test('WebSocket participant limit rejects new history with a reply and permits reconnection at capacity', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', RATE_LIMIT_WS_CONNECT_MAX: '0', MAX_ROOM_PARTICIPANTS: '2' });
+  const { roomId, tokens } = await createRoom(s);
+  const connect = (pid?: string) => new WebSocket(`ws://127.0.0.1:${s.port}/api/rooms/${roomId}/ws?token=${tokens.spectator}${pid ? `&pid=${pid}` : ''}`);
+  const first = connect();
+  const firstMessage = await new Promise<any>((resolve, reject) => { first.once('message', (m) => resolve(JSON.parse(m.toString()))); first.once('error', reject); });
+  assert.equal(firstMessage.type, 'snapshot');
+  const firstPid = firstMessage.self.id as string;
+  first.close();
+  await new Promise<void>((resolve) => first.once('close', () => resolve()));
+  const second = connect();
+  const secondMessage = await new Promise<any>((resolve, reject) => { second.once('message', (m) => resolve(JSON.parse(m.toString()))); second.once('error', reject); });
+  assert.equal(secondMessage.type, 'snapshot');
+  second.close();
+  await new Promise<void>((resolve) => second.once('close', () => resolve()));
+  const sr = s.app.registry.get(roomId)!;
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const seqAtCapacity = sr.room.currentSeq;
+  const rejected = connect();
+  const rejection = await new Promise<any>((resolve, reject) => { rejected.once('message', (m) => resolve(JSON.parse(m.toString()))); rejected.once('error', reject); });
+  assert.equal(rejection.type, 'reply');
+  assert.equal(rejection.ok, false);
+  assert.equal(rejection.error.code, 'STATE_LIMIT');
+  const closeCode = await new Promise<number>((resolve) => rejected.once('close', (code) => resolve(code)));
+  assert.equal(closeCode, 4429);
+  assert.equal(sr.room.currentSeq, seqAtCapacity);
+  assert.equal(sr.room.participantCount, 2);
+  const resumed = connect(firstPid);
+  const resumedSnapshot = await new Promise<any>((resolve, reject) => { resumed.once('message', (m) => resolve(JSON.parse(m.toString()))); resumed.once('error', reject); });
+  assert.equal(resumedSnapshot.type, 'snapshot');
+  assert.equal(resumedSnapshot.self.id, firstPid);
+  assert.equal(sr.room.participantCount, 2);
+  resumed.close();
+  await new Promise<void>((resolve) => resumed.once('close', () => resolve()));
+  noViolations();
+});
+
+test('画像 metadata の PUT state は部屋/全体上限を適用し、置換・部屋破棄で集計を戻す', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', RATE_LIMIT_ROOM_CREATE_MAX: '0', MAX_ROOM_IMAGES: '2', MAX_TOTAL_IMAGES: '2' });
+  const a = await createRoom(s);
+  const b = await createRoom(s);
+  const one = (n: number) => ({ hash: String(n).repeat(64), mime: 'image/jpeg', size: 5 });
+  const aState = (await call(s, 'getState', { params: { roomId: a.roomId }, token: a.tokens.gm })).json;
+  aState.images = [one(1), one(2)];
+  assert.equal((await call(s, 'putState', { params: { roomId: a.roomId }, token: a.tokens.gm, json: aState })).status, 200);
+  const bState = (await call(s, 'getState', { params: { roomId: b.roomId }, token: b.tokens.gm })).json;
+  bState.images = [one(3)];
+  const globalRefused = await call(s, 'putState', { params: { roomId: b.roomId }, token: b.tokens.gm, json: bState });
+  assert.equal(globalRefused.status, 503);
+  assert.equal(globalRefused.json.error.code, 'STORAGE_FULL');
+  aState.images = [];
+  assert.equal((await call(s, 'putState', { params: { roomId: a.roomId }, token: a.tokens.gm, json: aState })).status, 200);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 0);
+  assert.equal((await call(s, 'putState', { params: { roomId: b.roomId }, token: b.tokens.gm, json: bState })).status, 200);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 1);
+  noViolations();
+});
+
+test('画像 metadata 件数上限は保存バイトが小さくても upload 前に予約し、同hashは二重計上しない', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', RATE_LIMIT_IMAGE_UPLOAD_MAX: '0', MAX_IMAGE_BYTES: '64', MAX_ROOM_IMAGE_BYTES: '64', MAX_TOTAL_IMAGE_BYTES: '64', MAX_ROOM_IMAGES: '3', MAX_TOTAL_IMAGES: '3' });
+  const { roomId, tokens } = await createRoom(s);
+  const jpeg = (n: number) => Buffer.from([0xff, 0xd8, 0xff, n, 0]);
+  const first = await call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(jpeg(1), 'image/jpeg') });
+  assert.equal(first.status, 200);
+  const same = await call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(jpeg(1), 'image/jpeg') });
+  assert.equal(same.status, 200);
+  let sr = s.app.registry.get(roomId)!;
+  assert.equal((await call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(jpeg(2), 'image/jpeg') })).status, 200);
+  assert.equal((await call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(jpeg(3), 'image/jpeg') })).status, 200);
+  const roomFull = await call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(jpeg(4), 'image/jpeg') });
+  assert.equal(roomFull.status, 413);
+  assert.equal(roomFull.json.error.code, 'STATE_LIMIT');
+  assert.equal(sr.room.imageMetadataCount, 3);
+  assert.equal(sr.storedImageBytes, 15);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 3);
+  assert.equal((await call(s, 'getState', { params: { roomId }, token: tokens.gm })).json.images.length, 0);
+  const state = (await call(s, 'getState', { params: { roomId }, token: tokens.gm })).json;
+  state.images = Array.from({ length: 4 }, (_, i) => ({ hash: String(i).repeat(64), mime: 'image/jpeg', size: 5 }));
+  const overState = await call(s, 'putState', { params: { roomId }, token: tokens.gm, json: state });
+  assert.equal(overState.status, 413);
+  assert.equal(s.app.registry.get(roomId)!.room.imageMetadataCount, 3);
+  const other = await createRoom(s);
+  const globalFull = await call(s, 'uploadImage', { params: { roomId: other.roomId }, token: other.tokens.gm, raw: raw(jpeg(9), 'image/jpeg') });
+  assert.equal(globalFull.status, 503);
+  assert.equal(globalFull.json.error.code, 'STORAGE_FULL');
+  noViolations();
+});
+
+test('画像 metadata 件数枠は本文読込前に予約し、abort/room destroyで解放される', async () => {
+  const s = await bootEnv({ SERVER_PROFILE: 'public', RATE_LIMIT_IMAGE_UPLOAD_MAX: '0', MAX_IMAGE_BYTES: '64', MAX_ROOM_IMAGE_BYTES: '64', MAX_TOTAL_IMAGE_BYTES: '64', MAX_ROOM_IMAGES: '1', MAX_TOTAL_IMAGES: '1' });
+  const { roomId, tokens } = await createRoom(s);
+  const other = await createRoom(s);
+  const pending = httpRequest({ host: '127.0.0.1', port: s.port, path: `/api/rooms/${roomId}/images`, method: 'POST', headers: { Authorization: `Bearer ${tokens.gm}`, 'Content-Type': 'image/jpeg', 'Content-Length': '5' } });
+  pending.on('error', () => {});
+  pending.flushHeaders();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const sr = s.app.registry.get(roomId)!;
+  const refused = await call(s, 'uploadImage', { params: { roomId }, token: tokens.gm, raw: raw(Buffer.from([0xff, 0xd8, 0xff, 2, 0]), 'image/jpeg') });
+  assert.equal(refused.status, 413);
+  assert.equal(refused.json.error.code, 'STATE_LIMIT');
+  const globalRefused = await call(s, 'uploadImage', { params: { roomId: other.roomId }, token: other.tokens.gm, raw: raw(Buffer.from([0xff, 0xd8, 0xff, 2, 0]), 'image/jpeg') });
+  assert.equal(globalRefused.status, 503);
+  assert.equal(globalRefused.json.error.code, 'STORAGE_FULL');
+  assert.equal(sr.reservedImageSlots, 1);
+  assert.equal(sr.reservedImageBytes, 5);
+  pending.destroy();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(sr.reservedImageSlots, 0);
+  assert.equal(sr.reservedImageBytes, 0);
+  assert.equal((await call(s, 'uploadImage', { params: { roomId: other.roomId }, token: other.tokens.gm, raw: raw(Buffer.from([0xff, 0xd8, 0xff, 1, 0]), 'image/jpeg') })).status, 200);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 1);
+  s.app.registry.destroy(other.roomId);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 0);
+  s.app.registry.destroy(roomId);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 0);
+  noViolations();
+});
+
+test('config: selfhost 既定は部屋数・画像byte総量が無制限、metadata/参加者件数は有限（5形式・client配信）', () => {
   const c = resolveConfig({});
   assert.equal(c.profile, 'selfhost');
   assert.equal(c.port, 8787);
@@ -52,6 +170,9 @@ test('config: selfhost 既定は従来の値（無制限・5 形式・クライ�
   assert.equal(c.maxCharacterExtBytes, 16 * 1024);
   assert.equal(c.maxConcurrentImageUploads, 8);
   assert.equal(c.maxConcurrentImageUploadsPerIp, 2);
+  assert.equal(c.limits.maxRoomImages, 1000);
+  assert.equal(c.limits.maxTotalImages, 20_000);
+  assert.equal(c.maxRoomParticipants, 500);
   assert.equal(c.serveClient, true);
   assert.equal(c.selfHostUrl, 'https://github.com/iyokan-royith/iyokan-trpg-session-platform');
 });
@@ -70,6 +191,9 @@ test('config: public 既定（20 部屋・1.2GiB 切り捨て・10MiB/100MiB・W
   assert.equal(c.maxRoomStateBytes, 16 * 1024 * 1024);
   assert.equal(c.maxConcurrentImageUploads, 8);
   assert.equal(c.maxConcurrentImageUploadsPerIp, 2);
+  assert.equal(c.limits.maxRoomImages, 1000);
+  assert.equal(c.limits.maxTotalImages, 20_000);
+  assert.equal(c.maxRoomParticipants, 500);
   assert.equal(c.maxRoomCharacters, 500);
   assert.equal(c.maxRoomPieces, 500);
   assert.equal(c.maxRoomPanels, 500);
@@ -81,7 +205,7 @@ test('config: public 既定（20 部屋・1.2GiB 切り捨て・10MiB/100MiB・W
 });
 
 test('config: 個別の環境変数がプロファイルの既定を上書きする。空文字は未指定扱い、0 は無制限', () => {
-  const c = resolveConfig({ SERVER_PROFILE: 'public', MAX_ROOMS: '3', MAX_TOTAL_IMAGE_BYTES: '0', SERVE_CLIENT: 'true', ALLOWED_IMAGE_TYPES: 'image/webp', PORT: '', MAX_ROOM_CHARACTERS: '7', MAX_ROOM_PIECES: '8', MAX_ROOM_PANELS: '9', MAX_ROOM_TABS: '4', MAX_ROOM_MESSAGES: '12', MAX_CHARACTER_EXT_BYTES: '64', MAX_ROOM_STATE_BYTES: '4096' });
+  const c = resolveConfig({ SERVER_PROFILE: 'public', MAX_ROOMS: '3', MAX_TOTAL_IMAGE_BYTES: '0', SERVE_CLIENT: 'true', ALLOWED_IMAGE_TYPES: 'image/webp', PORT: '', MAX_ROOM_CHARACTERS: '7', MAX_ROOM_PIECES: '8', MAX_ROOM_PANELS: '9', MAX_ROOM_TABS: '4', MAX_ROOM_MESSAGES: '12', MAX_CHARACTER_EXT_BYTES: '64', MAX_ROOM_STATE_BYTES: '4096', MAX_ROOM_IMAGES: '3', MAX_TOTAL_IMAGES: '30', MAX_ROOM_PARTICIPANTS: '4' });
   assert.equal(c.limits.maxRooms, 3);
   assert.equal(c.limits.maxTotalImageBytes, Infinity);
   assert.equal(c.maxRoomCharacters, 7);
@@ -91,6 +215,9 @@ test('config: 個別の環境変数がプロファイルの既定を上書きす
   assert.equal(c.maxRoomMessages, 12);
   assert.equal(c.maxCharacterExtBytes, 64);
   assert.equal(c.maxRoomStateBytes, 4096);
+  assert.equal(c.limits.maxRoomImages, 3);
+  assert.equal(c.limits.maxTotalImages, 30);
+  assert.equal(c.maxRoomParticipants, 4);
   const options = appOptionsFromConfig(c);
   assert.equal(options.maxRoomCharacters, 7);
   assert.equal(options.maxRoomPieces, 8);
@@ -98,6 +225,9 @@ test('config: 個別の環境変数がプロファイルの既定を上書きす
   assert.equal(options.maxRoomTabs, 4);
   assert.equal(options.maxRoomMessages, 12);
   assert.equal(options.maxCharacterExtBytes, 64);
+  assert.equal(options.maxRoomParticipants, 4);
+  assert.equal(options.limits?.maxRoomImages, 3);
+  assert.equal(options.limits?.maxTotalImages, 30);
   assert.equal(c.serveClient, true);
   assert.deepEqual(c.allowedImageTypes, ['image/webp']);
   assert.equal(c.port, 8787);
@@ -316,8 +446,9 @@ test('F3 regression: equal-size uploads reserve capacity before reading body, wi
 });
 
 test('F3 regression: idle destruction rejects a pending upload without poisoning image accounting', async () => {
-  const s = await bootEnv({ SERVER_PROFILE: 'public', ROOM_IDLE_TTL_MS: '50', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '100', MAX_TOTAL_IMAGE_BYTES: '100' });
+  const s = await bootEnv({ SERVER_PROFILE: 'public', ROOM_IDLE_TTL_MS: '50', MAX_IMAGE_BYTES: '80', MAX_ROOM_IMAGE_BYTES: '100', MAX_TOTAL_IMAGE_BYTES: '100', MAX_ROOM_IMAGES: '1', MAX_TOTAL_IMAGES: '1' });
   const { roomId, tokens } = await createRoom(s);
+  const pendingRoom = s.app.registry.get(roomId)!;
   const req = httpRequest({ host: '127.0.0.1', port: s.port, path: `/api/rooms/${roomId}/images`, method: 'POST', headers: { Authorization: `Bearer ${tokens.gm}`, 'Content-Type': 'image/jpeg', 'Content-Length': '80' } });
   req.on('error', () => {});
   const status = new Promise<number>((resolve) => req.once('response', (res) => { res.resume(); resolve(res.statusCode ?? 0); }));
@@ -325,6 +456,8 @@ test('F3 regression: idle destruction rejects a pending upload without poisoning
   await delay(120);
   assert.equal(s.app.registry.get(roomId), undefined);
   assert.equal(s.app.registry.storedImageBytes, 0);
+  assert.equal(pendingRoom.reservedImageSlots, 0);
+  assert.equal(pendingRoom.reservedImageBytes, 0);
   req.end(Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 9)]));
   assert.equal(await status, 404);
   assert.equal(s.app.registry.size, 0);
@@ -333,6 +466,7 @@ test('F3 regression: idle destruction rejects a pending upload without poisoning
   const retry = await call(s, 'uploadImage', { params: { roomId: retryRoom.roomId }, token: retryRoom.tokens.gm, raw: raw(Buffer.concat([JPEG, Buffer.alloc(80 - JPEG.length, 3)]), 'image/jpeg') });
   assert.equal(retry.status, 200);
   assert.equal(s.app.registry.storedImageBytes, 80);
+  assert.equal(s.app.registry.totalImageMetadataCountForRegistry, 1);
   noViolations();
 });
 

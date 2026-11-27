@@ -84,6 +84,8 @@ export interface RoomDeps {
   maxRoomTabs?: number;
   maxRoomMessages?: number;
   maxCharacterExtBytes?: number;
+  maxRoomImages?: number;
+  maxRoomParticipants?: number;
 }
 
 export const DEFAULT_MAX_MESSAGES = 5000;
@@ -158,7 +160,7 @@ function parseOrThrow<S extends z.ZodType>(schema: S, value: unknown, what: stri
 export class Room {
   private readonly deps: RoomDeps;
   private readonly maxMessages: number;
-  private readonly stateLimits: Required<Pick<RoomDeps, 'maxRoomStateBytes' | 'maxRoomCharacters' | 'maxRoomPieces' | 'maxRoomPanels' | 'maxRoomTabs' | 'maxRoomMessages' | 'maxCharacterExtBytes'>>;
+  private readonly stateLimits: Required<Pick<RoomDeps, 'maxRoomStateBytes' | 'maxRoomCharacters' | 'maxRoomPieces' | 'maxRoomPanels' | 'maxRoomTabs' | 'maxRoomMessages' | 'maxCharacterExtBytes' | 'maxRoomImages' | 'maxRoomParticipants'>>;
   private seq = 0;
   private room: RoomState['room'];
   private map: MapState;
@@ -184,6 +186,8 @@ export class Room {
       maxRoomTabs: deps.maxRoomTabs ?? ROOM_STATE_LIMITS.tabs,
       maxRoomMessages: deps.maxRoomMessages ?? ROOM_STATE_LIMITS.messages,
       maxCharacterExtBytes: deps.maxCharacterExtBytes ?? ROOM_STATE_LIMITS.extBytes,
+      maxRoomImages: deps.maxRoomImages ?? 1000,
+      maxRoomParticipants: deps.maxRoomParticipants ?? 500,
     };
     if ('state' in init) {
       this.checkRawStateLimits(init.state);
@@ -231,6 +235,15 @@ export class Room {
   listParticipants(): Participant[] {
     return [...this.participants.values()].map(clone);
   }
+  get participantCount(): number {
+    return this.participants.size;
+  }
+  get imageMetadataCount(): number {
+    return this.images.size;
+  }
+  hasImageMetadata(hash: string): boolean {
+    return this.images.has(hash);
+  }
   getParticipant(id: string): Participant | undefined {
     const p = this.participants.get(id);
     return p && clone(p);
@@ -274,6 +287,9 @@ export class Room {
   /** サーバが画像を受け取ったら呼ぶ（メタだけ保持。実体は持たない） */
   registerImage(meta: ImageMeta): void {
     const current = this.images.get(meta.hash);
+    if (!current && this.images.size >= this.stateLimits.maxRoomImages) {
+      throw new RoomError('STATE_LIMIT', `部屋の画像メタデータ数が上限（${this.stateLimits.maxRoomImages}）です。`);
+    }
     if ((this.imageRefs.get(meta.hash) ?? 0) > 0) {
       let imageCount = 0;
       for (const [hash, count] of this.imageRefs) if (count > 0 && this.images.has(hash)) imageCount++;
@@ -290,6 +306,9 @@ export class Room {
   join(opts: { role: Role; name: string; id?: string }): { participant: Participant; events: EventMessage[]; snapshot: SnapshotMessage } {
     const name = opts.name.trim().slice(0, 200) || '名無し';
     const id = opts.id && this.participants.has(opts.id) ? opts.id : this.deps.ids.next();
+    if (!this.participants.has(id) && this.participants.size >= this.stateLimits.maxRoomParticipants) {
+      throw new RoomError('STATE_LIMIT', `部屋の参加者履歴数が上限（${this.stateLimits.maxRoomParticipants}）です。`);
+    }
     const participant: Participant = { id, name, role: opts.role, connected: true };
     this.participants.set(id, participant);
     const events = this.commit([{ type: 'participant.joined', participant: clone(participant) }]);
@@ -432,6 +451,7 @@ export class Room {
       ['panels', this.stateLimits.maxRoomPanels],
       ['tabs', this.stateLimits.maxRoomTabs],
       ['messages', this.stateLimits.maxRoomMessages],
+      ['images', this.stateLimits.maxRoomImages],
     ];
     for (const [key, max] of ceilings) {
       const value = state[key];

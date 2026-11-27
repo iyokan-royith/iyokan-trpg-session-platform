@@ -39,6 +39,8 @@ export const CLOSE = {
    * "room destroyed (admin)" = 運営者の削除 / "room destroyed" = その他（registry.destroy の既定）
    */
   ROOM_DESTROYED: 4410,
+  /** 参加者履歴上限 */
+  PARTICIPANT_LIMIT: 4429,
 } as const;
 
 export interface Limits {
@@ -50,12 +52,18 @@ export interface Limits {
   maxTotalImageBytes: number;
   /** 同時に存在できる部屋数の上限。Infinity で無制限 */
   maxRooms: number;
+  /** 1部屋で保持する画像 metadata 件数 */
+  maxRoomImages: number;
+  /** 全部屋で保持する画像 metadata 件数 */
+  maxTotalImages: number;
 }
 export const DEFAULT_LIMITS: Limits = {
   maxImageBytes: 20 * 1024 * 1024,
   maxRoomImageBytes: 200 * 1024 * 1024,
   maxTotalImageBytes: Number.POSITIVE_INFINITY,
   maxRooms: Number.POSITIVE_INFINITY,
+  maxRoomImages: 1000,
+  maxTotalImages: 20_000,
 };
 export const DEFAULT_SELF_HOST_URL = 'https://github.com/iyokan-royith/iyokan-trpg-session-platform';
 
@@ -83,6 +91,7 @@ export interface RegistryDeps {
   maxRoomTabs?: number;
   maxRoomMessages?: number;
   maxCharacterExtBytes?: number;
+  maxRoomParticipants?: number;
   /** ID（room id / participant id / message id…）と招待トークンの生成。テストで差し替え可 */
   randomId?: () => string;
   randomToken?: () => string;
@@ -101,7 +110,7 @@ export interface Tokens {
 
 const DEFAULT_NAMES: Record<Role, string> = { gm: 'GM', pl: 'PL', spectator: '観戦' };
 
-export interface UploadReservation { bytes: number; released: boolean }
+export interface UploadReservation { bytes: number; released: boolean; slots: number }
 
 export class ServerRoom {
   readonly id: string;
@@ -111,6 +120,7 @@ export class ServerRoom {
   private readonly images = new Map<string, { mime: string; bytes: Buffer }>();
   private imageBytes = 0;
   reservedImageBytes = 0;
+  reservedImageSlots = 0;
   private readonly uploadReservations = new Set<UploadReservation>();
   private idleTimer: unknown;
   private lifetimeTimer: unknown;
@@ -163,12 +173,23 @@ export class ServerRoom {
       conn.close(CLOSE.ROOM_DESTROYED, 'room destroyed');
       return;
     }
-    this.cancelIdle();
     // 再接続: 既存の participant かつロールが同じときだけ id を引き継ぐ（別ロールの id は使わせない）
     const prev = opts.participantId ? this.room.getParticipant(opts.participantId) : undefined;
     const id = prev && prev.role === role ? prev.id : undefined;
     const name = opts.name?.trim() || (prev && prev.role === role ? prev.name : '') || DEFAULT_NAMES[role];
-    const { participant, events, snapshot } = this.room.join({ role, name, ...(id ? { id } : {}) });
+    let joined: ReturnType<Room['join']>;
+    try {
+      joined = this.room.join({ role, name, ...(id ? { id } : {}) });
+    } catch (error) {
+      if (error instanceof RoomError && error.code === 'STATE_LIMIT') {
+        this.sendTo(conn, { type: 'reply', ok: false, error: { code: error.code, message: error.message } });
+        conn.close(CLOSE.PARTICIPANT_LIMIT, 'participant history limit reached');
+        return;
+      }
+      throw error;
+    }
+    this.cancelIdle();
+    const { participant, events, snapshot } = joined;
     this.conns.set(conn, participant.id);
     this.sendTo(conn, this.expiresAt !== undefined ? { ...snapshot, expiresAt: this.expiresAt } : snapshot);
     for (const e of events) this.broadcast(e, conn);
@@ -227,17 +248,31 @@ export class ServerRoom {
   // ---- REST から使う操作 ----
   /** PUT /state。events は接続中の全員に配る */
   putState(role: Role, body: unknown): Promise<HandleResult> {
+    const images = (body as { images?: unknown } | null)?.images;
+    const requested = Array.isArray(images) ? images.length : 0;
+    const additional = Math.max(0, requested - this.room.imageMetadataCount);
+    const releaseSlots = this.reg.reserveStateImageSlots(this, additional);
     return this.enqueue(() => {
-      const sys = (body as { room?: { system?: unknown } } | null)?.room?.system;
-      if (typeof sys === 'string' && !this.reg.dice.hasSystem(sys)) {
-        return {
-          events: [],
-          reply: { type: 'reply', ok: false, error: { code: 'BAD_REQUEST', message: `unknown dice system: ${sys}` } },
-        } satisfies HandleResult;
+      try {
+        const before = this.room.imageMetadataCount;
+        const sys = (body as { room?: { system?: unknown } } | null)?.room?.system;
+        if (typeof sys === 'string' && !this.reg.dice.hasSystem(sys)) {
+          return {
+            events: [],
+            reply: { type: 'reply', ok: false, error: { code: 'BAD_REQUEST', message: `unknown dice system: ${sys}` } },
+          } satisfies HandleResult;
+        }
+        const r = this.room.replaceState({ role }, body);
+        if (r.reply.ok) {
+          const after = this.room.imageMetadataCount;
+          releaseSlots();
+          this.reg.recordImageMetadata(after - before);
+        }
+        for (const e of r.events) this.broadcast(e);
+        return r;
+      } finally {
+        releaseSlots();
       }
-      const r = this.room.replaceState({ role }, body);
-      for (const e of r.events) this.broadcast(e);
-      return r;
     });
   }
 
@@ -260,7 +295,12 @@ export class ServerRoom {
       }
       this.reg.assertImageBytesAvailable(bytes.length);
     }
+    const isNewMetadata = !this.room.hasImageMetadata(hash);
+    if (isNewMetadata && (this.room.imageMetadataCount >= this.reg.limits.maxRoomImages || this.reg.totalImageMetadataCountForRegistry >= this.reg.limits.maxTotalImages)) {
+      throw new RoomError('STORAGE_FULL', `サーバ全体または部屋の画像メタデータ件数上限に達しました。`);
+    }
     this.room.registerImage(meta);
+    if (isNewMetadata) this.reg.recordImageMetadata(1);
     if (isNew) {
       this.reg.reserveImageBytes(bytes.length);
       this.images.set(hash, { mime, bytes });
@@ -279,10 +319,18 @@ export class ServerRoom {
   addUploadReservation(reservation: UploadReservation): void {
     this.uploadReservations.add(reservation);
     this.reservedImageBytes += reservation.bytes;
+    this.reservedImageSlots += reservation.slots;
   }
   releaseUploadReservation(reservation: UploadReservation): void {
     if (!this.uploadReservations.delete(reservation)) return;
     this.reservedImageBytes -= reservation.bytes;
+    this.reservedImageSlots -= reservation.slots;
+  }
+  reserveImageMetadataSlots(count: number): void {
+    this.reservedImageSlots += count;
+  }
+  releaseImageMetadataSlots(count: number): void {
+    this.reservedImageSlots -= count;
   }
   uploadReservationsForRegistry(): readonly UploadReservation[] {
     return [...this.uploadReservations];
@@ -383,6 +431,7 @@ export class RoomRegistry {
   readonly maxRoomTabs: number;
   readonly maxRoomMessages: number;
   readonly maxCharacterExtBytes: number;
+  readonly maxRoomParticipants: number;
   private readonly clock: Clock;
   private readonly randomId: () => string;
   private readonly randomToken: () => string;
@@ -391,6 +440,8 @@ export class RoomRegistry {
   private readonly rooms = new Map<string, ServerRoom>();
   private totalImageBytes = 0;
   private reservedImageBytes = 0;
+  private totalImageMetadataCount = 0;
+  private reservedImageMetadataSlots = 0;
   private readonly uploadReservations = new Set<UploadReservation>();
 
   constructor(deps: RegistryDeps) {
@@ -408,6 +459,7 @@ export class RoomRegistry {
     this.maxRoomTabs = deps.maxRoomTabs ?? ROOM_STATE_LIMITS.tabs;
     this.maxRoomMessages = deps.maxRoomMessages ?? ROOM_STATE_LIMITS.messages;
     this.maxCharacterExtBytes = deps.maxCharacterExtBytes ?? ROOM_STATE_LIMITS.extBytes;
+    this.maxRoomParticipants = deps.maxRoomParticipants ?? 500;
     this.limits = { ...DEFAULT_LIMITS, ...deps.limits };
     this.randomId = deps.randomId ?? (() => b64(9));
     this.randomToken = deps.randomToken ?? (() => b64(24));
@@ -430,6 +482,36 @@ export class RoomRegistry {
   get storedImageBytes(): number {
     return this.totalImageBytes;
   }
+  get totalImageMetadataCountForRegistry(): number {
+    return this.totalImageMetadataCount;
+  }
+  recordImageMetadata(delta: number): void {
+    const next = this.totalImageMetadataCount + delta;
+    if (next < 0 || next + this.reservedImageMetadataSlots > this.limits.maxTotalImages) {
+      throw new RoomError('STORAGE_FULL', `サーバ全体の画像メタデータ数が上限（${this.limits.maxTotalImages}）です。`);
+    }
+    this.totalImageMetadataCount = next;
+  }
+
+  /** PUT /state の画像メタデータ増分を適用前に予約する。 */
+  reserveStateImageSlots(room: ServerRoom, count: number): () => void {
+    if (room.isDestroyed || this.rooms.get(room.id) !== room) throw new RoomError('NOT_FOUND', 'room not found');
+    if (room.room.imageMetadataCount + room.reservedImageSlots + count > this.limits.maxRoomImages) {
+      throw new RoomError('STATE_LIMIT', `部屋の画像メタデータ数が上限（${this.limits.maxRoomImages}）です。`);
+    }
+    if (this.totalImageMetadataCount + this.reservedImageMetadataSlots + count > this.limits.maxTotalImages) {
+      throw new RoomError('STORAGE_FULL', `サーバ全体の画像メタデータ数が上限（${this.limits.maxTotalImages}）です。`);
+    }
+    this.reservedImageMetadataSlots += count;
+    room.reserveImageMetadataSlots(count);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.reservedImageMetadataSlots -= count;
+      room.releaseImageMetadataSlots(count);
+    };
+  }
 
   /** 画像容量を予約する前の検査。同期的な putImage 内で登録を先行させるために使う。 */
   assertImageBytesAvailable(n: number): void {
@@ -442,20 +524,28 @@ export class RoomRegistry {
   /** 部屋・全体の保存済みと読込中の容量を同時に予約する。 */
   reserveUpload(room: ServerRoom, n: number): () => void {
     if (room.isDestroyed || this.rooms.get(room.id) !== room) throw new RoomError('NOT_FOUND', 'room not found');
+    if (room.room.imageMetadataCount + room.reservedImageSlots + 1 > this.limits.maxRoomImages) {
+      throw new RoomError('STATE_LIMIT', `部屋の画像メタデータ数が上限（${this.limits.maxRoomImages}）です。`);
+    }
+    if (this.totalImageMetadataCount + this.reservedImageMetadataSlots + 1 > this.limits.maxTotalImages) {
+      throw new RoomError('STORAGE_FULL', `サーバ全体の画像メタデータ数が上限（${this.limits.maxTotalImages}）です。`);
+    }
     const roomMax = this.limits.maxRoomImageBytes;
     if (room.storedImageBytes + room.reservedImageBytes + n > roomMax) {
       throw new RoomError('PAYLOAD_TOO_LARGE', `この部屋の画像容量に空きがありません（上限 ${mib(roomMax)}）。使っていない画像は部屋に残るため、新しい部屋を作り直してください。`);
     }
     this.assertImageBytesAvailable(n);
-    const reservation = { bytes: n, released: false };
+    const reservation = { bytes: n, released: false, slots: 1 };
     room.addUploadReservation(reservation);
     this.reservedImageBytes += n;
+    this.reservedImageMetadataSlots++;
     this.uploadReservations.add(reservation);
     return () => {
       if (reservation.released) return;
       reservation.released = true;
       this.uploadReservations.delete(reservation);
       this.reservedImageBytes -= n;
+      this.reservedImageMetadataSlots -= reservation.slots;
       room.releaseUploadReservation(reservation);
     };
   }
@@ -467,6 +557,7 @@ export class RoomRegistry {
       reservation.released = true;
       this.uploadReservations.delete(reservation);
       this.reservedImageBytes -= reservation.bytes;
+      this.reservedImageMetadataSlots -= reservation.slots;
       room.releaseUploadReservation(reservation);
     }
   }
@@ -485,7 +576,7 @@ export class RoomRegistry {
     let id = this.randomId();
     while (this.rooms.has(id)) id = this.randomId();
     const room = new Room(
-      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice, maxRoomStateBytes: this.maxRoomStateBytes, maxRoomCharacters: this.maxRoomCharacters, maxRoomPieces: this.maxRoomPieces, maxRoomPanels: this.maxRoomPanels, maxRoomTabs: this.maxRoomTabs, maxRoomMessages: this.maxRoomMessages, maxCharacterExtBytes: this.maxCharacterExtBytes },
+      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice, maxRoomStateBytes: this.maxRoomStateBytes, maxRoomCharacters: this.maxRoomCharacters, maxRoomPieces: this.maxRoomPieces, maxRoomPanels: this.maxRoomPanels, maxRoomTabs: this.maxRoomTabs, maxRoomMessages: this.maxRoomMessages, maxCharacterExtBytes: this.maxCharacterExtBytes, maxRoomImages: this.limits.maxRoomImages, maxRoomParticipants: this.maxRoomParticipants },
       { id, ...(opts.name !== undefined ? { name: opts.name } : {}), ...(opts.system !== undefined ? { system: opts.system } : {}) },
     );
     const tokens: Tokens = { gm: this.randomToken(), pl: this.randomToken(), spectator: this.randomToken() };
@@ -505,6 +596,7 @@ export class RoomRegistry {
     if (!sr) return false;
     this.rooms.delete(id);
     this.totalImageBytes -= sr.storedImageBytes; // sr.destroy が 0 に戻す前に引く
+    this.recordImageMetadata(-sr.room.imageMetadataCount);
     sr.destroy(code, reason);
     return true;
   }

@@ -463,11 +463,14 @@ test('管理削除: 未設定鍵は404、設定時は誤鍵401・正鍵200でWS�
   const key = 'a'.repeat(32);
   const enabled = await boot({ adminKey: key });
   const target = await createRoom(enabled);
+  assert.equal((await call(enabled, 'uploadImage', { params: { roomId: target.roomId }, token: target.tokens.gm, raw: { body: PNG_1X1, contentType: 'image/png' } })).status, 200);
+  assert.equal(enabled.app.registry.totalImageMetadataCountForRegistry, 1);
   const gm = await connect(enabled, target.roomId, target.tokens.gm);
   assert.equal((await call(enabled, 'deleteRoom', { params: { roomId: target.roomId }, token: 'b'.repeat(32) })).status, 401);
   const deleted = await call(enabled, 'deleteRoom', { params: { roomId: target.roomId }, token: key });
   assert.equal(deleted.status, 200);
   assert.deepEqual(deleted.json, { ok: true });
+  assert.equal(enabled.app.registry.totalImageMetadataCountForRegistry, 0);
   assert.equal((await gm.c.waitClosed()).code, 4410);
   assert.equal((await call(enabled, 'getRoom', { params: { roomId: target.roomId }, token: target.tokens.gm })).status, 404);
   assert.equal((await call(enabled, 'deleteRoom', { params: { roomId: target.roomId }, token: key })).status, 404);

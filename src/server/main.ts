@@ -21,6 +21,9 @@
  * MAX_JSON_BYTES             JSON ボディの上限（PUT /state）               16 MiB                           16 MiB
  * MAX_CONCURRENT_IMAGE_UPLOADS     プロセス全体の読込中upload上限          8                                8
  * MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP IPごとの読込中upload上限            2                                2
+ * MAX_ROOM_IMAGES             部屋あたり画像 metadata 件数上限             1000                             1000
+ * MAX_TOTAL_IMAGES            全部屋の画像 metadata 件数上限               20000                            20000
+ * MAX_ROOM_PARTICIPANTS       部屋の接続中+切断履歴参加者上限              500                              500
  *
  * 満室は 503 SERVER_FULL、全体の画像容量超過は 503 STORAGE_FULL、形式の拒否は 415 UNSUPPORTED_IMAGE（いずれも日本語の message つき）。
  */

@@ -6,7 +6,34 @@ import { setup, makeDeps } from './helpers.ts';
 
 const sha = (c: string) => c.repeat(64);
 
-test('join: snapshot と participant.joined、seq は連番', () => {
+test('画像 metadata 上限は Room constructor/state import をも拒否する', () => {
+  const { deps } = makeDeps({ maxRoomImages: 1 });
+  const seed = new Room(deps, { id: 'r', system: 'DiceBot' }).exportState();
+  seed.images = [
+    { hash: sha('a'), mime: 'image/jpeg', size: 5 },
+    { hash: sha('b'), mime: 'image/jpeg', size: 5 },
+  ];
+  assert.throws(() => new Room(deps, { state: seed }), { code: 'STATE_LIMIT' });
+});
+
+ test('参加者履歴上限: 新規拒否はseq/履歴を変えず、既存IDの再接続は上限でも許す', () => {
+  const { deps } = makeDeps({ maxRoomParticipants: 2 });
+  const room = new Room(deps, { id: 'r', system: 'DiceBot' });
+  const first = room.join({ role: 'gm', name: 'GM' }).participant;
+  room.leave(first.id);
+  const second = room.join({ role: 'pl', name: 'PL' }).participant;
+  room.leave(second.id);
+  const beforeSeq = room.currentSeq;
+  assert.throws(() => room.join({ role: 'spectator', name: 'new' }), { code: 'STATE_LIMIT' });
+  assert.equal(room.currentSeq, beforeSeq);
+  assert.equal(room.participantCount, 2);
+  const resumed = room.join({ role: 'gm', name: 'GM再接続', id: first.id });
+  assert.equal(resumed.participant.id, first.id);
+  assert.equal(room.participantCount, 2);
+  assert.equal(resumed.participant.connected, true);
+});
+
+ test('join: snapshot と participant.joined、seq は連番', () => {
   const { deps } = makeDeps();
   const room = new Room(deps, { id: 'r', system: 'DiceBot' });
   const a = room.join({ role: 'gm', name: 'A' });

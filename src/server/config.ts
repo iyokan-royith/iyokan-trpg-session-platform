@@ -35,6 +35,8 @@ export interface ServerConfig {
     maxTotalImageBytes: number;
     /** Infinity = 無制限 */
     maxRooms: number;
+    maxRoomImages: number;
+    maxTotalImages: number;
   };
   allowedImageTypes: string[];
   verifyImageContent: boolean;
@@ -51,6 +53,7 @@ export interface ServerConfig {
   maxRoomTabs: number;
   maxRoomMessages: number;
   maxCharacterExtBytes: number;
+  maxRoomParticipants: number;
   maxJsonBytes: number;
   maxConcurrentImageUploads: number;
   maxConcurrentImageUploadsPerIp: number;
@@ -218,6 +221,9 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
   const maxRoomImageBytes = intEnv(env, 'MAX_ROOM_IMAGE_BYTES', d.maxRoomImageBytes);
   const maxConcurrentImageUploads = intEnv(env, 'MAX_CONCURRENT_IMAGE_UPLOADS', 8);
   const maxConcurrentImageUploadsPerIp = intEnv(env, 'MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP', 2);
+  const maxRoomImages = intEnv(env, 'MAX_ROOM_IMAGES', 1000);
+  const maxTotalImages = intEnv(env, 'MAX_TOTAL_IMAGES', 20_000);
+  const maxRoomParticipants = intEnv(env, 'MAX_ROOM_PARTICIPANTS', 500);
   if (maxConcurrentImageUploads < 1) throw new Error('MAX_CONCURRENT_IMAGE_UPLOADS must be at least 1');
   if (maxConcurrentImageUploadsPerIp < 1) throw new Error('MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP must be at least 1');
   const adminKey = adminKeyEnv(env);
@@ -243,6 +249,8 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
       maxRoomImageBytes,
       maxTotalImageBytes: unlimited(intEnv(env, 'MAX_TOTAL_IMAGE_BYTES', d.maxTotalImageBytes)),
       maxRooms: unlimited(intEnv(env, 'MAX_ROOMS', d.maxRooms)),
+      maxRoomImages,
+      maxTotalImages,
     },
     allowedImageTypes,
     verifyImageContent,
@@ -259,6 +267,7 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
     maxRoomTabs,
     maxRoomMessages: intEnv(env, 'MAX_ROOM_MESSAGES', ROOM_STATE_LIMITS.messages, ROOM_STATE_LIMITS.messages),
     maxCharacterExtBytes: intEnv(env, 'MAX_CHARACTER_EXT_BYTES', ROOM_STATE_LIMITS.extBytes, ROOM_STATE_LIMITS.extBytes),
+    maxRoomParticipants,
     maxJsonBytes: intEnv(env, 'MAX_JSON_BYTES', 16 * MiB),
     maxConcurrentImageUploads,
     maxConcurrentImageUploadsPerIp,
@@ -285,6 +294,7 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
     maxRoomTabs: cfg.maxRoomTabs,
     maxRoomMessages: cfg.maxRoomMessages,
     maxCharacterExtBytes: cfg.maxCharacterExtBytes,
+    maxRoomParticipants: cfg.maxRoomParticipants,
     maxJsonBytes: cfg.maxJsonBytes,
     maxConcurrentImageUploads: cfg.maxConcurrentImageUploads,
     maxConcurrentImageUploadsPerIp: cfg.maxConcurrentImageUploadsPerIp,

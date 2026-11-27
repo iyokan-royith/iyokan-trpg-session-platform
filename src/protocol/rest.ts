@@ -122,7 +122,8 @@ export const ENDPOINTS: Endpoint[] = [
     summary:
       'WebSocket 接続（メッセージは spec/events.json）。接続直後に snapshot、以後 event（seq 連番）と reply。' +
       '認証失敗・部屋なしは Upgrade 後に close コードで通知する（ブラウザから見えるように）: 4401=トークン無効 / 4404=部屋なし / ' +
-      '4410=部屋が破棄された（reason が "room destroyed (expired)"=作成からの最大寿命 / "(admin)"=運営者による削除 / "(idle)"・無印=その他）/ 1001=サーバ停止 / 1009=メッセージが大きすぎる。' +
+      '4410=部屋が破棄された（reason が "room destroyed (expired)"=作成からの最大寿命 / "(admin)"=運営者による削除 / "(idle)"・無印=その他）/ ' +
+      '4429=参加者履歴上限（connection close 前に STATE_LIMIT reply を送る）/ 1001=サーバ停止 / 1009=メッセージが大きすぎる。' +
       '429（RATE_LIMITED, Retry-After 付き）は Upgrade 前の HTTP 応答として返る（ブラウザの WebSocket API からは本文が見えず、接続失敗になる）',
     auth: ALL,
     pathParams: ['roomId'],

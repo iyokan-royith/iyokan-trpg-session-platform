@@ -99,6 +99,7 @@ function buildOpenApiRaw(): Json {
     const codes = ep.auth === 'none' ? ['400'] : ep.auth === 'admin' ? ['401', '404'] : ['400', '401', '403', '404'];
     if (ep.body || ep.rawBody) codes.push('413');
     if (ep.operationId === 'createRoom') codes.push('503'); // SERVER_FULL
+    if (ep.operationId === 'putState') codes.push('503'); // STORAGE_FULL (image metadata count)
     if (ep.operationId === 'uploadImage') codes.push('415', '503'); // UNSUPPORTED_IMAGE / STORAGE_FULL
     // 公開サーバの IP レート制限（RATE_LIMITED）。selfhost の既定では無効
     if (['createRoom', 'uploadImage', 'connectWebSocket'].includes(ep.operationId)) codes.push('429');
