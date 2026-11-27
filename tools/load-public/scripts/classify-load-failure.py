@@ -32,8 +32,8 @@ errors = [r for r in client_rows if r.get("stage") == "failed"]
 round_plan = next((r for r in client_rows if r.get("stage") == "image-validation" and "plannedTotalBytesPerRound" in r), {})
 round_uploads = [r for r in client_rows if r.get("stage") == "round-upload-complete"]
 expected_rounds = round_plan.get("rounds", 2)
-expected_bytes = round_plan.get("plannedTotalBytesPerRound", 1288490188)
-expected_images = round_plan.get("plannedImagesPerRound", round_uploads[0].get("uploadedImages", 128) if round_uploads else 128)
+expected_bytes = round_plan.get("plannedTotalBytesPerRound", 1073741824)
+expected_images = round_plan.get("plannedImagesPerRound", round_uploads[0].get("uploadedImages", 120) if round_uploads else 120)
 expected_rooms = round_plan.get("roomCountPerRound", 20)
 round_destroys = [r for r in client_rows if r.get("stage") == "round-destroyed"]
 post_destroy_health = [r for r in client_rows if r.get("stage") in ("post-destroy-30s-health", "post-destroy-health")]

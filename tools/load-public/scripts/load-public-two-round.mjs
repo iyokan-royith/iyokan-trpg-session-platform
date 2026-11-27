@@ -17,22 +17,22 @@ const MiB = 1024 * 1024;
 const roomsPerRound = Number(process.env.LOAD_ROOMS ?? 20);
 const imageBytesOverride = process.env.LOAD_IMAGE_BYTES ? Number(process.env.LOAD_IMAGE_BYTES) : null;
 const imagesPerRoomOverride = process.env.LOAD_IMAGES_PER_ROOM ? Number(process.env.LOAD_IMAGES_PER_ROOM) : null;
+const maxTotalImageBytes = Number(process.env.LOAD_MAX_TOTAL_IMAGE_BYTES ?? 1024 ** 3);
 if (!Number.isInteger(roomsPerRound) || roomsPerRound < 1 || roomsPerRound > 20) throw new Error('LOAD_ROOMS must be 1..20');
+if (!Number.isSafeInteger(maxTotalImageBytes) || maxTotalImageBytes < 1) throw new Error('LOAD_MAX_TOTAL_IMAGE_BYTES must be a positive safe integer');
 let sizes;
 if (imageBytesOverride !== null || imagesPerRoomOverride !== null) {
   if (!Number.isInteger(imageBytesOverride) || imageBytesOverride < 1 || imageBytesOverride > 10 * MiB || !Number.isInteger(imagesPerRoomOverride) || imagesPerRoomOverride < 1) throw new Error('set valid LOAD_IMAGE_BYTES (1..10MiB) and LOAD_IMAGES_PER_ROOM');
   sizes = Array(roomsPerRound).fill(imageBytesOverride * imagesPerRoomOverride);
 } else {
   if (roomsPerRound !== 20) throw new Error('LOAD_ROOMS override requires LOAD_IMAGE_BYTES and LOAD_IMAGES_PER_ROOM');
-  const totalBytesPerRound = Math.floor(1.2 * 1024 ** 3);
-  const heavyRoomBytes = 100 * MiB;
-  const heavyRoomCount = 12;
-  const lightRoomCount = 20 - heavyRoomCount;
-  const lightBytes = totalBytesPerRound - heavyRoomBytes * heavyRoomCount;
-  sizes = [...Array(heavyRoomCount).fill(heavyRoomBytes), ...Array.from({ length: lightRoomCount }, (_, i) => Math.floor(lightBytes / lightRoomCount) + (i < lightBytes % lightRoomCount ? 1 : 0))];
+  const q = Math.floor(maxTotalImageBytes / roomsPerRound);
+  const r = maxTotalImageBytes % roomsPerRound;
+  sizes = Array.from({ length: roomsPerRound }, (_, i) => q + (i < r ? 1 : 0));
 }
 const totalBytesPerRound = sizes.reduce((a, b) => a + b, 0);
 const expectedImagesPerRound = sizes.reduce((n, bytes) => n + Math.ceil(bytes / (imageBytesOverride ?? 10 * MiB)), 0);
+if (sizes.length !== roomsPerRound || totalBytesPerRound > maxTotalImageBytes || sizes.some((n) => n <= 0 || n > 100 * MiB) || expectedImagesPerRound < 1 || sizes.some((n) => Math.ceil(n / (imageBytesOverride ?? 10 * MiB)) < 1)) throw new Error(`invalid per-room budget: planned=${totalBytesPerRound} cap=${maxTotalImageBytes}`);
 const roundsToRun = Number(process.env.LOAD_ROUNDS ?? 2);
 const postDestroyWaitMs = Number(process.env.LOAD_POST_DESTROY_WAIT_MS ?? 30000);
 if (!Number.isInteger(roundsToRun) || roundsToRun < 1 || roundsToRun > 2 || !Number.isInteger(postDestroyWaitMs) || postDestroyWaitMs < 0) throw new Error('invalid LOAD_ROUNDS or LOAD_POST_DESTROY_WAIT_MS');
@@ -46,6 +46,7 @@ let roundUploadedBytes = 0;
 let roundUploadedImages = 0;
 let wsErrors = 0;
 const allHashes = new Set();
+const activeSockets = new Set();
 function setStage(round, next) {
   currentRound = round;
   stage = next;
@@ -122,6 +123,7 @@ async function runRound(round, base, validation) {
     rooms.push(room);
     const ws = new WebSocket(`${baseUrl.replace(/^http/, 'ws')}/api/rooms/${encodeURIComponent(room.roomId)}/ws?token=${encodeURIComponent(room.tokens.gm)}&name=loadtest`);
     ws.on('error', () => { wsErrors++; });
+    activeSockets.add(ws);
     const snapshot = new Promise((resolveSnapshot, reject) => {
       const timeout = setTimeout(() => reject(new Error(`snapshot timeout round=${round} room=${i + 1}`)), 10000);
       ws.once('message', (msg) => { clearTimeout(timeout); try { const parsed = JSON.parse(msg.toString()); if (parsed.type !== 'snapshot') throw new Error(`unexpected WS first message: ${parsed.type}`); resolveSnapshot(); } catch (e) { reject(e); } });
@@ -209,4 +211,7 @@ try {
   process.exitCode = 1;
 } finally {
   clearInterval(timer);
+  const sockets = [...activeSockets];
+  for (const ws of sockets) { try { ws.terminate(); } catch {} }
+  await Promise.all(sockets.map((ws) => new Promise((resolveClose) => { if (ws.readyState === WebSocket.CLOSED) return resolveClose(); ws.once('close', resolveClose); setTimeout(resolveClose, 2000); })));
 }

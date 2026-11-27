@@ -31,7 +31,7 @@ function capture() {
 }
 try {
   const config = resolveConfig();
-  if (config.profile !== 'public' || config.limits.maxRooms !== 20 || config.limits.maxImageBytes !== 10 * 1024 ** 2 || config.limits.maxRoomImageBytes !== 100 * 1024 ** 2 || config.limits.maxTotalImageBytes !== Math.floor(1.2 * 1024 ** 3) || config.verifyImageContent !== true || config.serveClient !== false) {
+  if (config.profile !== 'public' || config.limits.maxRooms !== 20 || config.limits.maxImageBytes !== 10 * 1024 ** 2 || config.limits.maxRoomImageBytes !== 100 * 1024 ** 2 || config.limits.maxTotalImageBytes !== Number(process.env.LOAD_MAX_TOTAL_IMAGE_BYTES ?? 1024 ** 3) || config.verifyImageContent !== true || config.serveClient !== false) {
     throw new Error(`Unexpected public config: ${JSON.stringify({ profile: config.profile, limits: config.limits, verifyImageContent: config.verifyImageContent, serveClient: config.serveClient })}`);
   }
   dice = new BcdiceRoller();

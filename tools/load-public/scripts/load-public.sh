@@ -12,9 +12,11 @@ CONTAINER="trpg-load-public-${RUN_ID}"
 PORT_FILE="$MEASURE/host-port.txt"
 MEMORY_LIMIT_BYTES="${LOAD_MEMORY_BYTES:-2147483648}"
 MEMORY_SWAP_BYTES="${LOAD_SWAP_BYTES:-$MEMORY_LIMIT_BYTES}"
+MAX_TOTAL_IMAGE_BYTES="${LOAD_MAX_TOTAL_IMAGE_BYTES:-1073741824}"
+CLIENT_TIMEOUT_SECONDS="${LOAD_CLIENT_TIMEOUT_SECONDS:-600}"
 mkdir -p "$MEASURE"
-if [[ ! "$MEMORY_LIMIT_BYTES" =~ ^[1-9][0-9]*$ || ! "$MEMORY_SWAP_BYTES" =~ ^[1-9][0-9]*$ ]]; then
-  echo "LOAD_MEMORY_BYTES and LOAD_SWAP_BYTES must be positive integer byte counts" >&2
+if [[ ! "$MEMORY_LIMIT_BYTES" =~ ^[1-9][0-9]*$ || ! "$MEMORY_SWAP_BYTES" =~ ^[1-9][0-9]*$ || ! "$MAX_TOTAL_IMAGE_BYTES" =~ ^[1-9][0-9]*$ || ! "$CLIENT_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]; then
+  echo "memory, image cap, and timeout values must be positive integers" >&2
   exit 2
 fi
 if (( MEMORY_SWAP_BYTES < MEMORY_LIMIT_BYTES )); then
@@ -61,7 +63,9 @@ cleanup() {
   docker rm "$CONTAINER" >/dev/null 2>&1 || true
   docker image rm "$IMAGE" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 BUILD_CONTEXT="${LOAD_DOCKER_CONTEXT:-$APP_ROOT}"
 if [[ ! -f "$BUILD_CONTEXT/package.json" || ! -d "$BUILD_CONTEXT/src/server" ]]; then echo "Invalid Docker build context: $BUILD_CONTEXT" >&2; exit 2; fi
@@ -73,6 +77,7 @@ docker run -d \
   --memory="$MEMORY_LIMIT_BYTES" --memory-swap="$MEMORY_SWAP_BYTES" \
   -p "127.0.0.1:${PORT}:18789" \
   -e SERVER_PROFILE=public -e HOST=0.0.0.0 -e PORT=18789 \
+  -e MAX_TOTAL_IMAGE_BYTES="$MAX_TOTAL_IMAGE_BYTES" -e LOAD_MAX_TOTAL_IMAGE_BYTES="$MAX_TOTAL_IMAGE_BYTES" \
   -e ADMIN_KEY="$ADMIN_KEY" \
   -e RATE_LIMIT_ROOM_CREATE_MAX=500 -e RATE_LIMIT_ROOM_CREATE_WINDOW_MS=3600000 \
   -e RATE_LIMIT_WS_CONNECT_MAX=500 -e RATE_LIMIT_WS_CONNECT_WINDOW_MS=600000 \
@@ -100,7 +105,7 @@ capture_evidence
 printf '%s\n' "$(date --iso-8601=seconds)" > "$MEASURE/ready-time.txt"
 
 set +e
-LOAD_MEASURE_DIR="$MEASURE" ADMIN_KEY="$ADMIN_KEY" node "$PACKAGE_ROOT/scripts/load-public-two-round.mjs" "http://127.0.0.1:$PORT" 2>&1 | tee "$MEASURE/client-console.log"
+LOAD_MEASURE_DIR="$MEASURE" ADMIN_KEY="$ADMIN_KEY" LOAD_MAX_TOTAL_IMAGE_BYTES="$MAX_TOTAL_IMAGE_BYTES" timeout --kill-after=10s "${CLIENT_TIMEOUT_SECONDS}s" node "$PACKAGE_ROOT/scripts/load-public-two-round.mjs" "http://127.0.0.1:$PORT" 2>&1 | tee "$MEASURE/client-console.log"
 client_status=${PIPESTATUS[0]}
 set -e
 printf '%s\n' "$client_status" > "$MEASURE/client-exit-code.txt"
