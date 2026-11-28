@@ -36,7 +36,7 @@
 
 ### B5 — 負荷試験ツール
 - `tools/load-public/`: 公開プロファイルの 20 部屋・画像総量上限・BCDice 全システムを対象にした負荷試験の再現手順（Docker のメモリ上限付き）。結果は `docs/LOAD-TEST.md` と `docs/evidence/`。
-- 公開サーバの上限値（総画像量など）は、利用者の判断待ちで変更していない。2 GB の VPS に収まるかは未確定。
+- 公開サーバの上限値（総画像量など）は利用者の判断待ちで変更していない。2 GB の VPS に収まるかは未確定。
 
 ### F1–F3 — 資源防御（4c2ee11）
 - RoomState byte capを追加（selfhost 64 MiB / public 16 MiB）、collectionsをcharacters/pieces/panels=500各、tabs=32、messages=5000に制限。character `ext` は16 KiB。設定はprotocol hard maximaを越えられない。

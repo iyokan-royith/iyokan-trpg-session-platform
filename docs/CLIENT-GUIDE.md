@@ -5,12 +5,12 @@
 ## 1. プロトコルの前提と安全境界
 
 - OpenAPI / events のバージョンは **0.1.0**、WebSocket `protocolVersion` は **1**。0.x は破壊的変更があり得ます。生成物を手編集せず、バージョン差を検査してください。
-- 部屋状態はサーバのメモリ上の正本です。プロセス終了・部屋破棄で失われ得ます。クライアント側控えは別途実装が必要です。
+- 部屋状態の基準となるデータはサーバのメモリ上にあります。プロセス終了・部屋破棄で失われ得ます。クライアント側控えは別途実装が必要です。
 - アカウント認証ではなく、部屋作成時の招待 bearer token が権限です。`gm` / `pl` / `spectator` の各トークンは別物です。作成応答に3つ全てが返るので秘密として扱い、URL・ログ・分析イベント・エラー報告に露出させないでください。
-- Authorization bearerで認証します。HTTP GETは `?token=` でも認証できます（OpenAPI説明はOBS・imgタグ向けですが、固定版 `src/server/http.ts` はGET /stateを含む全GETで許可）。WebSocketは必須クエリ `token`。トークン入りURLはアクセスログや履歴に残り得ます。
+- Authorization bearerで認証します。HTTP GETは `?token=` でも認証できます（OpenAPI説明はOBS・imgタグ向けですが、固定版 `src/server/http.ts` はGET /stateを含む全GETで許可しています）。WebSocketは必須クエリ `token`。トークン入りURLはアクセスログや履歴に残り得ます。
 - 管理削除の `ADMIN_KEY` は部屋トークンと別種の運営秘密鍵です。`DELETE /api/admin/rooms/{roomId}` のみ `Authorization: Bearer ADMIN_KEYの値` を受け付け、クエリtokenは使いません。管理鍵は一般利用者クライアントへ配布せず、環境変数で運営者だけが保持します。
 - `secret` と `to` は**通信上の秘匿機能ではありません**。イベント本文を含む全メッセージが観戦者を含む全接続へ配布されます。暗号化・ACL・改ざん防止ではありません。UIでの配慮として、秘話は発言者本人と指定宛先だけ表示（GM特例なし）、シークレットは発言者とGMだけ詳細表示し他者には「シークレットダイス」とマスクします。秘話と secret の両方なら秘話規則を先に適用します。クライアントがこの表示規則を実装しない限り漏えいします。
-- 観戦は読み取り専用として扱う。OpenAPI の `x-roles` があるREST操作と events の説明が根拠です。未定義の権限を類推で拡張しないでください。
+- 観戦は読み取り専用として扱います。OpenAPI の `x-roles` があるREST操作と events の説明が根拠です。未定義の権限を類推で拡張しないでください。
 
 ## 2. REST エンドポイント
 
@@ -28,27 +28,27 @@
 | `GET /api/systems` | 認証なし。`{systems:[{id,name,sortKey?}]}`。部屋作成/変更には選んだsystem文字列を使う。 |
 | `DELETE /api/admin/rooms/{roomId}` | 運営者専用。管理鍵はヘッダBearerのみ。鍵未設定なら404、設定済みだが欠落/不正なら401。成功で部屋・画像を解放しWS close 4410 admin。 |
 
-HTTP応答コードは各OpenAPI operationの `responses` が正本です。GET query tokenは実装では全GETで許可され、POST/PUTでは許可されません。
+HTTP応答コードは各OpenAPI operationの `responses` が基準です。GET query tokenは実装では全GETで許可され、POST/PUTでは許可されません。
 
 ## 3. WebSocket ライフサイクル
 
-接続 `ws(s)://<server>/api/rooms/{roomId}/ws?token=...`。任意 `pid` は前回snapshotの`self.id`、任意`name`は表示名。接続は暗黙に参加を行い、直後にsnapshot、以後はeventとreplyを受けます。`hello`は表示名設定でありjoinではありません。
+接続 `ws(s)://<server>/api/rooms/{roomId}/ws?token=...`。任意 `pid` は前回snapshotの`self.id`、任意`name`は表示名。接続すると暗黙に参加し、直後にsnapshot、以後はeventとreplyを受けます。`hello`は表示名設定でありjoinではありません。
 
 ```json
 {"type":"chat.send","reqId":"r-1","tabId":"tab-id","speaker":{"kind":"player","name":"Alice"},"text":"こんにちは"}
 ```
 
-`reqId`は任意だが、指定したらreplyとの対応に使用します。サーバeventは `{type:"event",seq,event:{...}}`。snapshotのseqを初期値とし、各eventは `seq + 1` の連続値で検査します。欠番・不正JSON・未知形式で状態を推測補修せず、再接続して新snapshotから全状態を置き換えるのが安全です。event更新は完全オブジェクトなので部分マージではなく対象を差し替えます。replyの失敗時は`error.code/message`を利用者へ示します。
+`reqId`は任意ですが、指定したらreplyとの対応に使用します。サーバeventは `{type:"event",seq,event:{...}}`。snapshotのseqを初期値とし、各eventは `seq + 1` の連続値で検査します。欠番・不正JSON・未知形式で状態を推測補修せず、再接続して新snapshotから全状態を置き換えるのが安全です。event更新は完全オブジェクトなので部分マージではなく対象を差し替えます。replyの失敗時は`error.code/message`を利用者へ示します。
 
 再接続には同ロールの参加者idを`pid`で渡せます。保存の粒度（例: タブ単位sessionStorage）はクライアント判断で、別タブ同一人物を同じpidにする仕様はありません。指数バックオフ等を用い、永久再試行は避けます。
 
 - `4401`: 無効トークン。再接続せず資格を確認。
-- `4404`: 部屋なし。再接続せず控えから新規部屋へ復元する案内。
+- `4404`: 部屋なし。再接続せず、控えから新規部屋へ復元する案内を出します。
 - `4410`: 部屋破棄。reason `room destroyed (expired)` は寿命、`(admin)` は管理削除、`(idle)` は空室TTLによる破棄、無印はその他。
 - `4429`: 参加者履歴上限。サーバはclose前に `STATE_LIMIT` replyを送ります。再接続を繰り返さず、参加履歴上限として扱ってください。
-- `1001`: サーバ停止。close後の扱いはユーザーに説明し、盲目的ループをしない。
-- `1009`: メッセージ過大。ペイロードを縮小。
-- WS接続のIP rate limit `429 RATE_LIMITED` はUpgrade前HTTP応答でRetry-Afterあり。ブラウザWebSocket APIから本文/ヘッダが読めない場合があり、単なる接続失敗としてバックオフ。
+- `1001`: サーバ停止。close後の扱いはユーザーに説明し、無条件の再接続ループにしない。
+- `1009`: メッセージ過大。ペイロードを小さくします。
+- WS接続のIP rate limit `429 RATE_LIMITED` はUpgrade前HTTP応答でRetry-Afterあり。ブラウザWebSocket APIから本文/ヘッダが読めない場合があり、その場合は単なる接続失敗としてバックオフします。
 
 ## 4. REST/WS payload の読み方
 
@@ -58,7 +58,7 @@ HTTP応答コードは各OpenAPI operationの `responses` が正本です。GET 
 - `MapState`: width/heightは正数のマス数、x/y/サイズはマス単位。backgroundはズーム・パン非追従で表示領域全体、foregroundは盤面上でグリッド/駒の下。foregroundFitはcontain/cover、anchorは中央/上下左右/四隅の9値。gridSizeは正数だが保存専用、描画に使わない。古いforegroundRectは廃止（PUT/snapshotでは無視、map.updateではBAD_REQUEST）。
 - `Piece`: 必須characterId。キャラと駒は1対1、存在しないキャラNOT_FOUND、重複CONFLICT、キャラ削除で駒も削除。label/image省略時の標準表示はキャラ名/画像（なければ名前の頭文字）。座標は盤面外も可。
 - 画像の許可形式はREST schema上5種ですが、`src/server/config.ts` の既定値はprofile依存です。`selfhost` は20 MiB/枚、200 MiB/部屋、総量・部屋数無制限、PNG/JPEG/GIF/WebP/SVG、内容検査false。`public` は10 MiB/枚、100 MiB/部屋、総量1 GiB、最大20部屋、WebP/JPEGのみ、先頭バイト検査true。これらは実装config値であり、API spec単独の保証事項とは区別してください。
-- serverの寿命は概要/WS snapshotの`expiresAt`と`room.expiring`で伝えます。イベントは全接続へ終了時刻(epoch ms)を通知し、その時刻に4410 expiredで終了。状態に保存されません。新規参加者はsnapshot/GET summaryで確認します。
+- serverの寿命は概要/WS snapshotの`expiresAt`と`room.expiring`で伝えます。イベントは全接続へ終了時刻(epoch ms)を通知し、その時刻に4410 expiredで終了します。状態に保存されません。新規参加者はsnapshot/GET summaryで確認します。
 
 ### 控え（standalone形式でありAPI仕様ではない）
 
@@ -90,7 +90,7 @@ ErrorCode enum（全13）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUN
 - 415 UNSUPPORTED_IMAGE: 対応外形式。
 - 429 RATE_LIMITED: Retry-Afterを待って再試行（同時upload上限時は `Retry-After: 1`）。
 - 503 `SERVER_FULL`: 部屋数上限。`STORAGE_FULL`: サーバ全体の画像bytesまたは画像metadata件数上限。自動再試行の頻度を抑える。
-- `NOT_DICE`: dice.rollで不正/非ダイスの場合の可能性はあるが厳密な対応はspecで定めない。messageを表示。
+- `NOT_DICE`: dice.rollで不正または非ダイスのときに返る可能性はありますが、厳密な対応はspecで定めていません。messageを表示してください。
 
 ## 7. 実装チェックリスト
 
@@ -135,11 +135,11 @@ Content-Type: application/json
 - **G7** — 招待 URL の形式が spec に無い。クライアントごとに自由で、現在のおてほんは `?server=&room=&token=` を使う。
 - **G8** — 再接続用 pid の保存先が spec に無い（`?pid=` は前回の snapshot.self.id としか書かれていない）。同じ人が複数タブで入る場合の扱いも不明。
 - **G9** — 既定のサーバアドレス（8787）が spec に無い（README にある）。file:// には origin が無いので入力が要る。
-- **G10** — サーバが古い発言を黙って捨てる（上限 5000）が spec に無い。再接続後の snapshot と手元の履歴が食い違い得る。
+- **G10** — サーバが古い発言を知らせずに捨てる（上限 5000）が spec に無い。再接続後の snapshot と手元の履歴が食い違い得る。
 - **G11** — `chat.send` の `tabId` に何を入れるかは、`state.tabs[].id`（スキーマ上は Id）であることは読み取れるが、どのタブを既定にするか・タブ削除後の扱いは spec に無い。
 - **G12** — `speaker.kind='character'` のとき `characterId` が必須かどうか（スキーマは任意）、`name` がキャラ名と一致する必要があるかが不明。
 - **G13** — システム一覧の取得タイミング・既定システムが spec に無い（`system` を省略すると何になるかも不明）。
-- **G14** — ココフォリア JSON の取り込み規則（K5）は spec に無く、サーバに取り込み用の口（REST・コマンド）も無い。
+- **G14** — ココフォリア JSON の取り込み規則（K5）は spec に無く、サーバに取り込み用の入口（REST・コマンド）も無い。
 - **G15** — 画像を駒・マップに付ける手順（POST /images → hash を piece.image 等へ）は spec から読み取れるが、`state.images` に載る条件（参照されているメタだけ）が spec に無い。
 - **G16** — `hello`（表示名の変更）が `participant.updated` を配ることが spec に書かれていない（reply は `{ok}` だけ）。
 - **G17** — `dice.roll` が非ダイスのとき返るエラーコード `NOT_DICE` は ErrorCode にあるが、どのコマンドで返るかは spec に無い（chat.send は非ダイスでも通常発言になる）。
@@ -198,11 +198,11 @@ Content-Type: application/json
 
 ## 13. schema field coverage の範囲
 
-`coverage.json` は統合後 `docs/client-guide-coverage.json` として配置する対応表です。全schemaのproperty名、必須/任意、JSON型、enum/const、spec宣言済みの長さ・数値・配列・pattern制約を採取する機械索引です。各field用途を散文で個別に説明したものではありません。descriptionが無い項目の意味・マージ規則は創作せず、specを正本としてください。
+`coverage.json` は統合後 `docs/client-guide-coverage.json` として配置する対応表です。全schemaのproperty名、必須/任意、JSON型、enum/const、spec宣言済みの長さ・数値・配列・pattern制約を採取する機械索引です。各field用途を散文で個別に説明したものではありません。descriptionが無い項目の意味・マージ規則は創作せず、specを基準にしてください。
 
 ## 14. 機械網羅インベントリ（固定版項目名）
 
-各要素の定義・制約は元specが正本。次の名称は対応表用インベントリ。
+各要素の定義・制約は元specが基準です。次の名称は対応表用インベントリ。
 
 ### OpenAPI schemas
 

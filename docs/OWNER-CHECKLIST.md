@@ -21,7 +21,7 @@
 - [ ] **VPS契約・SSH鍵登録・作成**：支払いとインスタンス作成は所有者が行い、SSH公開鍵のみ登録。秘密鍵をサーバや文書に置かない。[§0](./DEPLOY-PUBLIC.md#0-先に読む壊さない戻れることを確認する)
 - [ ] **復旧可能性を先に確認**：VPS事業者コンソールでログイン可能、復旧手段・スナップショット/再作成方法が確認できること。[§0](./DEPLOY-PUBLIC.md#0-先に読む壊さない戻れることを確認する)
 - [ ] **OS初期設定・一般ユーザー**：更新計画を確認し、一般ユーザー・sudo・SSH鍵を設定。root接続を残したまま別ターミナルから新規接続・sudo成功を確認する。[§1](./DEPLOY-PUBLIC.md#1-ssh鍵一般ユーザーロックアウト防止ゲート)
-- [ ] **SSHロックアウト防止ゲート通過**：既存接続を維持し、`sshd -t`と接続条件付き`sshd -T -C`で実効値を確認。cloud-initの50 drop-inが先に値を決めている場合は読み込み順/先行定義を診断し、適用条件を満たす場合に00番drop-inを使う。値の不一致時はreloadせず、別SSH接続とVPS事業者コンソールを確認してからroot/password SSHを制限。[§1](./DEPLOY-PUBLIC.md#1-ssh鍵一般ユーザーロックアウト防止ゲート)
+- [ ] **SSHロックアウト防止条件の確認**：既存接続を維持し、`sshd -t`と接続条件付き`sshd -T -C`で実効値を確認。cloud-initの50 drop-inが先に値を決めている場合は読み込み順と先行定義を調べ、適用条件を満たす場合に00番drop-inを使う。値が一致しない場合はreloadせず、別SSH接続とVPS事業者コンソールを確認してからroot/password SSHを制限。[§1](./DEPLOY-PUBLIC.md#1-ssh鍵一般ユーザーロックアウト防止ゲート)
 - [ ] **VPS事業者 Security GroupとUFW**：SSHを確認済み管理元のみに許可し、80/443は公式CDN IPv4/IPv6一覧からの接続だけ許可。Node 8787は外部許可しない。ルール一覧を読み、UFWを有効化後に別SSH接続を再確認。[§2](./DEPLOY-PUBLIC.md#2-firewallvps-providerセキュリティグループ--ufw)
 - [ ] **CDN DNS/Proxy**：ドメイン保有者がDNSを設定、対象名をVPSへ向けProxyを有効化。IPv6レコードは実経路・FW確認後のみ。[§3](./DEPLOY-PUBLIC.md#3-dnscdn-proxytls)
 - [ ] **CDN TLS**：SSL/TLSモードを`Full (strict)`にし、証明書・ホスト名・期限が一致することを確認。Origin CAならCDN proxy専用、ブラウザ直接信頼なし、期限監視を理解する。[§3](./DEPLOY-PUBLIC.md#3-dnscdn-proxytls)
