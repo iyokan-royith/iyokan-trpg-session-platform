@@ -1,109 +1,113 @@
-# TRPG Session Platform (B4) — self-hosting
+# セルフホスティング
 
-This package runs the repository's actual `npm start` entry point (`tsx src/server/main.ts`). The project's `engines` field allows Node.js 22+. The earlier Node 22 CommonJS named-import failure has been fixed by importing bcdice through its default export. The isolated fix was exercised on Node 22 and 26, including real WebSocket dice rolls; final public-clone verification remains separate. The supplied image therefore uses a real, verified `node:26-bookworm-slim` image, where the exact start script was exercised. Re-test the project before choosing an older runtime. This is a single-process, in-memory beta server, not a durable service. Rooms, tokens, chat, and uploaded image bytes disappear on restart, crash, OOM, or deployment replacement. There is no persistence volume or multi-instance coordination.
+このガイドでは、サーバを自分の環境で起動し、必要に応じて公開向け設定へ切り替える方法を説明します。Node.js 22 以上が必要です。`npm start` が `tsx src/server/main.ts` を起動します。
 
-## Choose a profile
+このサーバは単一プロセスで動作し、部屋・招待トークン・チャット・アップロード画像をメモリに保持します。再起動、クラッシュ、メモリ不足、デプロイの入れ替えで、進行中の部屋と画像は失われます。永続化や複数インスタンス間の同期には対応していません。
 
-- **Default: `SERVER_PROFILE=selfhost`**. Keeps the current self-hosting behavior: client served at `/` and `/index.html`; 30-minute idle expiry; no forced lifetime; no IP-based rate limits, room count cap, or aggregate-image byte cap; 20 MiB per image and 200 MiB per room; declared MIME is trusted; PNG/JPEG/GIF/WebP/SVG accepted. Room state, collection counts, chat history, participant history, message size, image metadata counts, and simultaneous upload reads remain bounded. Per-connection message frequency limiting is disabled by default in selfhost; configure it explicitly if needed.
-- **Public: `SERVER_PROFILE=public`**. API-only (`GET /` is 404); 10-minute idle expiry; 24-hour maximum room lifetime; limits of 10 room creations/hour, 120 WebSocket connections/10 minutes, 120 image uploads/10 minutes; 20 rooms; 1 GiB aggregate images; WebP/JPEG only, verified against file bytes; 10 MiB/image and 100 MiB/room. `VERIFY_IMAGE_CONTENT=false` and SVG are rejected in this profile. State, WS, metadata-count, and upload-concurrency defaults are listed below.
+## プロファイルを選ぶ
 
-Profile defaults are defined in `src/server/config.ts`; any supported environment setting below overrides its default subject to validation. `SERVER_PROFILE` is the only switch needed to select public defaults. Public profile is not a complete deployment security boundary: use HTTPS, firewalling, and a trusted reverse proxy as appropriate.
+- **既定: `SERVER_PROFILE=selfhost`**。現在のセルフホスト向け設定です。画面を `/` と `/index.html` で配信し、部屋は 30 分の空室後に終了します。部屋数・合計画像容量・IP 単位のレート制限は既定で無制限です。1 枚 20 MiB、1 部屋 200 MiB。宣言された MIME を信頼し、PNG/JPEG/GIF/WebP/SVG を受け付けます。部屋の状態、履歴、各コレクション数、メッセージサイズ、画像メタデータ数、同時アップロード読み込みには上限があります。接続ごとのメッセージ頻度制限は既定で無効です。必要に応じて明示的に設定してください。
+- **公開向け: `SERVER_PROFILE=public`**。API 専用で、`GET /` は 404 になります。空室 10 分、部屋の最長期間 24 時間。部屋作成は 1 時間に 10 回、WebSocket 接続と画像アップロードは各 10 分に 120 回まで。部屋数 20、画像合計 1 GiB、1 枚 10 MiB、1 部屋 100 MiB。画像は WebP/JPEG のみで、実データを検査します。`VERIFY_IMAGE_CONTENT=false` と SVG は使えません。状態、WebSocket、メタデータ数、同時アップロードの既定上限は下表を参照してください。
+
+既定値は `src/server/config.ts` に定義されています。対応する環境変数で変更できますが、値は検証されます。`SERVER_PROFILE` を `public` にすると公開向けの既定値が選ばれます。公開運用では HTTPS、ファイアウォール、信頼できるリバースプロキシも設定してください。
 
 ## Docker Compose
 
-Copy `Dockerfile`, `.dockerignore`, and `compose.yaml` beside the fixed source tree (or merge these files into a checkout). Use a protected `.env` file; never commit it. Generate an admin secret only if you need the delete-room endpoint:
+`Dockerfile`、`.dockerignore`、`compose.yaml` をソース一式の隣に置くか、チェックアウトへ追加します。`.env` はアクセス制限し、リポジトリへ登録しないでください。部屋削除用の管理 API を使う場合だけ、管理キーを作成します。
 
 ```sh
 umask 077
 openssl rand -base64 48
 ```
 
-Save the output in a secret manager or permission-restricted `.env` as `ADMIN_KEY=<generated-value>`. It must be at least 32 characters. If unset, admin deletion is disabled and returns 404; the server emits a warning for public profile. Do not paste the key into shell history, tickets, or logs.
+出力をシークレット管理ツールか権限を制限した `.env` に `ADMIN_KEY=<generated-value>` として保存します。32 文字以上が必要です。未設定なら削除 API は無効になり 404 を返します。公開向け設定で未設定の場合、サーバは警告を出します。キーをシェル履歴、チケット、ログへ貼らないでください。
 
-The compose defaults bind the host port to `127.0.0.1:8787`, suitable behind a local TLS reverse proxy. Change `PUBLISH_PORT` if needed; do not expose the application port directly to the Internet. Start self-host mode:
+Compose はホスト側の `127.0.0.1:8787` に接続します。必要なら `PUBLISH_PORT` を変更してください。アプリのポートをインターネットへ直接公開せず、TLS リバースプロキシの背後で使います。セルフホスト設定で起動:
 
 ```sh
 docker compose up -d --build
 ```
 
-Start public API mode (including an optional header from a trusted proxy):
+公開向け API 設定で起動します（信頼できるプロキシからのヘッダーを使う場合は、別途その設定も行ってください）。
 
 ```sh
 SERVER_PROFILE=public PUBLISH_PORT=18787 docker compose up -d --build
 ```
 
-On PowerShell, set environment variables with `$env:SERVER_PROFILE='public'` first. `ADMIN_KEY` can also be set via the environment or `.env`. Stop with `docker compose down`; this terminates the process and irretrievably discards all active rooms/images. `restart: unless-stopped` restarts after process/host failure, but cannot restore in-memory data.
+PowerShell では先に `$env:SERVER_PROFILE='public'` を設定します。`ADMIN_KEY` は環境変数または `.env` でも設定できます。`docker compose down` はサーバを停止し、進行中の部屋と画像を消去します。`restart: unless-stopped` は障害後にプロセスを再起動しますが、メモリ上のデータは復元しません。
 
-## Environment variables
+## 環境変数
 
-Values are derived from `src/server/config.ts`; sizes are bytes and times are milliseconds. `0` means unlimited for `MAX_TOTAL_IMAGE_BYTES` and `MAX_ROOMS`, and disables a rate limit when used as a rate-limit `*_MAX`.
+手元で試す場合は、環境変数を追加せずに既定値で起動できます。インターネットへ公開する場合は、公開向けプロファイルと前段の HTTPS・アクセス制限を設定してください。次の表は、用途に合わせて調整するための設定一覧です。
 
-| Variable | Self-host default | Public default | Meaning |
+値は `src/server/config.ts` に基づきます。サイズはバイト、時間はミリ秒です。`MAX_TOTAL_IMAGE_BYTES` と `MAX_ROOMS` の `0` は無制限、レート制限の `*_MAX` の `0` は制限無効を表します。
+
+| 環境変数 | セルフホスト既定値 | 公開向け既定値 | 説明 |
 |---|---:|---:|---|
-| `SERVER_PROFILE` | `selfhost` | explicitly set `public` | Selects default set; only `selfhost` or `public` |
-| `PORT` | `8787` | `8787` | Listener port |
-| `HOST` | `0.0.0.0` | `0.0.0.0` | Listener address; container must bind `0.0.0.0` internally |
-| `ROOM_IDLE_TTL_MS` | `1800000` | `600000` | Destroy room after empty for this duration |
-| `ROOM_MAX_LIFETIME_MS` | `0` (unlimited) | `86400000` | Absolute room lifetime; 0 disables |
-| `ROOM_EXPIRY_WARNING_MS` | `1800000` | `1800000` | Warning lead time before forced expiry |
-| `ADMIN_KEY` | unset | unset | Admin deletion key; minimum 32 chars; unset disables delete endpoint (404) |
-| `CLIENT_IP_HEADER` | unset | unset | Header name whose client IP is trusted; only configure behind a proxy that overwrites it and blocks direct access |
-| `RATE_LIMIT_ROOM_CREATE_MAX` | `0` | `10` | Room creation count per window |
-| `RATE_LIMIT_ROOM_CREATE_WINDOW_MS` | `3600000` | `3600000` | Room creation window |
-| `RATE_LIMIT_WS_CONNECT_MAX` | `0` | `120` | WebSocket connection count per window |
-| `RATE_LIMIT_WS_CONNECT_WINDOW_MS` | `600000` | `600000` | WebSocket window |
-| `RATE_LIMIT_IMAGE_UPLOAD_MAX` | `0` | `120` | Image upload count per window |
-| `RATE_LIMIT_IMAGE_UPLOAD_WINDOW_MS` | `600000` | `600000` | Upload window |
-| `MAX_IMAGE_BYTES` | `20971520` | `10485760` | Maximum one image |
-| `MAX_ROOM_IMAGE_BYTES` | `209715200` | `104857600` | Maximum image bytes in one room |
-| `MAX_TOTAL_IMAGE_BYTES` | `0` (unlimited) | `1073741824` | Aggregate image bytes across rooms (public default is 1 GiB) |
-| `MAX_ROOMS` | `0` (unlimited) | `20` | Concurrent room limit |
-| `ALLOWED_IMAGE_TYPES` | `image/png,image/jpeg,image/gif,image/webp,image/svg+xml` | `image/webp,image/jpeg` | Comma-separated supported MIME list; public cannot include SVG |
-| `VERIFY_IMAGE_CONTENT` | `false` | `true` | Verify image signature and declared type; public cannot disable |
-| `SERVE_CLIENT` | `true` | `false` | Serve bundled client at `/` and `/index.html` |
-| `CLIENT_FILE` | `clients/standalone/index.html` | same | Path served when `SERVE_CLIENT=true` |
-| `SELF_HOST_URL` | `https://github.com/iyokan-royith/iyokan-trpg-session-platform` | same | Help URL in full-capacity errors |
-| `WS_MAX_MESSAGE_BYTES` | `1048576` | `1048576` | Maximum WebSocket message |
-| `MAX_JSON_BYTES` | `16777216` | `16777216` | Maximum JSON body for `PUT /state` |
-| `MAX_ROOM_STATE_BYTES` | `67108864` | `16777216` | Maximum serialized room state bytes |
-| `MAX_ROOM_CHARACTERS` | `500` | `500` | Characters per room (protocol maximum) |
-| `MAX_ROOM_PIECES` | `500` | `500` | Pieces per room (protocol maximum) |
-| `MAX_ROOM_PANELS` | `500` | `500` | Panels per room (protocol maximum) |
-| `MAX_ROOM_TABS` | `32` | `32` | Tabs per room; minimum 1 |
-| `MAX_ROOM_MESSAGES` | `5000` | `5000` | Retained chat messages per room |
-| `MAX_CHARACTER_EXT_BYTES` | `16384` | `16384` | Serialized `ext` bytes per character |
-| `MAX_ROOM_PARTICIPANTS` | `500` | `500` | Connected participants plus disconnected participant history |
-| `RATE_LIMIT_WS_MESSAGES_PER_SECOND` | `0` | `30` | Incoming WS message rate per connection; 0 disables |
-| `RATE_LIMIT_WS_BURST` | `0` | `60` | Incoming WS burst allowance per connection; 0 disables |
-| `MAX_CONCURRENT_IMAGE_UPLOADS` | `8` | `8` | Concurrent upload body reads process-wide |
-| `MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP` | `2` | `2` | Concurrent upload body reads per client IP |
-| `MAX_ROOM_IMAGES` | `1000` | `1000` | Image metadata items per room |
-| `MAX_TOTAL_IMAGES` | `20000` | `20000` | Image metadata items across all rooms |
+| `SERVER_PROFILE` | `selfhost` | `public` を明示指定 | 既定値セットを選択。`selfhost` または `public` |
+| `PORT` | `8787` | `8787` | 待ち受けポート |
+| `HOST` | `0.0.0.0` | `0.0.0.0` | 待ち受けアドレス。コンテナ内では `0.0.0.0` にバインドする必要があります |
+| `ROOM_IDLE_TTL_MS` | `1800000` | `600000` | 部屋が空になってから破棄するまでの時間 |
+| `ROOM_MAX_LIFETIME_MS` | `0` (無制限) | `86400000` | 部屋の絶対存続時間。0 は無効 |
+| `ROOM_EXPIRY_WARNING_MS` | `1800000` | `1800000` | 強制終了前に警告する時間 |
+| `ADMIN_KEY` | 未設定 | 未設定 | 管理者削除キー。32 文字以上。未設定なら削除エンドポイントは無効 (404) |
+| `CLIENT_IP_HEADER` | 未設定 | 未設定 | 信頼するクライアント IP のヘッダー名。ヘッダーを上書きし、直接接続を遮断するプロキシの背後でのみ設定 |
+| `RATE_LIMIT_ROOM_CREATE_MAX` | `0` | `10` | 期間あたりの部屋作成回数 |
+| `RATE_LIMIT_ROOM_CREATE_WINDOW_MS` | `3600000` | `3600000` | 部屋作成回数を数える期間 |
+| `RATE_LIMIT_WS_CONNECT_MAX` | `0` | `120` | 期間あたりの WebSocket 接続数 |
+| `RATE_LIMIT_WS_CONNECT_WINDOW_MS` | `600000` | `600000` | WebSocket 接続数を数える期間 |
+| `RATE_LIMIT_IMAGE_UPLOAD_MAX` | `0` | `120` | 期間あたりの画像アップロード数 |
+| `RATE_LIMIT_IMAGE_UPLOAD_WINDOW_MS` | `600000` | `600000` | 画像アップロード数を数える期間 |
+| `MAX_IMAGE_BYTES` | `20971520` | `10485760` | 画像 1 枚の最大サイズ |
+| `MAX_ROOM_IMAGE_BYTES` | `209715200` | `104857600` | 1 部屋あたりの画像合計サイズ上限 |
+| `MAX_TOTAL_IMAGE_BYTES` | `0` (無制限) | `1073741824` | 全部屋の画像合計サイズ上限 (公開向け既定値は 1 GiB) |
+| `MAX_ROOMS` | `0` (無制限) | `20` | 同時に作成できる部屋数 |
+| `ALLOWED_IMAGE_TYPES` | `image/png,image/jpeg,image/gif,image/webp,image/svg+xml` | `image/webp,image/jpeg` | 許可する MIME タイプのカンマ区切り一覧。公開向けでは SVG 不可 |
+| `VERIFY_IMAGE_CONTENT` | `false` | `true` | 画像の署名と申告 MIME タイプを検証。公開向けでは無効化不可 |
+| `SERVE_CLIENT` | `true` | `false` | `/` と `/index.html` で付属クライアントを配信 |
+| `CLIENT_FILE` | `clients/standalone/index.html` | 同じ | `SERVE_CLIENT=true` のとき配信するファイル |
+| `SELF_HOST_URL` | `https://github.com/iyokan-royith/iyokan-trpg-session-platform` | 同じ | 容量上限エラーに表示する案内 URL |
+| `WS_MAX_MESSAGE_BYTES` | `1048576` | `1048576` | WebSocket メッセージの最大サイズ |
+| `MAX_JSON_BYTES` | `16777216` | `16777216` | `PUT /state` の JSON 本文の最大サイズ |
+| `MAX_ROOM_STATE_BYTES` | `67108864` | `16777216` | シリアライズした部屋状態の最大サイズ |
+| `MAX_ROOM_CHARACTERS` | `500` | `500` | 1 部屋あたりのキャラクター数 (プロトコル上限) |
+| `MAX_ROOM_PIECES` | `500` | `500` | 1 部屋あたりのピース数 (プロトコル上限) |
+| `MAX_ROOM_PANELS` | `500` | `500` | 1 部屋あたりのパネル数 (プロトコル上限) |
+| `MAX_ROOM_TABS` | `32` | `32` | 1 部屋あたりのタブ数。最小値 1 |
+| `MAX_ROOM_MESSAGES` | `5000` | `5000` | 1 部屋に保持するチャットメッセージ数 |
+| `MAX_CHARACTER_EXT_BYTES` | `16384` | `16384` | キャラクターごとのシリアライズ済み `ext` のサイズ |
+| `MAX_ROOM_PARTICIPANTS` | `500` | `500` | 接続中の参加者と切断済み参加者履歴の合計 |
+| `RATE_LIMIT_WS_MESSAGES_PER_SECOND` | `0` | `30` | 接続ごとの受信 WS メッセージ数/秒。0 は無効 |
+| `RATE_LIMIT_WS_BURST` | `0` | `60` | 接続ごとの受信 WS バースト許容量。0 は無効 |
+| `MAX_CONCURRENT_IMAGE_UPLOADS` | `8` | `8` | プロセス全体で同時に読み込むアップロード本文数 |
+| `MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP` | `2` | `2` | クライアント IP ごとに同時に読み込むアップロード本文数 |
+| `MAX_ROOM_IMAGES` | `1000` | `1000` | 1 部屋あたりの画像メタデータ数 |
+| `MAX_TOTAL_IMAGES` | `20000` | `20000` | 全部屋の画像メタデータ数 |
 
-Invalid values fail startup. Public profile also rejects a disabled content verifier and SVG. Keep rate-limit windows positive when the corresponding maximum is nonzero. `MAX_ROOM_TABS` cannot exceed 32; the protocol collection ceilings and `MAX_CHARACTER_EXT_BYTES` are maxima, so environment values cannot raise them. Upload concurrency settings must be positive.
+不正な値では起動に失敗します。公開向け設定では画像内容の検査を無効にできず、SVG も許可されません。レート制限を有効にするときは対応する時間幅を正の値にしてください。`MAX_ROOM_TABS` は 32 以下です。プロトコル上限と `MAX_CHARACTER_EXT_BYTES` は上限値であり、環境変数で引き上げられません。同時アップロード数は正の値が必要です。
 
-The byte, count, and concurrency limits are distinct. `MAX_ROOM_IMAGES` is a per-room metadata count ceiling; exceeding it is `STATE_LIMIT` (HTTP 413). `MAX_TOTAL_IMAGES` is the process-wide metadata ceiling; exceeding it is `STORAGE_FULL` (HTTP 503). Global image-byte exhaustion is also `STORAGE_FULL` (HTTP 503); room-count exhaustion is `SERVER_FULL` (HTTP 503). Concurrent-upload saturation returns `RATE_LIMITED` (HTTP 429, `Retry-After: 1`). Room state or collection limit errors use `STATE_LIMIT` (HTTP 413).
+バイト数・件数・同時処理数は別々の上限です。`MAX_ROOM_IMAGES` 超過は `STATE_LIMIT` (HTTP 413)、`MAX_TOTAL_IMAGES` や合計画像容量の超過は `STORAGE_FULL` (HTTP 503)、部屋数超過は `SERVER_FULL` (HTTP 503) です。同時アップロード上限は `RATE_LIMITED` (HTTP 429、`Retry-After: 1`) になります。部屋状態やコレクションの上限超過は `STATE_LIMIT` (HTTP 413) です。
 
-Image capacity is reserved/checked before the request body is read. Consequently a retry with a hash already stored may still be rejected before body consumption with `STORAGE_FULL` if the applicable byte capacity is exhausted; duplicate hashes do not bypass admission checks.
+画像容量はリクエスト本文を読み込む前に確認・確保されます。そのため、保存済みハッシュと同じ画像を再送する場合でも、該当する容量が不足していれば本文を読む前に `STORAGE_FULL` で拒否されることがあります。重複ハッシュでも受け入れ前の容量確認は省略されません。
 
-## HTTPS, proxy, firewall, and logs
+## HTTPS・プロキシ・ファイアウォール・ログ
 
-Terminate TLS at a maintained reverse proxy and redirect HTTP to HTTPS. The application itself speaks plain HTTP; never expose it directly on a public interface without a TLS proxy. Allow inbound Internet traffic only to the proxy's HTTPS port (normally TCP/443); firewall the application port so only the local proxy can reach it. Compose binds to loopback by default. For remote proxying, bind only to a private interface and enforce source-address restrictions.
+保守されているリバースプロキシで TLS を終端し、HTTP から HTTPS へ転送してください。アプリ自身は通常の HTTP で通信するため、TLS プロキシなしで公開ネットワークへ接続しないでください。インターネットからはプロキシの HTTPS ポート（通常 TCP/443）だけを許可し、アプリのポートにはプロキシだけが接続できるようにします。Compose は既定でループバックにバインドします。別ホストのプロキシを使う場合は、プライベートインターフェースに限定し接続元を制限します。
 
-`CLIENT_IP_HEADER` is **not** a general-purpose way to enable trustworthy IP rate limits. Set it only when the immediate trusted proxy strips/replaces the selected header, and firewall the application so clients cannot bypass that proxy. Otherwise a caller can spoof the header and evade per-IP limits. With no header configured, the server uses the transport peer address; behind a proxy this can make every visitor appear to share the proxy IP.
+`CLIENT_IP_HEADER` は、信頼できる IP 単位の制限を単独で有効にする設定ではありません。直近の信頼済みプロキシが指定ヘッダーを置換し、クライアントがアプリへ直接接続できない場合だけ指定してください。そうでなければヘッダーを偽装され、IP 単位の制限を回避されます。未設定時は通信相手のアドレスを使うため、プロキシ経由では全利用者が同じアドレスに見える場合があります。
 
-Do not log URL query strings (invite URLs carry `?token=`), request bodies, or `Authorization` headers at the reverse proxy, CDN, container runtime, or monitoring layer. Configure access logs to record only method, path **without query**, status, response size, duration, and a sanitized peer identifier if needed. Never log `ADMIN_KEY`. The application currently prints startup/shutdown information and warnings, not request URLs or tokens. Confirm your proxy's own default logging behavior before exposing it.
+招待 URL には `?token=` が含まれるため、プロキシ、CDN、コンテナ実行環境、監視基盤のログに URL クエリ、リクエスト本文、`Authorization` ヘッダーを記録しないでください。アクセスログにはクエリを除いたパス、メソッド、状態コード、応答サイズ、処理時間、必要に応じて加工した接続元情報だけを残します。`ADMIN_KEY` はログに出さないでください。公開前にプロキシの既定ログ設定も確認してください。
 
-## Memory and operational limits
+## メモリと運用上の制約
 
-All room state and uploaded bytes are held in process memory. The public aggregate image cap permits 1 GiB of image payload, before Node/V8, BCDice tables, room metadata, WebSocket buffers, temporary upload copies, and OS/container overhead. That does **not** establish that a 2 GiB VPS can safely handle the configured maximum; do not treat the cap as a memory budget or set a tight container limit that would silently OOM the process. Provision memory with headroom (a 4 GiB host is the conservative starting point absent a measured workload) and monitor process RSS and host memory. `docs/LOAD-TEST.md` records a measured maximum-load run and its limits; it does not establish safe operation on a 2 GiB VPS.
+部屋の状態と画像はすべてプロセスのメモリに保持されます。公開向け設定の画像合計上限は 1 GiB ですが、Node/V8、BCDice のテーブル、部屋のメタデータ、WebSocket バッファ、一時的な画像コピー、OS・コンテナの使用量は別に必要です。2 GiB の VPS で最大設定を安全に扱えるという意味ではありません。計測した負荷がない場合は 4 GiB のホストを保守的な出発点とし、上限値をメモリ予算とみなさず、プロセス RSS とホストのメモリを監視して十分な余裕を確保してください。`docs/LOAD-TEST.md` の最大負荷測定も、2 GiB の VPS で安全に運用できることを示すものではありません。
 
-Only one process/instance is supported: rooms and rate-limit counters are process-local. Do not run multiple replicas behind a load balancer. A restart, upgrade, rollback, crash, or host reboot ends every active room; users must restore from their client-side backup if available. Roll back by stopping the new container and starting the prior known-good image/source, accepting that active sessions are lost. Test upgrades with disposable sessions before scheduling them.
+対応するのは単一プロセス・単一インスタンスです。ロードバランサーの背後で複数レプリカを動かさないでください。再起動、更新、ロールバック、クラッシュ、ホスト再起動で進行中の部屋は終了します。利用者が控えを持っている場合は、そこから復元します。ロールバック時は新しいコンテナを停止し、以前の既知の正常なイメージまたはソースで起動してください。その場合も進行中のセッションは失われます。更新は使い捨ての部屋で事前に試してください。
 
-## systemd example
+## systemd の例
 
-A sample unit is in `systemd/trpg-session.service.example`. It assumes a dedicated `trpg` user and a checkout at `/opt/trpg-session-platform`; the example expects npm at `/usr/local/bin/npm`. If npm is installed elsewhere, update `ExecStart` to the path returned by `command -v npm`. Install dependencies with `npm ci --omit=dev` there and ensure that exact command retains every dependency needed at runtime. The unit uses `npm start`, matching `package.json`. Review and adapt paths, ownership, and environment before installation. This is an example only; it is not executed or validated as an installed system service in this package.
+サンプルユニットは `systemd/trpg-session.service.example` にあります。専用の `trpg` ユーザーと `/opt/trpg-session-platform` のチェックアウトを想定し、npm は `/usr/local/bin/npm` にある前提です。異なる場所にインストールした場合は `command -v npm` で確認したパスに `ExecStart` を合わせてください。そこで `npm ci --omit=dev` を実行し、実行時に必要な依存関係が残ることを確認します。ユニットは `package.json` と同じ `npm start` を使います。導入前にパス、所有者、環境変数を確認してください。このファイルは設定例であり、systemd へ導入した状態での動作確認はしていません。
 
-## Endpoints and basic checks
+## エンドポイントの確認
 
-For self-host profile, `GET /` serves the standalone client. For public profile, `GET /` must be 404 by design; API reachability can be checked with `GET /api/systems` (expected 200 JSON). A 404 at `/` in public mode is expected and does not indicate an unhealthy server.
+`selfhost` では `GET /` と `/index.html` が付属画面を配信します。画面ファイルは `CLIENT_FILE` で変更でき、`SERVE_CLIENT=false` で配信を止められます。`public` では設計上 `GET /` は 404 です。API の疎通は `GET /api/systems` で確認し、200 と JSON が返ることを確かめます。
