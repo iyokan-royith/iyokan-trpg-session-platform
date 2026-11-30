@@ -47,7 +47,7 @@ test('Pages静的配布物から public APIへ接続し部屋・chat・WebP uplo
   expect(html).toContain('https://REPLACE-WITH-PUBLIC-API.example.invalid');
   expect(pageServer).not.toBe(pages.url);
   for(const f of ['terms.html','privacy.html','contact.html']) expect((await fetch(`${pages.url}/${f}`)).status).toBe(200);
-  const contact=await (await fetch(`${pages.url}/contact.html`)).text(); expect(contact).toMatch(/id="contact-email"><\/span>/); expect(contact).toContain('CONTACT_EMAIL');
+  const contact=await (await fetch(`${pages.url}/contact.html`)).text(); expect(contact).toMatch(/id="contact-email"><a href="mailto:[^"@\s]+@[^"\s]+">[^<]+<\/a><\/span>/); expect(contact).toContain('CONTACT_EMAIL');
   await home.locator('#server-input').fill(api.url);
   await home.locator('#room-name').fill('Pages統合QA');
   await home.locator('#create-btn').click();

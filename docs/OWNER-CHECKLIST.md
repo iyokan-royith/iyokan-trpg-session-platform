@@ -7,7 +7,7 @@
 
 ## 公開リポジトリと連絡先
 
-- [ ] **連絡先メールを埋める**：公開用リポジトリの`CONTACT_EMAIL`という空欄1箇所へ、所有者が公開に使う連絡先を記入する。メールを他の箇所へ重複記載しない。規約・問い合わせ案内で実際に参照できることをプレビューで確認。
+- [ ] **連絡先メールの確認**：記入済み（`docs/contact.html`の`CONTACT_EMAIL`の1箇所のみ）。メールを他の箇所へ重複記載しない。規約・問い合わせ案内で実際に参照できることをプレビューで確認。
 - [ ] **公開用履歴の最終監査**：内部IP・端末名・ローカルパス・鍵・token様文字列・メール等を全履歴で検索し、秘密がないことを確認。公開用ディレクトリ以外からpushしない。
 - [ ] **GitHubリポジトリを作成しpush**：公開先`iyokan-royith/iyokan-trpg-session-platform`。Web作成または[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)の`gh repo create`手順を所有者が実行。push後に公開URL、既定ブランチ、MITライセンス、履歴を確認。
 - [ ] **GitHub Pages有効化**：Settings → Pages → Build and deployment → Source を`GitHub Actions`に設定。Build jobはNode 26 LTSを使用し、`node scripts/build-pages.mjs`で静的規約ページを含む`dist/pages/`を作り、同ディレクトリだけをartifactとしてdeploy。[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)
