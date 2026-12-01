@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>TRPG 単独クライアント（おてほん）</title>
+<title>TRPG セッション基盤</title>
 <!--
-  単独クライアント（おてほん）。1 ファイル・ビルド不要・外部依存なし。
+  TRPG セッション基盤の付属クライアント。1 ファイル・ビルド不要・外部依存なし。
   根拠は spec/openapi.json と spec/events.json だけ（src/ は import しない）。
   各節の先頭コメントに「どの spec 項目を使っているか」を書いてある。
   ファイルをダブルクリックして開き（file://）、サーバのアドレスを入力して使う。
@@ -169,7 +169,7 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
 
 <!-- 入口: 部屋の作成（URL に room と token が無いときの画面） -->
 <main id="entrance" class="screen stack" hidden>
-  <h1>TRPG セッション — 単独クライアント</h1>
+  <h1>TRPG セッション基盤</h1>
   <p class="hint">この 1 ファイルだけで動くクライアントです。サーバと HTTP / WebSocket で話す以外のものには依存しません。</p>
   <section class="card stack" aria-labelledby="h-server">
     <h2 id="h-server">1. サーバのアドレス</h2>

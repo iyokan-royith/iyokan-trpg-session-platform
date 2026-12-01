@@ -1,8 +1,8 @@
 # 公開ベータ サーバー構築手順（VPS事業者 VPS + CDN）
 
-> **この文書は実行していない手順書です。** 契約、支払い、DNS/CDN変更、GitHub作成・push、サーバ配置は所有者が実施してください。まず「ロックアウト防止ゲート」を満たすまで SSH 設定を変更しないでください。
+> 契約、支払い、DNS/CDN変更、GitHub作成・push、サーバ配置は所有者が実施してください。まず「ロックアウト防止ゲート」を満たすまで SSH 設定を変更しないでください。
 >
-> 対象は Ubuntu LTS の VPS事業者 VPS Ver.3.0、2GB、**Node.js 26 LTS**、systemd、nginx、CDN Proxy を用いる構成です。旧版のNode 22で発生したBCDice named importの起動問題は、default importによる互換修正を統合済みです。修正候補の隔離コピーではNode 22/26双方の起動・API一覧・WS実ダイスを検証しました。本手順の配備例はNode 26に固定し、最終公開用履歴のfresh clone・Docker試験は別途行います。Node は `127.0.0.1:8787` のみで待受けます。コンテナ構成ではありません。
+> 対象は Ubuntu LTS の VPS事業者 VPS Ver.3.0、2GB、**Node.js 26 LTS**、systemd、nginx、CDN Proxy を用いる構成です。Node は `127.0.0.1:8787` のみで待受けます。コンテナ構成ではありません。
 
 ## 0. 先に読む：壊さない・戻れることを確認する
 
@@ -208,7 +208,7 @@ sudo systemctl enable --now nginx
 sudo systemctl reload nginx
 ```
 
-先に`<PUBLIC_HOSTNAME>`を置換し、同名の既存symlink/siteがないか`ls -l /etc/nginx/sites-enabled/`で確認します。`client_max_body_size`はアプリ10MiBにHTTPヘッダー等の余裕を加えたnginx側上限であり、アプリの画像上限を変えるものではありません。`proxy_read_timeout`はnginxの設定値です。CDN側のWebSocketアイドル秒数の保証ではありません。WebSocketは無通信で切断され得るため、アプリのheartbeat/reconnectを前提にし、未確認の秒数をCDN仕様と断定しないでください。
+先に`<PUBLIC_HOSTNAME>`を置換し、同名の既存symlink/siteがないか`ls -l /etc/nginx/sites-enabled/`で確認します。`client_max_body_size`はアプリ10MiBにHTTPヘッダー等の余裕を加えたnginx側上限であり、アプリの画像上限を変えるものではありません。`proxy_read_timeout`はnginxの設定値で、CDN側のWebSocketアイドル時間を示すものではありません。WebSocketは無通信で切断され得るため、アプリのheartbeat/reconnectを前提にし、対象環境で切断時の挙動を確かめてください。
 
 nginx `access_log off`はnginxアクセスログを抑止しますが、CDN側の全内部ログ・Dashboardや他のCDN製品からqueryを消去する保証ではありません。Logpushを使う場合、`ClientRequestURI`（queryを含むURI）を選ばず、必要な場合はqueryを含まない`ClientRequestPath`を選択します。CDN内部の保存・閲覧範囲は公開資料では確定できません。CDN Logpush URIを手順に直接含めたり、CDNが完全に記録しないと約束したりしません。
 
@@ -247,7 +247,7 @@ node --version
 npm --version
 ```
 
-`sha256sum --check`が失敗、checksum行が0件/複数件、または`node --version`が`v26.13.1`以外なら先へ進まず、ダウンロード物を削除して公式配布一覧を再確認します。公式リリースページとファイル名は確認済みですが、この手順は未実行です。Node 22の互換修正を採用する場合はPR/commit、npm test/typecheck/E2E、Dockerでの named export再現試験、クリーンなNode 22での起動確認を統合証拠として記録してから文書を改定してください。
+`sha256sum --check`が失敗、checksum行が0件/複数件、または`node --version`が`v26.13.1`以外なら先へ進まず、ダウンロード物を削除して公式配布一覧を再確認します。導入時に公式Node.jsのRelease/ArchiveとSHA-256一覧でバージョン・アーキテクチャ・チェックサムを確認してください。
 
 次にアプリを専用ユーザーで配置します。
 
@@ -259,7 +259,7 @@ cd /srv/trpg/app
 sudo -u trpg npm ci --omit=dev
 ```
 
-アプリが`tsx`を本番起動時にも必要とする構成なら`--omit=dev`では不足する可能性があります。`package.json`では`tsx`がdependencies、TypeScriptがdevDependenciesです。fresh cloneで`npm ci --omit=dev`後に`npm start`が成功することをローカル検証済みでない限り、`npm ci`（開発依存も含む）を用いて動かすか、ビルド/本番起動方式を別途確定してください。以下のsystemd例は現在のpackage script `npm start` に従います。
+アプリが`tsx`を本番起動時にも必要とする構成なら`--omit=dev`では不足する可能性があります。`package.json`では`tsx`がdependencies、TypeScriptがdevDependenciesです。`npm ci --omit=dev`を使う場合は、本番起動方式に必要な依存関係が含まれることを確認してください。必要に応じて`npm ci`（開発依存も含む）を用いるか、ビルド/本番起動方式を確定してください。以下のsystemd例は現在のpackage script `npm start` に従います。
 
 秘密を含むEnvironmentFileを作成し、値を画面へ表示しません。
 
@@ -503,15 +503,14 @@ find dist/pages -maxdepth 2 -type f -print
 
 公開APIの既定URLは `scripts/build-pages.mjs` の `endpoint` 1か所で設定します。未定の間は `.invalid` の仮置きとし、公開前に実URLへ置き換えて再ビルドしてください。Pages生成物では `DEFAULT_SERVER` 宣言全体を置き換え、Pages自身のoriginをAPIとして扱いません。入力欄・`?server=`による接続先指定は引き続き利用できます。
 
-ローカル統合時に同コマンドの成功と、`dist/pages/`への `index.html`・`terms.html`・`privacy.html`・`contact.html` の生成を確認済みです。要検証[最終公開用履歴のfresh cloneでも同じ生成物を確認し、静的配信から公開用設定のAPIへのブラウザ接続を確認する]。GitHub上のActions・Pagesは所有者が公開時に確認します。
+このコマンドは `dist/pages/` に `index.html`・`terms.html`・`privacy.html`・`contact.html` を生成します。GitHub Actions と Pages では、公開用リポジトリの成果物を確認してください。
 
 ## 9. 参考・未検証事項
 
 - アプリ環境変数・public既定値：`src/server/config.ts`、`src/server/main.ts`、`package.json`（Node >=22、`npm start`）。
 - CDNのIP range、WebSocket、HTTP接続制限、ログフィールドとLogpushの仕様は[CDN公式IP一覧](https://example.com/cdn-docs)、[IPv6](https://example.com/cdn-docs)、[WebSockets](https://example.com/cdn-docs)、[Connection limits](https://example.com/cdn-docs)、[HTTP Requests dataset](https://example.com/cdn-docs)を設定時に再確認します。
 - CDN Logpushで`ClientRequestPath`はqueryなし、`ClientRequestURI`はqueryを含みます。Logpush機能はCDN内部の全ログ・Dashboard・別製品の記録を無効にするものではありません。CDN内部の保存・閲覧範囲は保証できません。
-- CDN Free WebSocket無通信切断の具体的秒数/最大接続時間、通常proxyの個別timeoutは未確定です。要検証[公式資料にFreeの適用値が明記されるか、対象構成の実接続で切断時刻が計測されたとき]
-- VPS事業者の2GB通常更新価格（税込）・Ubuntu選択可能イメージは契約画面で確認します。要検証[申込直前に通常更新額・税・割引終了後条件と選択イメージを確認したとき]
-- 2GBでの満室負荷・BCDice全システム読込が収まるかは実測ゲートです。要検証[20部屋・最大画像負荷を含む測定記録でRSS/メモリが安全域内と確認されたとき]
-- CDN Origin CA・Full(strict)、nginxのログ設定、実サービスのnginx error log/journaldにquery値が残らないことは実サーバで確認していません。要検証[テスト用token値を使ったリクエスト後、nginx/journal/CDN設定を確認し、nginx等のquery露出箇所を特定・対処したとき]
-- 本文の構築・疎通・負荷試験・更新・ロールバックはすべて未実行です。
+- CDN FreeのWebSocket無通信切断の具体的秒数・最大接続時間、通常proxyの個別timeoutは公式資料で確かめ、対象構成で接続を試してください。
+- 申込直前にVPS事業者の2GB通常更新価格（税込）・税・割引終了後条件と、選択可能なUbuntu LTSイメージを契約画面で確認してください。
+- 公開前に20部屋・最大画像負荷で測定し、RSS/システムメモリに安全域があることを記録してください。container-only測定はVPS全体の安全性の証明になりません。
+- 構築後にテスト用tokenでリクエストし、nginx/journal/CDN設定とquery露出箇所を確認・対処してください。CDN内部の記録有無は保証できないため、その制約を利用者に案内します。

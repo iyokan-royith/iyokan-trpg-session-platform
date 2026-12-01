@@ -19,11 +19,11 @@ npm install
 npm start
 ```
 
-起動すると、端末に `open: http://…` の URL が（localhost・LAN・VPN の分）表示されます。どれかをブラウザで開くと付属の画面が出ます。ポートは既定で 8787 です（環境変数 `PORT`）。
+起動すると、端末にこのマシンで開ける URL が `open: http://…` と表示されます。ブラウザで開くと付属の画面が出ます。ポートは既定で 8787 です（環境変数 `PORT`）。
 
-他の PC から入る人がいるときは、`localhost` ではなく LAN や VPN のアドレスで開いた画面から部屋を作ってください。招待リンクは、部屋を作ったときに開いていたアドレスで作られます。LAN からの接続が、サーバ機の OS のファイアウォールで止まることもあります。
+他の PC から参加する人がいる場合は、`localhost` ではなく、その人も接続できるネットワークアドレスで開いて部屋を作ってください。招待リンクは部屋を作ったときに開いていたアドレスを使います。VPN などの VPN を使う場合は、そのアドレスも表示されることがあります。
 
-Docker Compose・systemd での起動、環境変数、インターネットへ公開するときの設定（`SERVER_PROFILE=public`、HTTPS、ログの扱い）は [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) にあります。
+`npm start` は開発時にも Docker Compose や systemd での運用時にも使う起動コマンドです。手元で試す手順と常駐させる手順、設定、インターネット公開時の注意は [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md) を参照してください。公開サーバをインターネットで運営する手順は [`docs/DEPLOY-PUBLIC.md`](docs/DEPLOY-PUBLIC.md) を参照してください。
 
 ## 卓の流れ
 

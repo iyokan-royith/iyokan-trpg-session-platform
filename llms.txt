@@ -6,7 +6,7 @@ API version 0.1.0 (WebSocket protocol 1). Public server URL is not assigned; do 
 - [WebSocket event and command specification](spec/events.json) — client commands, server events, snapshots, replies and JSON schemas.
 - [README](README.md) — setup, capabilities and operational caveats.
 - [CHANGELOG](CHANGELOG.md) — version history (if present in the integrated product; not available in this frozen source).
-- [Standalone client](clients/standalone/index.html) — single-file reference UI, no build or external dependencies.
+- [Bundled browser client](clients/standalone/index.html) — single-file UI, no build or external dependencies.
 - [Standalone plan and G1–G36](docs/STANDALONE-PLAN.md) — implementation decisions, known spec gaps and control format details.
 - [Decisions](docs/DECISIONS.md) — design decisions and migrations.
 - [Known issues](docs/KNOWN-ISSUES.md) — verification ledger and open checks.

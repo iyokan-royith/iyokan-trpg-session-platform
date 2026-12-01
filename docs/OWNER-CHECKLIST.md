@@ -30,7 +30,7 @@
 
 ## サービス配置・管理鍵・検証
 
-- [ ] **公開用コードを配置**：監査済み公開リポジトリから所有者がclone。Node.js 26 LTS（本手順の固定例26.13.1）と依存関係を確認する。Node 22のBCDice互換修正は統合済み。本手順の配備例はNode 26を使い、最終公開用履歴の検証結果と一致する版を採用する。[DEPLOY-PUBLIC.md §5](./DEPLOY-PUBLIC.md#5-nodejssystemd)
+- [ ] **公開用コードを配置**：監査済み公開リポジトリから所有者がclone。Node.js 26 LTS（本手順の固定例26.13.1）と依存関係を確認する。最終公開用履歴の検証結果に基づくNode.jsの版を採用する。[DEPLOY-PUBLIC.md §5](./DEPLOY-PUBLIC.md#5-nodejssystemd)
 - [ ] **設定と管理鍵を安全に作成**：EnvironmentFileをroot所有・0600にし、`SERVER_PROFILE=public`、`HOST=127.0.0.1`、`CLIENT_IP_HEADER=x-real-ip`、必要な`ADMIN_KEY`、寿命値等を設定。鍵は生成コマンドで作り、出力・CLI引数・Git・ログへ露出させず、安全なパスワードマネージャに保管。**`env`全体やEnvironmentFile全文を出力せず**、[DEPLOY-PUBLIC.md §5の安全な解決値検査](./DEPLOY-PUBLIC.md#public-profileの解決済み設定公開時の合格値)で20部屋/10MiB/100MiB/1GiB/10分/24時間/30分/APIのみ/WebP・JPEG/sniffを確認。個別env上書き時は理由・変更前後の値・負荷/セキュリティ試験根拠・戻し条件を運用記録へ残す。[§5](./DEPLOY-PUBLIC.md#5-nodejssystemd)
 - [ ] **追加資源上限の確認**：public profileの実解決値を秘密値を出さず確認する。RoomState 16 MiB、各collection 500/500/500/32/5000、character ext 16384 bytes、participants 500、WS message 1 MiB・30/秒・burst 60、JSON `PUT /state` 16 MiB、upload同時読み込み8/process・2/IP、image metadata 1000/room・20000 total。selfhostはRoomState 64 MiB・WS頻度/burst無効、他のprotocol ceilings/件数既定は同じ。既定から変更する場合、理由・検証根拠・戻し条件を記録する。[§5](./DEPLOY-PUBLIC.md#5-nodejssystemd)
 - [ ] **resource limit応答**：state/room metadata上限は `STATE_LIMIT` HTTP 413、全体画像byte/metadata上限は `STORAGE_FULL` HTTP 503、room count上限は `SERVER_FULL` HTTP 503。同時upload上限は `RATE_LIMITED` HTTP 429/`Retry-After: 1`。WS close 4429の前に`STATE_LIMIT` reply、4410は部屋破棄。容量不足では同一hash uploadもbody読込前に拒否され得る旨を案内。

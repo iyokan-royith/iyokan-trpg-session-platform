@@ -44,7 +44,7 @@ console.log(`listening on ${host}:${actual} (profile ${cfg.profile}, idle TTL ${
 if (cfg.serveClient) {
   // 0.0.0.0 / :: は「全インターフェースで待ち受ける」意味で、ブラウザの接続先には使えない。開ける URL を列挙する。
   for (const url of reachableUrls(host, actual)) console.log(`  open: ${url}`);
-  console.log('  上の open: の URL をブラウザで開くと単独クライアント（clients/standalone/index.html）が出ます。招待リンクは開いたページのアドレスで作られます。他の PC から入る人がいるなら、localhost ではなく LAN/VPN のアドレスで部屋を作ってください。');
+  console.log('  上の open: の URL のうち、このマシンで開く場合は localhost、他の PC から参加する場合は相手も接続できるアドレスをブラウザで開いてください。付属の画面が表示されます。');
 } else {
   console.log('  API のみ（クライアントは配りません）。');
 }

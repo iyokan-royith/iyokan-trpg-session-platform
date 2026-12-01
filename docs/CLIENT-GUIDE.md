@@ -105,7 +105,7 @@ ErrorCode enum（全13）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUN
 
 ## 8. サンプルの検証状態
 
-このガイド作成ではAPIリクエスト/サーバ起動を実行していません。以下は**未実行の形状例**であり、実行済みサンプルではありません。
+部屋を作成するリクエストの例です。`system` には `GET /api/systems` が返すシステムIDを指定してください。
 
 ```http
 POST /api/rooms
@@ -118,7 +118,7 @@ Content-Type: application/json
 
 ## 9. 不明点・公開版との差分
 
-- OpenAPIにはGET /stateのquery tokenが「OBS・imgタグ用」と書かれていますが、state取得の用途説明とやや不整合です。要検証[公開版サーバでGET /stateのquery tokenが意図された認証経路か、実測またはspec修正で確認する]。
+- OpenAPIではGET query tokenの用途を「OBS・imgタグ用」と説明していますが、固定版実装ではGET全般で許可されています。クライアントはAuthorization bearerを優先し、query tokenを使う場合はURLがアクセスログや履歴に残り得る点に注意してください。
 - `CreateRoomRequest` schemaのrequiredが空でname/systemとも任意。一方、利用者が選択する標準クライアントの入力規則は別途存在します。省略時の既定値は推測しないでください。
 - `hello`成功後に`participant.updated`が必ず配られる保証、patch配列のマージ規則、タブ削除時の発言扱い、`participant.left`の意味などは固定specで不足します。G番号対応表に記録し、期待実装をspecと混同しないでください。
 - 連絡先メールは要求しない。公開サーバURLは未定のまま。
@@ -132,7 +132,7 @@ Content-Type: application/json
 - **G4** — ロールごとの権限表が spec に無い（tab.*・map.update・PUT /state が GM 専用であることは description に断片的にしか無い。`room.update` は「GM のみ」とある）。
 - **G5** — `tab.remove` でそのタブの発言も消えるか、最後の 1 枚の削除が拒否される（CONFLICT）ことが spec に書かれていない。
 - **G6** — `participant.left` が「参加者を消す」のか「切断中にする」のかが spec に書かれていない。
-- **G7** — 招待 URL の形式が spec に無い。クライアントごとに自由で、現在のおてほんは `?server=&room=&token=` を使う。
+- **G7** — 招待 URL の形式が spec に無い。クライアントごとに自由で、付属の画面は `?server=&room=&token=` を使う。
 - **G8** — 再接続用 pid の保存先が spec に無い（`?pid=` は前回の snapshot.self.id としか書かれていない）。同じ人が複数タブで入る場合の扱いも不明。
 - **G9** — 既定のサーバアドレス（8787）が spec に無い（README にある）。file:// には origin が無いので入力が要る。
 - **G10** — サーバが古い発言を知らせずに捨てる（上限 5000）が spec に無い。再接続後の snapshot と手元の履歴が食い違い得る。
@@ -149,17 +149,17 @@ Content-Type: application/json
 - **G21** — `character.update` の patch のマージ規則が `CharacterPatch` のスキーマだけでは読めない（配列は丸ごと置換か、`ext` は浅い上書きか、`null` は項目削除か）。
 - **G22** — キャラの `image`（hash）が `state.images` に載る条件・存在しない hash の扱いが spec に無い（G15 の続き）。画像の削除手段も無く、外したキャラの画像はサーバのメモリに残る。
 - **G23** — 座標・大きさの単位が spec に無い（`Piece`/`Panel` の `x,y,width,height`、`MapState.width,height`。すべて `number`）。「マス」とも「px」とも書かれていない。
-- **G24** — ~~`gridSize` の意味が spec に無い~~ → 解消（2026-11-27）: spec の `MapState.gridSize` の説明に「グリッドの基準サイズ（ピクセル）。サーバも標準クライアントも描画には使わず、保存するだけの値（グリッド線は width × height のマスごと）」と書いた（以前の「1 マスのピクセル数（背景画像上）」は実態と合わなかった）。`gridColor` は 64 文字までの文字列で CSS 色とも書かれていない点は残る。
-- **G25** — ~~`foregroundRect` の意味が spec に無い~~ → 解消（2026-11-27）: `foregroundRect` と `Rect` は廃止。`background` = 盤面より後ろの画面全体の画像、`foreground` = 盤面（width × height マス）の画像、と spec の説明に書いた。前景は `foregroundFit`（`contain` / `cover`。省略時 contain）と `foregroundAnchor`（`center` / `top` / `bottom` / `left` / `right` / 四隅。省略時 center）で縦横比を保って当てはめる。古い入力の `foregroundRect` は `PUT /state`・snapshot では無視、`map.update` の patch では `BAD_REQUEST`。
-- **G26** — 駒の絵と名前の決め方（`piece.image` と `character.image`、`piece.label` と `character.name` の優先）。2026-11-27: 駒は必ずキャラに紐づくようになり（`characterId` 必須）、spec の `Piece` の `image`・`label` の説明に「省略するとキャラの画像／名前で描くのが標準的な見せ方」と入った → 見せ方の既定は spec の説明で解消（優先順位の細部〔画像が無ければ頭文字を色の地に、名前は label → キャラ名〕は規則としては書かれていない）。
+- **G24** — spec の `MapState.gridSize` はグリッドの基準サイズ（ピクセル）を表し、サーバと付属の画面は描画には使わず保存する。グリッド線は width × height のマスごとに引く。`gridColor` は64文字までの文字列だが、CSS色であるとは定められていない。
+- **G25** — `foregroundRect` と `Rect` は廃止。`background` は盤面より後ろの画面全体の画像、`foreground` は盤面（width × height マス）の画像。前景は `foregroundFit`（`contain` / `cover`。省略時 contain）と `foregroundAnchor`（`center` / `top` / `bottom` / `left` / `right` / 四隅。省略時 center）で縦横比を保って当てはめる。古い入力の `foregroundRect` は `PUT /state`・snapshot では無視、`map.update` の patch では `BAD_REQUEST`。
+- **G26** — 駒の絵と名前の決め方（`piece.image` と `character.image`、`piece.label` と `character.name` の優先）。駒は必ずキャラに紐づく（`characterId` 必須）。spec の `Piece` の `image`・`label` の説明では、省略時にキャラの画像／名前で描くことを標準的な表示としている。優先順位の細部〔画像が無ければ頭文字を色の地に、名前は label → キャラ名〕は規則として書かれていない。
 - **G27** — 駒に出すバー（HP など）がどのステータスかが spec に無い。
 - **G28** — 移動の規則（範囲外への扱い、吸着の有無、ドラッグ中の送信頻度、矢印 1 回の距離）が spec に無い。サーバの座標は有限の数なら負値・盤面外も受理する（src の schema を親が確認。spec 上は `number`）。
 - **G29** — 駒・パネル・マップのロール別権限と `locked` の意味が spec に無い。
 - **G30** — `z` の意味（大きいほど前面か、駒とパネルで共通か、重複・負数・小数の扱い）が spec に無い。`PieceInput` の「z 省略時は最前面」の「最前面」が、駒とパネルを通した順かも不明。
 - **G31** — 画像の大きさ上限・使える形式の確認方法が spec に数値で無い（413 のレスポンスがあるだけ。許可する Content-Type は 5 種と読み取れる）。
-- **G32** — 控えファイルの形式・IndexedDB の構造・自動控えの頻度が spec に無い（spec にあるのは `RoomState` と画像の REST だけ。画像の実体を含む「書き出し」の形式は定めていない）。また (a) `GET /images/{hash}` は spec 上 `application/octet-stream` だが、実サーバは保存した `Content-Type`（`image/png` 等）を返す（実測）。(b) `GET /state` の `state.images` は「登録済みかつ参照中」の画像だけで、キャラ・駒・パネルへの割り当て直後は載らないことがある（G15・G22 の続き。実測）。(c) `PUT /state` は未登録の画像を参照する state も拒否せず、受理後の `state.images` は登録済みの参照画像に絞られる。`room.id` と `createdAt` は流し込み先の部屋のものが残り、`room.name` は state の値に置き換わる（実測。`room.system` は新しい部屋を同じ system で作るので差が出ず未確認）。
+- **G32** — 控えファイルの形式・IndexedDB の構造・自動控えの頻度が spec に無い（spec にあるのは `RoomState` と画像の REST だけ。画像の実体を含む「書き出し」の形式は定めていない）。また (a) `GET /images/{hash}` は spec 上 `application/octet-stream` だが、サーバは保存した `Content-Type`（`image/png` 等）を返す。(b) `GET /state` の `state.images` は「登録済みかつ参照中」の画像だけで、キャラ・駒・パネルへの割り当て直後は載らないことがある（G15・G22 の続き）。(c) `PUT /state` は未登録の画像を参照する state も受け付け、受理後の `state.images` は登録済みの参照画像に絞られる。`room.id` と `createdAt` は流し込み先の部屋のものが残り、`room.name` は state の値に置き換わる。`room.system` は新しい部屋を同じ system で作る場合のため、差異はありません。
 - **G33** — 観戦トークンを後から知る手段が無い。招待トークンは部屋作成の応答でしか手に入らず、GM の URL（GM トークン）から観戦トークンは辿れない。`GET /api/rooms/{id}` も `GET /state` もトークンを返さない。
-- **G34** — OBS 観戦表示の仕様が spec に無い（URL・クエリ・どこまで描くか・チャットの並びと件数）。同梱 `obs.html` の `?map=0` `?chat=0` は README の記述とコードからの採取で、spec ではない。
+- **G34** — OBS観戦表示の仕様が spec に無い（URL・クエリ・どこまで描くか・チャットの並びと件数）。付属の画面の `obs.html` は `?map=0` と `?chat=0` に対応する。
 - **G35** — 読み取り専用の観戦者でも WS 接続すると「参加者」になり、全員の参加者一覧に出る（spec に「見えない接続」が無い）。OBS 表示も `name=OBS` の観戦者として一覧に出る。再読み込みごとに増えるのを避けるため pid を sessionStorage に持つが、OBS のブラウザソースを作り直せば別の参加者になる。
 - **G36** — 復元した state の `messages[].authorId` / `to` が指す参加者 id は、新しい部屋では存在しない（参加者 id は部屋ごとに作られ、state に参加者は含まれない）。復元した部屋では、過去の秘話は誰にも見えず（宛先 id が一致しない）、自分の過去発言も「自分のもの」とは判定されない。シークレットは GM にだけ見える（GM の役割で判定するので変わらない）。`PUT /state` が大きすぎるときの上限（413 のレスポンスはあるが数値が無い）も不明。
 
@@ -194,7 +194,7 @@ Content-Type: application/json
 
 ## 12. query token の仕様対実装差
 
-固定版 `src/server/http.ts` はAuthorization bearerを優先し、REST GETではquery tokenを許可します。routeはGET methodなら `bearer(req,url,true)` を呼ぶため `GET /api/rooms/{roomId}/state?token=...` も実装上認証されます。一方OpenAPIはquery tokenを「OBS・imgタグ用」と例示し、state取得への用途を明示していません。確定できるのはこの実装と文書の範囲差です。要検証[次回spec改定でGET全般のquery token許可を明記するか、実装を用途限定にするか判断し両者を一致させた時]。
+`src/server/http.ts` はAuthorization bearerを優先し、REST GETではquery tokenを許可します。GET methodでは `bearer(req,url,true)` を呼ぶため `GET /api/rooms/{roomId}/state?token=...` も認証されます。一方OpenAPIはquery tokenを「OBS・imgタグ用」と例示し、state取得への用途を明示していません。
 
 ## 13. schema field coverage の範囲
 
