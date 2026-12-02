@@ -7,7 +7,7 @@ import { join, extname } from 'node:path';
 
 const root = process.cwd();
 test.beforeAll(() => {
- const build = spawnSync(process.execPath, ['scripts/build-pages.mjs'], { cwd: root, encoding: 'utf8' });
+ const build = spawnSync(process.execPath, ['scripts/build-pages.mjs'], { cwd: root, encoding: 'utf8', env: { ...process.env, PAGES_API_URL: '' } });
  if (build.status !== 0) throw new Error(`Pages build failed: ${build.stderr}`);
 });
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
