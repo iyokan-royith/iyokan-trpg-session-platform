@@ -1,8 +1,8 @@
-# 公開ベータ サーバー構築手順（VPS事業者 VPS + CDN）
+# 公開ベータ サーバー構築手順（VPS事業者 VPS + Caddy）
 
-> 契約、支払い、DNS/CDN変更、GitHub作成・push、サーバ配置は所有者が実施してください。まず「ロックアウト防止ゲート」を満たすまで SSH 設定を変更しないでください。
+> 契約、支払い、DNS変更、GitHub作成・push、サーバ配置は所有者が実施してください。まず「ロックアウト防止ゲート」を満たすまで SSH 設定を変更しないでください。
 >
-> 対象は Ubuntu LTS の VPS事業者 VPS Ver.3.0、2GB、**Node.js 26 LTS**、systemd、nginx、CDN Proxy を用いる構成です。Node は `127.0.0.1:8787` のみで待受けます。コンテナ構成ではありません。
+> 対象は Ubuntu LTS の VPS事業者 VPS 2GB、**Node.js 26 LTS**、systemd、Caddyを用いる構成です。Nodeは`127.0.0.1:8787`のみで待ち受けます。コンテナ構成ではありません。
 
 ## 0. 先に読む：壊さない・戻れることを確認する
 
@@ -100,117 +100,80 @@ sudo systemctl reload ssh
 
 さらに別ターミナルから一般ユーザー鍵で再接続し`sudo -v`を確認してください。失敗時は既存接続/VPS事業者コンソールから、変更前に保存したファイルを戻し、`sshd -t`のあとreloadします。問題がない場合でも復旧コンソールを失わないでください。
 
-## 2. Firewall（VPS事業者セキュリティグループ + UFW）
+## 2. ファイアウォール（VPS事業者セキュリティグループ + UFW）
 
-セキュリティグループとゲストOS両方で絞ります。SSHは作業者の固定IPv4/IPv6がある場合に限り、その送信元だけ許可するのが望ましいです。動的IPやIPv6経路が不明ならルールを決め打ちしないでください。**Webの80/443はCDN公式IPレンジからのみ**許可し、Nodeの8787は外部許可しません。管理者SSHを許可する前に、作業PCの送信元IPと現在のSSH経路を確認します。
-
-CDN IP一覧は公式URLからIPv4/IPv6の両方を取得し、内容を確認してからルールへ反映します。以下はルール追加の例です。UFW有効化前にSSHを明示許可し、別接続で検証します。
+VPS事業者セキュリティグループとUFWの両方で受信を制限します。SSH (22/tcp) は確認済み管理元のみに許可し、80/tcpと443/tcpはインターネット全体から到達できるようにします（ACME検証とHTTPSアクセスに必要）。8787/tcpは外部へ開けません。Nodeは127.0.0.1だけで待ち受けます。SSHを変更する前に別接続とVPS事業者コンソールの復旧経路を確保してください。
 
 ```sh
-sudo apt install -y nginx ufw curl python3
-sudo systemctl stop nginx
-# CDN公式配布の範囲を一時ファイルに取得
-curl -fsS https://example.com/cdn-docs -o /tmp/cdn-ips-v4
-curl -fsS https://example.com/cdn-docs -o /tmp/cdn-ips-v6
-# CIDRとして解析できること、行数、内容を確認（出力をレビューしてから適用）
-python3 - <<'PY'
-import ipaddress
-for f in ('/tmp/cdn-ips-v4','/tmp/cdn-ips-v6'):
-    rows=[x.strip() for x in open(f) if x.strip()]
-    nets=[ipaddress.ip_network(x, strict=True) for x in rows]
-    assert all(n.version == (4 if 'v4' in f else 6) for n in nets)
-    print(f, len(nets), 'CIDRs; parsed successfully')
-PY
-cat /tmp/cdn-ips-v4
-cat /tmp/cdn-ips-v6
-```
-
-次の`<ADMIN_SSH_CIDR>`は作業者の実際の送信元CIDR（例示値ではなく、事前に確認したもの）へ置換します。固定送信元がない場合は、VPS事業者コンソール復旧手段を確保してから個別に安全なSSH制限案を決めます。CDNリストの反映は、リストが空/不正なら中止してください。
-
-```sh
+sudo apt install -y ufw curl ca-certificates
 sudo ufw default deny incoming
 sudo ufw default allow outgoing
 sudo ufw allow from <ADMIN_SSH_CIDR> to any port 22 proto tcp
-# CDNレンジからのみHTTP/HTTPS。公式一覧を再確認してから適用。
-while read -r cidr; do [ -z "$cidr" ] || sudo ufw allow from "$cidr" to any port 80 proto tcp; done < /tmp/cdn-ips-v4
-while read -r cidr; do [ -z "$cidr" ] || sudo ufw allow from "$cidr" to any port 443 proto tcp; done < /tmp/cdn-ips-v4
-while read -r cidr; do [ -z "$cidr" ] || sudo ufw allow from "$cidr" to any port 80 proto tcp; done < /tmp/cdn-ips-v6
-while read -r cidr; do [ -z "$cidr" ] || sudo ufw allow from "$cidr" to any port 443 proto tcp; done < /tmp/cdn-ips-v6
+sudo ufw allow 80/tcp
+sudo ufw allow 443/tcp
 sudo ufw status numbered
 ```
 
-上のSSHルールも含む一覧を目視し、不要な広域許可がないと確認したあとに限り有効化します。
+`<ADMIN_SSH_CIDR>`は実際の管理元CIDRに置換します。固定送信元を特定できない場合、接続中のSSHを失う危険を評価し、復旧コンソールを確保するまでSSH制限を適用しません。規則を目視してから有効化し、別ターミナルでSSH接続を再確認します。
 
 ```sh
 sudo ufw --force enable
 sudo ufw status verbose
 ```
 
-SSHの別接続と、VPS事業者セキュリティグループの規則を再確認します。IPv6を有効にしている場合、UFW IPv6対応も確認してください。CDN公式CIDRは更新され得るため、公式URLと照合し定期更新します。WebをCDN IPに絞ると、DNSをDNS-onlyへ切り替えた際に直アクセスできません（意図した防御）。CDN IP取得・照合・反映の運用を失わないでください。
+VPS事業者側も同じ方針にし、IPv6を有効にする場合はIPv6のSSH制限と80/443到達性を確認してください。VPSの固定IPがDNSに直接対応するため、そのIPは公開されます。CDN等の前段による攻撃吸収はありません。アプリには部屋数・回数・画像容量等の上限がありますが、これらはネットワークDDoS防御の代わりにはなりません。
 
-## 3. DNS・CDN Proxy・TLS
+## 3. DNSとHTTPS（Caddy）
 
-CDNに所有ドメインを登録し、ネームサーバー変更はレジストラで所有者自身が実施します。DNSに`A <HOST> <VPS_IPV4>`を作成し、Proxyを有効（オレンジ雲）にします。AAAAレコードを使うのは、VPSのIPv6・FW・nginxのIPv6待受けを確認済みの場合だけです。Origin制限などCDN以外の認証を追加してアプリ独立性を変えないでください。origin側ではFWによりCDNの接続元範囲のみを許可します。
+公開用ホスト名（例 `api.example.com`、または `<名前>.example.org`）のA/AAAAレコードをVPSのIPに向けます。AAAAを設定するのはVPSでIPv6が有効で、VPS事業者側・UFW双方でIPv6の80/443到達性を確認した場合だけです。VPSの固定IPが変わった場合はDNSレコードを更新します。
 
-CDN SSL/TLSを**Full (strict)**に設定します。Origin側はドメイン名が一致する有効な証明書を443で提示する必要があります。CDN Origin CAを使う場合、証明書はCDN経由専用で、ブラウザが直接信頼する公開証明書ではありません。DNS-onlyに一時変更して直接閲覧する構成には使えません。証明書・秘密鍵は安全な経路でサーバに配置し、秘密鍵はrootだけが読めるようにします。
+DNSサービスを選ぶ場合は公式サイトで名前を登録してIPv4を指定します。DNSサービス更新tokenは秘密情報なので、文書・シェル履歴・公開リポジトリ・通常ログに残さず、安全なroot専用保管先を使います。固定IPなら定期的なDDNS更新は通常不要です。example.orgはPublic Suffix Listに載っているため、Let’s Encryptの発行上限は `<名前>.example.org` ごとに数えられ、他の利用者の発行とは合算されません。
+
+Caddy公式APT手順で導入します。パッケージはsystemdサービスとして起動されます。
 
 ```sh
-sudo install -d -m 700 /etc/nginx/tls
-# <ORIGIN_CERT_FILE> と <ORIGIN_KEY_FILE> は安全に転送した実ファイルへのパス。
-sudo install -o root -g root -m 644 <ORIGIN_CERT_FILE> /etc/nginx/tls/origin.crt
-sudo install -o root -g root -m 600 <ORIGIN_KEY_FILE> /etc/nginx/tls/origin.key
+sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https curl
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install caddy
 ```
 
-CDNのHTTP/HTTPSポート可否、証明書画面、DNS反映状態は設定時点で確認してください。料金・プラン・画面名は変わる可能性があります。Full (strict)を有効にする前にOrigin TLS検証ができる状態を作ります。公開サーバURLが決まっていない間は、Pages側接続先設定も未完成です。
+DNSが公開用ホスト名をVPSのIPに解決すること、外部から80/443へ到達できることを先に確かめます。`/etc/caddy/Caddyfile`を次のように設定し、ホスト名を実際の公開名に置換します。
 
-## 4. クエリを前段ログへ残さない nginx
+```caddyfile
+<PUBLIC_HOSTNAME> {
+    log {
+        output discard
+    }
 
-Ubuntuの既定サイトが有効な場合は無効化し、専用サイトだけを使います。nginxはインストール時に起動します。設定ファイルを書き込み、`nginx -t`が成功してから有効化・reloadしてください。
-
-招待 `?token=` は現仕様で継続します。nginxの通常access logは無効にし、nginx自身がリクエストURIを記録しない構成にします。アプリがURLやトークンをログに出さないこともテストしてください。nginxの error log を `crit` に抑えても、ログにURIが絶対に出ない保証ではありません。journald/nginx/アプリの出力を試験し、token値が記録されないことを確認します。
-
-```sh
-sudo tee /etc/nginx/sites-available/trpg-public >/dev/null <<'EOF'
-server {
-    listen 80;
-    server_name <PUBLIC_HOSTNAME>;
-    access_log off;
-    error_log /var/log/nginx/trpg-error.log crit;
-    return 301 https://$host$request_uri;
-}
-server {
-    listen 443 ssl;
-    server_name <PUBLIC_HOSTNAME>;
-    ssl_certificate     /etc/nginx/tls/origin.crt;
-    ssl_certificate_key /etc/nginx/tls/origin.key;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    access_log off;
-    error_log /var/log/nginx/trpg-error.log crit;
-    client_max_body_size 11m;
-    location / {
-        proxy_pass http://127.0.0.1:8787;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header x-real-ip $http_x_real_ip;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_read_timeout 3600s;
-        proxy_send_timeout 3600s;
-        proxy_buffering off;
+    reverse_proxy 127.0.0.1:8787 {
+        header_up X-Real-IP {remote_host}
     }
 }
-EOF
-sudo rm -f /etc/nginx/sites-enabled/default
-sudo ln -sfn /etc/nginx/sites-available/trpg-public /etc/nginx/sites-enabled/trpg-public
-sudo nginx -t
-sudo systemctl enable --now nginx
-sudo systemctl reload nginx
 ```
 
-先に`<PUBLIC_HOSTNAME>`を置換し、同名の既存symlink/siteがないか`ls -l /etc/nginx/sites-enabled/`で確認します。`client_max_body_size`はアプリ10MiBにHTTPヘッダー等の余裕を加えたnginx側上限であり、アプリの画像上限を変えるものではありません。`proxy_read_timeout`はnginxの設定値で、CDN側のWebSocketアイドル時間を示すものではありません。WebSocketは無通信で切断され得るため、アプリのheartbeat/reconnectを前提にし、対象環境で切断時の挙動を確かめてください。
+Caddyはホスト名を使ったサイトで自動HTTPSと証明書の取得・更新を行います。Caddyのreverse_proxyはWebSocket Upgradeを中継します。`header_up`でクライアントが送ったX-Real-IPを接続相手のremote_hostで上書きします。Nodeはloopbackのみで待ち受けるので、外部からNodeへ直接つないでこのヘッダを偽装できません。`CLIENT_IP_HEADER=x-real-ip`を設定してください。先頭値を採用するカンマ区切りヘッダを信頼せず、Caddyの上書きとloopback境界を維持します。
 
-nginx `access_log off`はnginxアクセスログを抑止しますが、CDN側の全内部ログ・Dashboardや他のCDN製品からqueryを消去する保証ではありません。Logpushを使う場合、`ClientRequestURI`（queryを含むURI）を選ばず、必要な場合はqueryを含まない`ClientRequestPath`を選択します。CDN内部の保存・閲覧範囲は公開資料では確定できません。CDN Logpush URIを手順に直接含めたり、CDNが完全に記録しないと約束したりしません。
+Caddyのアクセスログは`log`ディレクティブを設定したときに有効になるため、上記は明示的にdiscardします。Caddyの診断ログやsystemd journalは別経路です。アプリ側・OS・ホスティング事業者のログまで非記録とは約束できません。HTTPSへの自動リダイレクトもCaddyが処理します。
+
+```sh
+sudoedit /etc/caddy/Caddyfile
+sudo caddy validate --config /etc/caddy/Caddyfile
+sudo systemctl reload caddy
+sudo systemctl is-active caddy
+```
+
+秘密token入りの試験URLは記録・貼り付けしない専用端末から一度だけリクエストし、Caddy journal、`trpg-public` journal、OSのログに固有の試験tokenとqueryが残らないか確認します。Caddyのアクセスログをdiscardしても、エラー/診断ログやアプリ例外ログにURLが現れないことまでは設定だけで保証できません。検査後は試験用tokenを無効化し、発見したログを削除・保護してください。
+
+Let's Encryptの証明書発行には共有のレート制限があります。上限は登録ドメインごとに数えられます（判定はPublic Suffix Listによる）。設定を誤ったまま発行を繰り返すと上限に達するので、失敗したらCaddyログの発行エラーを確認し、原因を直してから再試行してください。
+
+DNSサービス名が利用できなくなった場合は別の名前へ移し、Caddyのサイト名・DNSを更新したうえで `scripts/build-pages.mjs` の `endpoint` を新しいHTTPS URLへ変更してPagesを再生成・再配布します。
+
+## 4. Node・Caddyの接続境界
+
+Nodeは`127.0.0.1:8787`だけで待ち受けます。Caddyのみが外部HTTP(S)を受け、Caddyfileで`X-Real-IP`を上書きします。Caddy設定変更時は必ずvalidateに成功してからreloadしてください。Caddy、systemd、アプリのログには秘密鍵・管理鍵・招待tokenを含めないよう点検します。
 
 ## 5. Node.js・systemd
 
@@ -378,7 +341,7 @@ JS'
 
 コマンドが非ゼロ終了、または表示値が検査条件と違う場合は公開を止めて原因を確認します。JSONには意図的に`adminKey`やprocess.envを含めていません。所有者が設定を意図的に変更する場合、この検査の期待値も承認した設定に合わせて明示的に更新し、公開前に解決値と資源影響を確認してください。設定変更自体を禁止するものではありません。
 
-CDNの接続元しかnginxに届かないFW設定を先に完成させてください。`CLIENT_IP_HEADER=x-real-ip`はその境界がある場合にのみ信頼します。nginxはCDN IP範囲からの接続で受けた`x-real-ip`をNodeへ転送します。FWが直接接続を許す状態では送信者が偽装でき、レート制限を迂回できます。
+Caddyfileの`header_up X-Real-IP {remote_host}`とNodeのloopback待受けが信頼境界です。`CLIENT_IP_HEADER=x-real-ip`はこの構成を維持する場合だけ設定してください。
 
 ```sh
 sudo tee /etc/systemd/system/trpg-public.service >/dev/null <<'EOF'
@@ -425,16 +388,16 @@ curl -i http://127.0.0.1:8787/
 curl -i https://<PUBLIC_HOSTNAME>/
 # TLS証明書検証とHTTPS応答を確認。-k/--insecureは使わない。
 curl -fsS https://<PUBLIC_HOSTNAME>/api/systems -o /dev/null -w '%{http_code}\n'
-sudo systemctl is-active trpg-public nginx
+sudo systemctl is-active trpg-public caddy
 sudo journalctl -u trpg-public --since '10 minutes ago' --no-pager
-sudo tail -n 100 /var/log/nginx/trpg-error.log
+sudo journalctl -u caddy --since '10 minutes ago' --no-pager
 ```
 
-期待値は`/`が404（クライアント非配信）、`/api/systems`が200、nginx/TLSが稼働。journal/error logにトークン、本文、管理鍵、URL queryがないか確認します。CDN Dashboard/Analytics/Eventsにqueryが一切ないとは保証できません。Logpushを構成するならqueryを含むURIフィールドを選ばないでください。
+期待値は`/`が404（クライアント非配信）、`/api/systems`が200、Caddy/TLSが稼働。Caddyおよびアプリのjournalにトークン、本文、管理鍵、URL queryがないか確認します。
 
 外部の別ネットワークから確認：`https://<PUBLIC_HOSTNAME>`で証明書検証が成功し、API応答、HTTPSへのHTTP redirect、WebSocket接続、ルーム作成・会話・WebP/JPEG画像アップロードが動くことを確認します。テストルームに本物の個人情報を入れないでください。公開前に、20部屋・画像合計1 GiBまで使ったときにVPS全体のメモリに余裕があることを確かめてください（負荷試験の手順は [`tools/load-public/README.md`](../tools/load-public/README.md)）。2GBで収まることを推測で断定せず、実測結果と閾値を記録してください。
 
-監視対象：`systemctl is-active trpg-public nginx`、CPU/RAM/swap/disk、journalの再起動・OOM、nginx 5xx、CDN TLS状態、Origin証明書期限。週次または変更時にCDN公式IPv4/IPv6一覧とFW許可範囲を照合します。CDN WebSocketの標準アイドル秒数は確認資料に具体値なし。HTTP proxy timeout数値をWebSocket寿命として流用せず、無通信時切断とheartbeat/reconnectは実環境で測ります。
+監視対象：`systemctl is-active trpg-public caddy`、CPU/RAM/swap/disk、journalの再起動・OOM、Caddy経由の5xx、Caddyの証明書取得・更新状態。
 
 ## 7. 更新とロールバック
 
@@ -453,7 +416,7 @@ sudo -u trpg git -C /srv/trpg/app fetch --all --tags
 sudo -u trpg git -C /srv/trpg/app checkout <RELEASE_COMMIT>
 sudo -u trpg npm --prefix /srv/trpg/app ci
 sudo systemctl restart trpg-public
-sudo systemctl is-active trpg-public nginx
+sudo systemctl is-active trpg-public caddy
 curl -fsS https://<PUBLIC_HOSTNAME>/api/systems -o /dev/null -w '%{http_code}\n'
 ```
 
@@ -464,11 +427,11 @@ curl -fsS https://<PUBLIC_HOSTNAME>/api/systems -o /dev/null -w '%{http_code}\n'
 sudo -u trpg git -C /srv/trpg/app checkout <PREVIOUS_COMMIT>
 sudo -u trpg npm --prefix /srv/trpg/app ci
 sudo systemctl restart trpg-public
-sudo systemctl is-active trpg-public nginx
+sudo systemctl is-active trpg-public caddy
 curl -fsS https://<PUBLIC_HOSTNAME>/api/systems -o /dev/null -w '%{http_code}\n'
 ```
 
-コード更新、`npm ci`の挙動、サービス稼働を確認してから公開再開を判断します。nginx設定を変更した場合は`sudo nginx -t`が成功するまでreloadせず、前の設定へ戻して検査・reloadします。DNS/TLS障害では、CDN Proxyを安易にDNS-onlyへ切り替えないでください（CDN IP限定FW・Origin CA構成では直アクセスできません）。復旧はVPS事業者コンソール、nginx設定、証明書、CDN Full(strict)を一つずつ確認します。
+コード更新、`npm ci`の挙動、サービス稼働を確認してから公開再開を判断します。Caddy設定を変更した場合は`sudo caddy validate --config /etc/caddy/Caddyfile`が成功するまでreloadせず、前の設定へ戻して検査・reloadします。DNS/TLS障害ではVPS事業者コンソール、DNS Aレコード、80/443のFW、Caddy journalを確認します。
 
 ## 8. GitHub公開・Pages・Actions（所有者が実施）
 
@@ -505,12 +468,14 @@ find dist/pages -maxdepth 2 -type f -print
 
 このコマンドは `dist/pages/` に `index.html`・`terms.html`・`privacy.html`・`contact.html` を生成します。GitHub Actions と Pages では、公開用リポジトリの成果物を確認してください。
 
-## 9. 参考・未検証事項
+## 9. 参考
 
-- アプリ環境変数・public既定値：`src/server/config.ts`、`src/server/main.ts`、`package.json`（Node >=22、`npm start`）。
-- CDNのIP range、WebSocket、HTTP接続制限、ログフィールドとLogpushの仕様は[CDN公式IP一覧](https://example.com/cdn-docs)、[IPv6](https://example.com/cdn-docs)、[WebSockets](https://example.com/cdn-docs)、[Connection limits](https://example.com/cdn-docs)、[HTTP Requests dataset](https://example.com/cdn-docs)を設定時に再確認します。
-- CDN Logpushで`ClientRequestPath`はqueryなし、`ClientRequestURI`はqueryを含みます。Logpush機能はCDN内部の全ログ・Dashboard・別製品の記録を無効にするものではありません。CDN内部の保存・閲覧範囲は保証できません。
-- CDN FreeのWebSocket無通信切断の具体的秒数・最大接続時間、通常proxyの個別timeoutは公式資料で確かめ、対象構成で接続を試してください。
-- 申込直前にVPS事業者の2GB通常更新価格（税込）・税・割引終了後条件と、選択可能なUbuntu LTSイメージを契約画面で確認してください。
-- 公開前に20部屋・最大画像負荷で測定し、RSS/システムメモリに安全域があることを記録してください。container-only測定はVPS全体の安全性の証明になりません。
-- 構築後にテスト用tokenでリクエストし、nginx/journal/CDN設定とquery露出箇所を確認・対処してください。CDN内部の記録有無は保証できないため、その制約を利用者に案内します。
+- [Caddy install (Debian/Ubuntu)](https://caddyserver.com/docs/install)：公式APTリポジトリと導入後のsystemdサービス。
+- [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)：ホスト名からの自動HTTPS、証明書取得・更新。
+- [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)：`{remote_host}`等のプレースホルダー、`header_up`による上書き、WebSocketトンネル。
+- [Caddy log directive](https://caddyserver.com/docs/caddyfile/directives/log)：アクセスログは設定時に有効化、`output discard`による破棄。
+- [DNSサービス update specification](https://example.com/dns-service)：更新はHTTPSを推奨し、tokenを要求。
+- [Let's Encrypt rate limits](https://letsencrypt.org/docs/rate-limits/)、[Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat)：登録ドメインの判定と発行制限。example.orgはこの一覧に載っています。
+- アプリ環境変数・public既定値：`src/server/config.ts`、`src/server/main.ts`、`package.json`。
+- 申込直前にVPS事業者の2GB通常更新価格・税・割引終了後条件と選択可能なUbuntu LTSを確認してください。
+- 公開前に実VPSで20部屋・最大画像負荷を測定し、VPS全体のメモリに安全域があることを確認してください。container-only測定はVPS全体の安全性の証拠になりません。

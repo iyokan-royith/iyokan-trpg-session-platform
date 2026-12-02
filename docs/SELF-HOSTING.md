@@ -57,7 +57,7 @@ PowerShell では先に `$env:SERVER_PROFILE='public'` を設定します。`ADM
 | `ROOM_MAX_LIFETIME_MS` | `0` (無制限) | `86400000` | 部屋の絶対存続時間。0 は無効 |
 | `ROOM_EXPIRY_WARNING_MS` | `1800000` | `1800000` | 強制終了前に警告する時間 |
 | `ADMIN_KEY` | 未設定 | 未設定 | 管理者削除キー。32 文字以上。未設定なら削除エンドポイントは無効 (404) |
-| `CLIENT_IP_HEADER` | 未設定 | 未設定 | 信頼するクライアント IP のヘッダー名。ヘッダーを上書きし、直接接続を遮断するプロキシの背後でのみ設定 |
+| `CLIENT_IP_HEADER` | 未設定 | 未設定 | 信頼するクライアント IP のヘッダー名。接続元ヘッダーを上書きし、Nodeへの直接接続を遮断したプロキシの背後でのみ設定（公開手順はCaddyのX-Real-IP上書きを使用） |
 | `RATE_LIMIT_ROOM_CREATE_MAX` | `0` | `10` | 期間あたりの部屋作成回数 |
 | `RATE_LIMIT_ROOM_CREATE_WINDOW_MS` | `3600000` | `3600000` | 部屋作成回数を数える期間 |
 | `RATE_LIMIT_WS_CONNECT_MAX` | `0` | `120` | 期間あたりの WebSocket 接続数 |
