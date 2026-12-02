@@ -169,7 +169,7 @@ sudo systemctl is-active caddy
 
 Let's Encryptの証明書発行には共有のレート制限があります。上限は登録ドメインごとに数えられます（判定はPublic Suffix Listによる）。設定を誤ったまま発行を繰り返すと上限に達するので、失敗したらCaddyログの発行エラーを確認し、原因を直してから再試行してください。
 
-無料のサブドメインが使えなくなった場合や独自ドメインへ移る場合は別の名前へ移し、Caddyのサイト名・DNSを更新したうえで `scripts/build-pages.mjs` の `endpoint` を新しいHTTPS URLへ変更してPagesを再生成・再配布します。
+無料のサブドメインが使えなくなった場合や独自ドメインへ移る場合は別の名前へ移し、Caddyのサイト名・DNSを更新したうえで、リポジトリ変数 `PAGES_API_URL` を新しいHTTPS URLへ変更してPagesを再生成・再配布します。
 
 ## 4. Node・Caddyの接続境界
 

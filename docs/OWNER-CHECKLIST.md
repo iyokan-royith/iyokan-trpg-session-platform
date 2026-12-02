@@ -11,7 +11,7 @@
 - [ ] **公開用履歴の最終監査**：内部IP・端末名・ローカルパス・鍵・token様文字列・メール等を全履歴で検索し、秘密がないことを確認。公開用ディレクトリ以外からpushしない。
 - [ ] **GitHubリポジトリを作成しpush**：公開先`iyokan-royith/iyokan-trpg-session-platform`。Web作成または[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)の`gh repo create`手順を所有者が実行。push後に公開URL、既定ブランチ、MITライセンス、履歴を確認。
 - [ ] **GitHub Pages有効化**：Settings → Pages → Build and deployment → Source を`GitHub Actions`に設定。Build jobはNode 26 LTSを使用し、`node scripts/build-pages.mjs`で静的規約ページを含む`dist/pages/`を作り、同ディレクトリだけをartifactとしてdeploy。[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)
-- [ ] **Pages接続先の設定**：公開サーバURLが確定したら、`scripts/build-pages.mjs`の`endpoint`を実URLに差し替えてcommitし、Pages成果物を再ビルドする。URL未確定の間は`.invalid`の仮置きを維持し、公開しない。[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)
+- [ ] **Pages接続先の設定**：Settings → Secrets and variables → Actions → Variables に、公開サーバのURL（`https://` のオリジン）を `PAGES_API_URL` として登録してから Pages のワークフローを実行する。未登録の間はワークフローが失敗し、Pagesは公開されない。[DEPLOY-PUBLIC.md §8](./DEPLOY-PUBLIC.md#8-github公開pagesactions所有者が実施)
 - [ ] **Actions確認**：CIとPages workflowが成功し、公開された静的クライアントと利用規約・免責・データ保持説明・連絡先をブラウザで確認。Actionsのartifact対象、ローカル静的配信、Pages上の公開物が`dist/pages/`で一致すること。Pagesは静的クライアント配布だけに使う。
 - [ ] **公開前の文書確認**：利用規約、免責、データ保持説明、連絡先、CLIENT-GUIDE、llms.txt、SELF-HOSTING、CHANGELOGが公開物に含まれることを確認。
 
