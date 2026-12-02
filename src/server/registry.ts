@@ -1,7 +1,7 @@
 /**
  * 部屋の管理（トークン・接続・画像・寿命）。ネットワーク（ws/http）には依存しない。
  * タイマーと送信は `Scheduler` / `Connection` として外から注入する
- * （別の実行環境 へ移すときは alarm と WebSocket をこの形に合わせて差し替える）。
+ * （別の実行環境へ移すときは、タイマーと WebSocket をこの形に合わせて差し替える）。
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Room, RoomError } from '../core/index.ts';
