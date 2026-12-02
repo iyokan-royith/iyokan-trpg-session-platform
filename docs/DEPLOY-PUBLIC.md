@@ -432,7 +432,7 @@ sudo tail -n 100 /var/log/nginx/trpg-error.log
 
 期待値は`/`が404（クライアント非配信）、`/api/systems`が200、nginx/TLSが稼働。journal/error logにトークン、本文、管理鍵、URL queryがないか確認します。CDN Dashboard/Analytics/Eventsにqueryが一切ないとは保証できません。Logpushを構成するならqueryを含むURIフィールドを選ばないでください。
 
-外部の別ネットワークから確認：`https://<PUBLIC_HOSTNAME>`で証明書検証が成功し、API応答、HTTPSへのHTTP redirect、WebSocket接続、ルーム作成・会話・WebP/JPEG画像アップロードが動くことを確認します。テストルームに本物の個人情報を入れないでください。公開前に、20部屋・画像合計1 GiBまで使ったときにVPS全体のメモリに余裕があることを確かめてください（負荷試験の再現手順は `tools/load-public/`）。2GBで収まることを推測で断定せず、実測結果と閾値を記録してください。
+外部の別ネットワークから確認：`https://<PUBLIC_HOSTNAME>`で証明書検証が成功し、API応答、HTTPSへのHTTP redirect、WebSocket接続、ルーム作成・会話・WebP/JPEG画像アップロードが動くことを確認します。テストルームに本物の個人情報を入れないでください。公開前に、20部屋・画像合計1 GiBまで使ったときにVPS全体のメモリに余裕があることを確かめてください（負荷試験の手順は [`tools/load-public/README.md`](../tools/load-public/README.md)）。2GBで収まることを推測で断定せず、実測結果と閾値を記録してください。
 
 監視対象：`systemctl is-active trpg-public nginx`、CPU/RAM/swap/disk、journalの再起動・OOM、nginx 5xx、CDN TLS状態、Origin証明書期限。週次または変更時にCDN公式IPv4/IPv6一覧とFW許可範囲を照合します。CDN WebSocketの標準アイドル秒数は確認資料に具体値なし。HTTP proxy timeout数値をWebSocket寿命として流用せず、無通信時切断とheartbeat/reconnectは実環境で測ります。
 

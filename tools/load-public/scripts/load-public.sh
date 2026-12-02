@@ -4,7 +4,7 @@ set -Eeuo pipefail
 PACKAGE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_ROOT="${LOAD_APP_ROOT:-$(cd "$PACKAGE_ROOT/../.." && pwd)}"
 if [[ ! -f "$APP_ROOT/package.json" || ! -d "$APP_ROOT/src/server" ]]; then echo "Expected repo root with package.json and src/server: $APP_ROOT" >&2; exit 2; fi
-RUN_ID="${LOAD_RUN_ID:-81d274e}"
+RUN_ID="${LOAD_RUN_ID:-$(date +%Y%m%d-%H%M%S)}"
 if [[ ! "$RUN_ID" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then echo "Invalid LOAD_RUN_ID" >&2; exit 2; fi
 MEASURE="${LOAD_MEASURE_DIR:-$PACKAGE_ROOT/measurements/run-${RUN_ID}}"
 IMAGE="trpg-load-public-${RUN_ID}:node26"
@@ -37,8 +37,8 @@ ADMIN_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
 printf '%s\n' "$(date --iso-8601=seconds)" > "$MEASURE/start-time.txt"
 {
   printf 'host_os='; uname -a
-  printf 'wsl_node='; node --version
-  printf 'wsl_npm='; npm --version
+  printf 'node='; node --version
+  printf 'npm='; npm --version
   printf 'docker='; docker version --format '{{.Client.Version}} / {{.Server.Version}}'
   printf 'host_meminfo='; awk '/MemTotal|MemAvailable/ {printf "%s=%s%s ", $1, $2, $3}' /proc/meminfo; printf '\n'
   printf 'requested_container_memory_bytes=%s; requested_container_memory_swap_bytes=%s\n' "$MEMORY_LIMIT_BYTES" "$MEMORY_SWAP_BYTES"

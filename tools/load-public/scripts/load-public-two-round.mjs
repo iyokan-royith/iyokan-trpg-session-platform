@@ -59,7 +59,7 @@ const sample = () => {
   appendFileSync(logFile, `${JSON.stringify({ ts: new Date().toISOString(), stage, round: currentRound, rssBytes: mem.rss, heapUsedBytes: mem.heapUsed, externalBytes: mem.external, arrayBuffersBytes: mem.arrayBuffers, uploadedBytes, uploadedImages, roundUploadedBytes, roundUploadedImages, maxRssBytes: maxRss, wsErrors })}\n`);
 };
 const timer = setInterval(sample, 500);
-function idPayload(round, index) { return Buffer.from(`trpg-load-public-81d274e-r${round}-${index.toString().padStart(6, '0')}`); }
+function idPayload(round, index) { return Buffer.from(`trpg-load-public-r${round}-${index.toString().padStart(6, '0')}`); }
 async function* jpegBody(size, round, index, base) {
   if (base.length < 4 || base[0] !== 0xff || base[1] !== 0xd8 || base.at(-2) !== 0xff || base.at(-1) !== 0xd9) throw new Error('base asset is not a JPEG');
   const prefix = base.subarray(0, base.length - 2);
