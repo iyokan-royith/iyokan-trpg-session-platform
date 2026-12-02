@@ -24,7 +24,7 @@
 - チャットの送信中に次の入力が消えることがある問題と、マップの駒を矢印キーで動かしたときの表示の問題を直しました。
 
 ### 画面の配布（GitHub Pages）
-- `node scripts/build-pages.mjs` が `dist/pages/` に、付属の画面の複製（`index.html`）と `terms.html`・`privacy.html`・`contact.html` を出力します。複製した画面だけ、既定の接続先 `DEFAULT_SERVER` を公開 API の URL に置き換えます。Pages 自身のアドレスは API として扱いません。公開 API の URL は `scripts/build-pages.mjs` の `endpoint` で設定します。初期値は接続できない仮の URL なので、Pages で公開する前に実際の API の URL に書き換えて生成し直してください。接続先は画面の入力欄や `?server=` でも指定でき、保存済みの値より `?server=` が優先されます。
+- `node scripts/build-pages.mjs` が `dist/pages/` に、付属の画面の複製（`index.html`）と `terms.html`・`privacy.html`・`contact.html` を出力します。複製した画面だけ、既定の接続先 `DEFAULT_SERVER` を公開 API の URL に置き換えます。Pages 自身のアドレスは API として扱いません。公開 API の URL は環境変数 `PAGES_API_URL`（`https://` のオリジン）で渡します。GitHub Actions ではリポジトリ変数 `PAGES_API_URL` を使い、未登録なら生成を止めます。接続先は画面の入力欄や `?server=` でも指定でき、保存済みの値より `?server=` が優先されます。
 - 規約類のページを追加しました: `docs/terms.html`（利用規約・免責）、`docs/privacy.html`（サーバに何が残るか）、`docs/contact.html`（連絡先）。
 
 ### 配備と CI

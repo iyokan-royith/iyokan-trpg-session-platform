@@ -464,7 +464,11 @@ test -d dist/pages
 find dist/pages -maxdepth 2 -type f -print
 ```
 
-公開APIの既定URLは `scripts/build-pages.mjs` の `endpoint` 1か所で設定します。未定の間は `.invalid` の仮置きとし、公開前に実URLへ置き換えて再ビルドしてください。Pages生成物では `DEFAULT_SERVER` 宣言全体を置き換え、Pages自身のoriginをAPIとして扱いません。入力欄・`?server=`による接続先指定は引き続き利用できます。
+公開APIの既定URLは環境変数 `PAGES_API_URL` で渡します。値は `https://` で始まるオリジンだけ（パスなし）です。GitHub Actions では、リポジトリの Settings → Secrets and variables → Actions → Variables に `PAGES_API_URL` を登録します。未登録のときワークフローは失敗します。手元で `PAGES_API_URL` を付けずに生成すると、接続できない仮のURLが入ります。Pages生成物では `DEFAULT_SERVER` 宣言全体を置き換え、Pages自身のoriginをAPIとして扱いません。入力欄・`?server=`による接続先指定は引き続き利用できます。
+
+```sh
+PAGES_API_URL=https://api.example.com node scripts/build-pages.mjs
+```
 
 このコマンドは `dist/pages/` に `index.html`・`terms.html`・`privacy.html`・`contact.html` を生成します。GitHub Actions と Pages では、公開用リポジトリの成果物を確認してください。
 
