@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "trpg-session-platform API",
-    "version": "0.1.0",
-    "description": "spec のバージョン 0.1.0。0.x の間（公開ベータ）は破壊的変更があり得る。変更点は CHANGELOG.md。\n生成物（src/protocol から scripts/gen-spec.ts で生成。手で編集しない）。\n秘匿性は無い: メッセージの secret / to はフラグであり、サーバは全員（観戦者含む）に配る。隠すのは UI の責任。\nWebSocket（GET /api/rooms/{roomId}/ws?token=）のメッセージは spec/events.json を参照。"
+    "version": "1.0.0-beta.20261202",
+    "description": "spec のバージョン 1.0.0-beta.20261202。互換性が壊れる変更ではメジャーバージョンを上げる。変更点は CHANGELOG.md。\n生成物（src/protocol から scripts/gen-spec.ts で生成。手で編集しない）。\n秘匿性は無い: メッセージの secret / to はフラグであり、サーバは全員（観戦者含む）に配る。隠すのは UI の責任。\nWebSocket（GET /api/rooms/{roomId}/ws?token=）のメッセージは spec/events.json を参照。"
   },
   "paths": {
     "/api/rooms": {

@@ -13,10 +13,10 @@ export const ROOM_STATE_LIMITS = { characters: 500, pieces: 500, panels: 500, ta
 
 /**
  * spec（spec/openapi.json の info.version と spec/events.json の version）の版。定義はここ 1 か所。
- * ベータの間（0.x）は破壊的変更があり得る。変更点は CHANGELOG.md に書く。
+ * SemVer。互換性が壊れる変更ではメジャーバージョンを上げる（ベータ中は 1.0.0-beta.YYYYMMDD）。変更点は CHANGELOG.md に書く。
  * PROTOCOL_VERSION（状態のデータ形式の版。RoomState.version）とは別物。
  */
-export const SPEC_VERSION = '0.1.0';
+export const SPEC_VERSION = '1.0.0-beta.20261202';
 
 export const Id = z.string().min(1).max(100).meta({ id: 'Id' });
 export const Sha256 = z

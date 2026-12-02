@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 — 2026-11-27
+## 1.0.0-beta.20261202 — 2026-12-02
 
 公開ベータの最初の版です。以下のサーバの上限や寿命の数値は、各設定の既定値です。多くは環境変数で変更できますが、プロトコルで決まっている上限は超えられません。変更できる項目は `docs/SELF-HOSTING.md` にあります。
 
@@ -40,7 +40,7 @@
 ### 互換性
 - Node.js 22 で `import { DynamicLoader } from 'bcdice'` が失敗する問題を、default import を使う形に変えて直しました（`src/server/bcdice.ts`）。
 
-## spec の変更（0.1.0）
+## spec の変更（1.0.0-beta.20261202）
 
 spec の定義は `src/protocol/` にあり、`spec/openapi.json`・`spec/events.json` はそこから生成します。バージョンは `src/protocol/schemas.ts` の `SPEC_VERSION`、WebSocket の `protocolVersion` は 1 です。
 
@@ -70,4 +70,4 @@ spec の定義は `src/protocol/` にあり、`spec/openapi.json`・`spec/events
 
 ---
 
-> 0.x の間は、互換性を保たない変更が入ることがあります。
+> バージョンは SemVer です。互換性が壊れる変更ではメジャーバージョンを上げます。ベータの間は `1.0.0-beta.YYYYMMDD` の形で版を出します。

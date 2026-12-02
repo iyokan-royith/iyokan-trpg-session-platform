@@ -126,7 +126,7 @@ function buildOpenApiRaw(): Json {
       title: 'trpg-session-platform API',
       version: SPEC_VERSION,
       description:
-        `spec のバージョン ${SPEC_VERSION}。0.x の間（公開ベータ）は破壊的変更があり得る。変更点は CHANGELOG.md。\n` +
+        `spec のバージョン ${SPEC_VERSION}。互換性が壊れる変更ではメジャーバージョンを上げる。変更点は CHANGELOG.md。\n` +
         '生成物（src/protocol から scripts/gen-spec.ts で生成。手で編集しない）。\n' +
         '秘匿性は無い: メッセージの secret / to はフラグであり、サーバは全員（観戦者含む）に配る。隠すのは UI の責任。\n' +
         'WebSocket（GET /api/rooms/{roomId}/ws?token=）のメッセージは spec/events.json を参照。',
@@ -151,7 +151,7 @@ export function buildEvents(): Json {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     title: 'trpg-session-platform WebSocket messages',
     description:
-      `生成物（手で編集しない）。spec バージョン ${SPEC_VERSION}（0.x の間は破壊的変更があり得る）。接続: GET /api/rooms/{roomId}/ws?token=<token>。` +
+      `生成物（手で編集しない）。spec バージョン ${SPEC_VERSION}（互換性が壊れる変更ではメジャーバージョンを上げる）。接続: GET /api/rooms/{roomId}/ws?token=<token>。` +
       '接続直後に snapshot、以降は event（seq 連番）と reply（reqId 対応）。秘匿性は無い（secret/to は全員に配られるフラグ）。',
     version: SPEC_VERSION,
     protocolVersion: PROTOCOL_VERSION,

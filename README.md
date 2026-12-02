@@ -59,5 +59,5 @@ npm start
 
 MIT
 
-> 注: spec 0.1.0。0.x の間は破壊的変更があり得ます。
+> 注: spec 1.0.0-beta.20261202（公開ベータ）。互換性が壊れる変更ではメジャーバージョンを上げます。
 > 試用の公開サーバは無保証で、予告なく停止・変更・削除されます。利用条件は [`docs/terms.html`](docs/terms.html)、サーバに残るデータは [`docs/privacy.html`](docs/privacy.html)、連絡先は [`docs/contact.html`](docs/contact.html) を参照してください。

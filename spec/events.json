@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "trpg-session-platform WebSocket messages",
-  "description": "生成物（手で編集しない）。spec バージョン 0.1.0（0.x の間は破壊的変更があり得る）。接続: GET /api/rooms/{roomId}/ws?token=<token>。接続直後に snapshot、以降は event（seq 連番）と reply（reqId 対応）。秘匿性は無い（secret/to は全員に配られるフラグ）。",
-  "version": "0.1.0",
+  "description": "生成物（手で編集しない）。spec バージョン 1.0.0-beta.20261202（互換性が壊れる変更ではメジャーバージョンを上げる）。接続: GET /api/rooms/{roomId}/ws?token=<token>。接続直後に snapshot、以降は event（seq 連番）と reply（reqId 対応）。秘匿性は無い（secret/to は全員に配られるフラグ）。",
+  "version": "1.0.0-beta.20261202",
   "protocolVersion": 1,
   "clientMessage": {
     "$ref": "#/$defs/ClientMessage"

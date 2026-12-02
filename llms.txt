@@ -1,6 +1,6 @@
 # TRPG Session Platform — AI entry point
 
-API version 0.1.0 (WebSocket protocol 1). Do not assume a deployment hostname; the server address is supplied by whoever runs it. Start with [Client implementation guide](docs/CLIENT-GUIDE.md) for authentication, roles, REST/WS lifecycle, privacy limits, backups, images, expiry, rate limits and error handling.
+API version 1.0.0-beta.20261202 (WebSocket protocol 1). Breaking API changes raise the major version. Do not assume a deployment hostname; the server address is supplied by whoever runs it. Start with [Client implementation guide](docs/CLIENT-GUIDE.md) for authentication, roles, REST/WS lifecycle, privacy limits, backups, images, expiry, rate limits and error handling.
 
 - [OpenAPI REST specification](spec/openapi.json) — endpoints, request/response schemas, roles and status codes.
 - [WebSocket event and command specification](spec/events.json) — client commands, server events, snapshots, replies and JSON schemas.
