@@ -1,14 +1,14 @@
-# 独立クライアント実装ガイド（spec 0.1.0）
+# クライアント実装ガイド（spec 0.1.0）
 
-この文書は固定版 `spec/openapi.json`・`spec/events.json` を根拠に、REST/WS クライアントを実装するための実務ガイドです。仕様の規範的な型・制約は必ず各 JSON を優先してください。API の公開サーバ URL は未定です。配信先やサーバ URL を決め打ちしないでください。
+この文書は `spec/openapi.json`・`spec/events.json` に従ってREST/WSクライアントを実装する開発者向けの手引きです。仕様の規範的な型・制約は各JSONを参照してください。接続先は利用環境に合わせて設定し、特定のサーバURLを決め打ちしないでください。
 
 ## 1. プロトコルの前提と安全境界
 
 - OpenAPI / events のバージョンは **0.1.0**、WebSocket `protocolVersion` は **1**。0.x は破壊的変更があり得ます。生成物を手編集せず、バージョン差を検査してください。
 - 部屋状態の基準となるデータはサーバのメモリ上にあります。プロセス終了・部屋破棄で失われ得ます。クライアント側控えは別途実装が必要です。
 - アカウント認証ではなく、部屋作成時の招待 bearer token が権限です。`gm` / `pl` / `spectator` の各トークンは別物です。作成応答に3つ全てが返るので秘密として扱い、URL・ログ・分析イベント・エラー報告に露出させないでください。
-- Authorization bearerで認証します。HTTP GETは `?token=` でも認証できます（OpenAPI説明はOBS・imgタグ向けですが、固定版 `src/server/http.ts` はGET /stateを含む全GETで許可しています）。WebSocketは必須クエリ `token`。トークン入りURLはアクセスログや履歴に残り得ます。
-- 管理削除の `ADMIN_KEY` は部屋トークンと別種の運営秘密鍵です。`DELETE /api/admin/rooms/{roomId}` のみ `Authorization: Bearer ADMIN_KEYの値` を受け付け、クエリtokenは使いません。管理鍵は一般利用者クライアントへ配布せず、環境変数で運営者だけが保持します。
+- Authorization bearerで認証します。HTTP GETは `?token=` でも認証できます（OpenAPIではOBS・imgタグ向けに説明されていますが、GET全般で許可されます）。WebSocketは必須クエリ `token`。トークン入りURLはアクセスログや履歴に残り得ます。
+- 管理削除の `ADMIN_KEY` は部屋トークンと別種の運営秘密鍵です。`DELETE /api/admin/rooms/{roomId}` のみ `Authorization: Bearer ***` を受け付け、クエリtokenは使いません。管理鍵は一般利用者クライアントへ配布せず、環境変数で運営者だけが保持します。
 - `secret` と `to` は**通信上の秘匿機能ではありません**。イベント本文を含む全メッセージが観戦者を含む全接続へ配布されます。暗号化・ACL・改ざん防止ではありません。UIでの配慮として、秘話は発言者本人と指定宛先だけ表示（GM特例なし）、シークレットは発言者とGMだけ詳細表示し他者には「シークレットダイス」とマスクします。秘話と secret の両方なら秘話規則を先に適用します。クライアントがこの表示規則を実装しない限り漏えいします。
 - 観戦は読み取り専用として扱います。OpenAPI の `x-roles` があるREST操作と events の説明が根拠です。未定義の権限を類推で拡張しないでください。
 
@@ -52,29 +52,29 @@ HTTP応答コードは各OpenAPI operationの `responses` が基準です。GET 
 
 ## 4. REST/WS payload の読み方
 
-全項目対応表は製品ルート配置を想定した `docs/client-guide-coverage.json` にあります。specの規範的な型・制約はOpenAPI/events JSONを参照してください。
+全項目対応表は `docs/client-guide-coverage.json` にあります。specの規範的な型・制約はOpenAPI/events JSONを参照してください。
 
 - `RoomState` version=1: room,map,characters,pieces,panels,tabs,messages,images。参加者・トークンは含みません。tabsは最低1件。
 - `MapState`: width/heightは正数のマス数、x/y/サイズはマス単位。backgroundはズーム・パン非追従で表示領域全体、foregroundは盤面上でグリッド/駒の下。foregroundFitはcontain/cover、anchorは中央/上下左右/四隅の9値。gridSizeは正数だが保存専用、描画に使わない。古いforegroundRectは廃止（PUT/snapshotでは無視、map.updateではBAD_REQUEST）。
 - `Piece`: 必須characterId。キャラと駒は1対1、存在しないキャラNOT_FOUND、重複CONFLICT、キャラ削除で駒も削除。label/image省略時の標準表示はキャラ名/画像（なければ名前の頭文字）。座標は盤面外も可。
 - 画像の許可形式はREST schema上5種ですが、`src/server/config.ts` の既定値はprofile依存です。`selfhost` は20 MiB/枚、200 MiB/部屋、総量・部屋数無制限、PNG/JPEG/GIF/WebP/SVG、内容検査false。`public` は10 MiB/枚、100 MiB/部屋、総量1 GiB、最大20部屋、WebP/JPEGのみ、先頭バイト検査true。これらは実装config値であり、API spec単独の保証事項とは区別してください。
-- serverの寿命は概要/WS snapshotの`expiresAt`と`room.expiring`で伝えます。イベントは全接続へ終了時刻(epoch ms)を通知し、その時刻に4410 expiredで終了します。状態に保存されません。新規参加者はsnapshot/GET summaryで確認します。
+- 終了時刻のある部屋（最大寿命が設定されたサーバ）では、概要/WS snapshotの`expiresAt`と`room.expiring`で終了時刻を伝えます。イベントは全接続へ終了時刻(epoch ms)を通知し、その時刻に4410 expiredで終了します。状態に保存されません。新規参加者はsnapshot/GET summaryで確認します。
 
-### 控え（standalone形式でありAPI仕様ではない）
+### 控え（クライアント固有形式でありAPI仕様ではない）
 
-独立クライアント用JSON控え v2 は `{format:"trpg-standalone-backup",version:2,exportedAt,state,images:{[sha256]:{mime,data}}}`。dataはbase64画像バイト、招待tokenは含めません。読み込み時に全画像hashを照合（Web Crypto利用不可なら検査を省略する実装のため、完全性保証とは言えません）。保存媒体・頻度・IndexedDB構造は製品独自で、相互運用を要すればJSONファイルを使います。復元順は新部屋作成→全画像POST→PUT /state。途中失敗では部屋が残り得るので明示します。
+クライアント固有のJSON控え v2 は `{format:"trpg-standalone-backup",version:2,exportedAt,state,images:{[sha256]:{mime,data}}}`。dataはbase64画像バイト、招待tokenは含めません。読み込み時に全画像hashを照合（Web Crypto利用不可なら検査を省略する実装のため、完全性保証とは言えません）。保存媒体・頻度・IndexedDB構造は製品独自で、相互運用を要すればJSONファイルを使います。復元順は新部屋作成→全画像POST→PUT /state。途中失敗では部屋が残り得るので明示します。
 
 旧version 1およびformatなし形式をversion 2へ移行: 旧background（盤面画像）→foreground（contain/centerではなく旧見た目優先のcover/center）、旧foreground→background、foregroundRect破棄。キャラなし/不正キャラの駒は位置・大きさ・z・locked・画像・labelを引き継ぐパネルへ。重複キャラ駒は最大zの1個を残し、同zなら配列先頭を残して残りをパネル化。古い部屋/参加者idは新規部屋へ付け替えません。復元した秘話の宛先・authorIdは旧参加者を指すため誰にも表示されず、自分の過去発言判定も変わります。シークレットのGM判定は維持。
 
 ## 5. 画像・レート制限・寿命
 
-固定specのupload MIMEは5種（上記）。サーバ実装が保持するのはメモリ上のみ。specの`413`/`415`が示す以外のサイズ値を推定しないこと。`ImageMeta.size`はバイト数。`Sha256`は小文字hex64文字。GET画像はhashが変わらない前提のimmutable cache。実装上のprofile別サイズ上限・metadata件数上限・並列upload数は [`SELF-HOSTING.md`](./SELF-HOSTING.md) を参照してください。これらはspec単独が保証する値とは区別します。
+specで規定されるupload MIMEは5種（上記）。サーバ実装が保持するのはメモリ上のみ。specの`413`/`415`が示す以外のサイズ値を推定しないこと。`ImageMeta.size`はバイト数。`Sha256`は小文字hex64文字。GET画像はhashが変わらない前提のimmutable cache。実装上のprofile別サイズ上限・metadata件数上限・並列upload数は [`SELF-HOSTING.md`](./SELF-HOSTING.md) を参照してください。これらはspec単独が保証する値とは区別します。
 
-部屋作成・画像アップロード・WS接続にはIPごとの429 `RATE_LIMITED` と `Retry-After`（秒）があります。回数はOpenAPIに固定されず、固定版実装の `selfhost` profileでは3種類とも無効、`public` profileでは作成10/時、WS120/10分、画像120/10分/IPです（`src/server/config.ts`）。上書き可能な環境変数やproxy IP header設定に注意してください。
+部屋作成・画像アップロード・WS接続にはIPごとの429 `RATE_LIMITED` と `Retry-After`（秒）があります。回数はOpenAPIに固定されず、`selfhost` profileでは3種類とも無効、`public` profileでは作成10/時、WS120/10分、画像120/10分/IPです（設定値は `src/server/config.ts`）。上書き可能な環境変数やproxy IP header設定に注意してください。
 
 WebSocketの接続頻度（IP単位429）とは別に、各接続の受信message頻度も制限されます（public 30/秒・burst60、selfhostは無効）。画像metadata件数は1000/部屋・20000全体、upload bodyの同時読込は8/process・2/IPで、画像byte上限とは別です。容量判定/予約がrequest body読込前に行われるため、すでに保存された同一hashの再送も容量不足時にはbody受信前に `STORAGE_FULL` で拒否され得ます。
 
-寿命予告イベントと削除の詳細は上記WS節に記載。アイドルTTLや公開サーバURLは固定版specから確定できないため、値を決め打ちしないでください。
+寿命予告イベントと削除の詳細は上記WS節に記載。アイドルTTLや公開サーバURLはspecで規定されていないため、値を決め打ちしないでください。
 
 ## 6. エラー処理
 
@@ -85,8 +85,8 @@ ErrorCode enum（全13）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUN
 - 403 FORBIDDEN: ロール権限なし。
 - 404 NOT_FOUND: 部屋/対象なし、または管理鍵機能無効時の隠蔽。
 - 409 CONFLICT: 状態競合（例: 同キャラへの2個目の駒）。
-- 413 PAYLOAD_TOO_LARGE: upload byte limit or other payload size exceeded; per-profile byte values are in `docs/SELF-HOSTING.md` and are implementation settings, not numeric guarantees in the protocol spec.
-- 413 STATE_LIMIT: room-state/collection limit, including room image metadata count; WS participant-history exhaustion is returned as a `STATE_LIMIT` reply before close 4429.
+- 413 PAYLOAD_TOO_LARGE: アップロードのbyte limitまたは他のpayload size超過。profileごとのbyte値は `docs/SELF-HOSTING.md` にあり、protocol specの数値保証ではなく実装設定です。
+- 413 STATE_LIMIT: room-state/collection limit（部屋の画像metadata件数を含む）。WSの参加者履歴上限はclose 4429の前に `STATE_LIMIT` replyとして返されます。
 - 415 UNSUPPORTED_IMAGE: 対応外形式。
 - 429 RATE_LIMITED: Retry-Afterを待って再試行（同時upload上限時は `Retry-After: 1`）。
 - 503 `SERVER_FULL`: 部屋数上限。`STORAGE_FULL`: サーバ全体の画像bytesまたは画像metadata件数上限。自動再試行の頻度を抑える。
@@ -103,7 +103,7 @@ ErrorCode enum（全13）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUN
 7. versioned backup移行、画像先行再アップロード、参加者ID不一致の注意を実装。
 8. protocol型・制約はOpenAPI/eventsに従い、設定可能な資源上限とprofile defaultsは `src/server/config.ts` および `docs/SELF-HOSTING.md` を参照。specだけからruntime値を推測しない。
 
-## 8. サンプルの検証状態
+## 8. 部屋作成リクエスト例
 
 部屋を作成するリクエストの例です。`system` には `GET /api/systems` が返すシステムIDを指定してください。
 
@@ -114,20 +114,19 @@ Content-Type: application/json
 {"name":"卓","system":"<GET /api/systems の実在id>"}
 ```
 
-実レスポンスにあるroomIdと対応するトークンを安全に取得し、GETやWSへ渡してください。systemの具体値・公開サーバURLを創作していません。
+応答のroomIdと対応するトークンを安全に取得し、GETやWSへ渡してください。
 
-## 9. 不明点・公開版との差分
+## 9. spec が決めていない挙動
 
-- OpenAPIではGET query tokenの用途を「OBS・imgタグ用」と説明していますが、固定版実装ではGET全般で許可されています。クライアントはAuthorization bearerを優先し、query tokenを使う場合はURLがアクセスログや履歴に残り得る点に注意してください。
-- `CreateRoomRequest` schemaのrequiredが空でname/systemとも任意。一方、利用者が選択する標準クライアントの入力規則は別途存在します。省略時の既定値は推測しないでください。
-- `hello`成功後に`participant.updated`が必ず配られる保証、patch配列のマージ規則、タブ削除時の発言扱い、`participant.left`の意味などは固定specで不足します。G番号対応表に記録し、期待実装をspecと混同しないでください。
-- 連絡先メールは要求しない。公開サーバURLは未定のまま。
+- OpenAPIではGET query tokenの用途を「OBS・imgタグ用」と説明していますが、GET全般で許可されています。クライアントはAuthorization bearerを優先し、query tokenを使う場合はURLがアクセスログや履歴に残り得る点に注意してください。
+- `CreateRoomRequest` schemaではnameとsystemは任意です。付属の画面（`clients/standalone/index.html`）には別の入力規則があります。省略時の既定値は推測しないでください。
+- `hello`成功後に`participant.updated`が必ず配られる保証、patch配列のマージ規則、タブ削除時の発言扱い、`participant.left`の意味などはspecで不足しています。以下のG1〜G36は、spec が決めていないため自分のクライアントで扱いを決める必要がある点です。付属の画面での扱いを添えた項目は一つの実装例であり、spec の規定ではありません。
 
 
-### spec に無い規則（G1–G36）
+### 自分のクライアントで決める点（G1–G36）
 
 - **G1** — 秘話・シークレットダイスを誰に見せるかの規則が spec に無い。spec は「秘匿性は無い（secret/to は全員に配られるフラグ）」としか書かず、UI がどう隠すかは決めていない（GM の扱いなど）。
-- **G2** — シークレットダイスの「公開」操作が無い。同梱 UI にも無い。spec にコマンド・イベントが無いので実現できない。
+- **G2** — シークレットダイスの「公開」操作が無い。付属の画面にも無い。spec にコマンド・イベントが無いので実現できない。
 - **G3** — `DiceResult.secret` の意味が spec に書かれていない（`ChatMessage.secret` との関係）。
 - **G4** — ロールごとの権限表が spec に無い（tab.*・map.update・PUT /state が GM 専用であることは description に断片的にしか無い。`room.update` は「GM のみ」とある）。
 - **G5** — `tab.remove` でそのタブの発言も消えるか、最後の 1 枚の削除が拒否される（CONFLICT）ことが spec に書かれていない。
@@ -153,7 +152,7 @@ Content-Type: application/json
 - **G25** — `foregroundRect` と `Rect` は廃止。`background` は盤面より後ろの画面全体の画像、`foreground` は盤面（width × height マス）の画像。前景は `foregroundFit`（`contain` / `cover`。省略時 contain）と `foregroundAnchor`（`center` / `top` / `bottom` / `left` / `right` / 四隅。省略時 center）で縦横比を保って当てはめる。古い入力の `foregroundRect` は `PUT /state`・snapshot では無視、`map.update` の patch では `BAD_REQUEST`。
 - **G26** — 駒の絵と名前の決め方（`piece.image` と `character.image`、`piece.label` と `character.name` の優先）。駒は必ずキャラに紐づく（`characterId` 必須）。spec の `Piece` の `image`・`label` の説明では、省略時にキャラの画像／名前で描くことを標準的な表示としている。優先順位の細部〔画像が無ければ頭文字を色の地に、名前は label → キャラ名〕は規則として書かれていない。
 - **G27** — 駒に出すバー（HP など）がどのステータスかが spec に無い。
-- **G28** — 移動の規則（範囲外への扱い、吸着の有無、ドラッグ中の送信頻度、矢印 1 回の距離）が spec に無い。サーバの座標は有限の数なら負値・盤面外も受理する（src の schema を親が確認。spec 上は `number`）。
+- **G28** — 移動の規則（範囲外への扱い、吸着の有無、ドラッグ中の送信頻度、矢印 1 回の距離）が spec に無い。サーバの座標は有限の数なら負値・盤面外も受理する（spec 上は `number`）。
 - **G29** — 駒・パネル・マップのロール別権限と `locked` の意味が spec に無い。
 - **G30** — `z` の意味（大きいほど前面か、駒とパネルで共通か、重複・負数・小数の扱い）が spec に無い。`PieceInput` の「z 省略時は最前面」の「最前面」が、駒とパネルを通した順かも不明。
 - **G31** — 画像の大きさ上限・使える形式の確認方法が spec に数値で無い（413 のレスポンスがあるだけ。許可する Content-Type は 5 種と読み取れる）。
@@ -163,7 +162,7 @@ Content-Type: application/json
 - **G35** — 読み取り専用の観戦者でも WS 接続すると「参加者」になり、全員の参加者一覧に出る（spec に「見えない接続」が無い）。OBS 表示も `name=OBS` の観戦者として一覧に出る。再読み込みごとに増えるのを避けるため pid を sessionStorage に持つが、OBS のブラウザソースを作り直せば別の参加者になる。
 - **G36** — 復元した state の `messages[].authorId` / `to` が指す参加者 id は、新しい部屋では存在しない（参加者 id は部屋ごとに作られ、state に参加者は含まれない）。復元した部屋では、過去の秘話は誰にも見えず（宛先 id が一致しない）、自分の過去発言も「自分のもの」とは判定されない。シークレットは GM にだけ見える（GM の役割で判定するので変わらない）。`PUT /state` が大きすぎるときの上限（413 のレスポンスはあるが数値が無い）も不明。
 
-## 11. Public/selfhost profile 実設定
+## 11. Public/selfhost profile の実装設定
 
 | 設定 | selfhost既定 | public既定 |
 |---|---:|---:|
@@ -190,7 +189,7 @@ Content-Type: application/json
 | 画像metadata件数（room / total） | 1000 / 20000 | 1000 / 20000 |
 | upload同時body read（process / IP） | 8 / 2 | 8 / 2 |
 
-固定版 `src/server/config.ts` `PROFILE_DEFAULTS` の値。profileは `SERVER_PROFILE=selfhost|public`（既定selfhost）。個別環境変数で上書き可能。追加既定: `PORT=8787`、`HOST=0.0.0.0`、WSメッセージ上限1 MiB、JSON body上限16 MiB（`PUT /state`用）、終了予告30分。publicではSVG許可と内容検査無効化を拒否。管理鍵は任意だが、設定時は32文字以上。未設定なら管理削除は404で無効。`CLIENT_IP_HEADER`未設定でproxy下に置くと、全接続が同一IP扱いとなる警告があります。詳細な環境変数名とHTTP statusは `docs/SELF-HOSTING.md` を参照してください。
+`src/server/config.ts` の `PROFILE_DEFAULTS` による値です。profileは `SERVER_PROFILE=selfhost|public`（既定selfhost）。個別環境変数で上書き可能。追加既定: `PORT=8787`、`HOST=0.0.0.0`、WSメッセージ上限1 MiB、JSON body上限16 MiB（`PUT /state`用）、終了予告30分。publicではSVG許可と内容検査無効化を拒否。管理鍵は任意ですが、設定時は32文字以上です。未設定なら管理削除は404で無効です。`CLIENT_IP_HEADER`未設定でproxy下に置くと、全接続が同一IP扱いとなる警告があります。詳細な環境変数名とHTTP statusは `docs/SELF-HOSTING.md` を参照してください。
 
 ## 12. query token の仕様対実装差
 
@@ -198,9 +197,9 @@ Content-Type: application/json
 
 ## 13. schema field coverage の範囲
 
-`coverage.json` は統合後 `docs/client-guide-coverage.json` として配置する対応表です。全schemaのproperty名、必須/任意、JSON型、enum/const、spec宣言済みの長さ・数値・配列・pattern制約を採取する機械索引です。各field用途を散文で個別に説明したものではありません。descriptionが無い項目の意味・マージ規則は創作せず、specを基準にしてください。
+`docs/client-guide-coverage.json` は全schemaのproperty名、必須/任意、JSON型、enum/const、spec宣言済みの長さ・数値・配列・pattern制約をまとめた機械索引です。各field用途を散文で個別に説明したものではありません。descriptionが無い項目の意味・マージ規則は創作せず、specを基準にしてください。
 
-## 14. 機械網羅インベントリ（固定版項目名）
+## 14. 機械網羅インベントリ
 
 各要素の定義・制約は元specが基準です。次の名称は対応表用インベントリ。
 
@@ -321,9 +320,9 @@ Content-Type: application/json
 - room.expiring
 
 
-## 10. 全schemaフィールド辞書（固定版）
+## 10. 全schemaフィールド辞書
 
-各行はschemaのpropertiesを機械抽出したフィールド単位の説明。必須/任意は当該schemaのrequired配列、型・制約はschema実値を転記。descriptionがある場合はその文言を保持し、無い項目は推測を避けて意味境界を明記した。参照型・enum・数値/長さ制約・配列items・format/default・union枝は制約欄に記載。union枝の判別に必要な識別子がspecに無い場合は枝の値を列挙する。
+各行はschemaのpropertiesに対応するフィールド単位の説明です。必須/任意は当該schemaのrequired配列、型・制約はschemaの値に基づきます。descriptionがある場合はその文言を保持し、無い項目は推測を避けて意味の範囲を明記しています。参照型・enum・数値/長さ制約・配列items・format/default・union枝は制約欄に記載しています。union枝の判別に必要な識別子がspecに無い場合は枝の値を列挙しています。
 
 | Field path | Field | 要否 | 型 | 日本語の意味 | 制約・枝対応 |
 |---|---|---|---|---|---|
