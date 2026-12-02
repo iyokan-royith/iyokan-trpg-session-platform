@@ -125,9 +125,9 @@ VPS事業者側も同じ方針にし、IPv6を有効にする場合はIPv6のSSH
 
 ## 3. DNSとHTTPS（Caddy）
 
-公開用ホスト名（例 `api.example.com`、または `<名前>.example.org`）のA/AAAAレコードをVPSのIPに向けます。AAAAを設定するのはVPSでIPv6が有効で、VPS事業者側・UFW双方でIPv6の80/443到達性を確認した場合だけです。VPSの固定IPが変わった場合はDNSレコードを更新します。
+公開用ホスト名（例 `api.example.com`、または無料のサブドメイン `<名前>.example.net`）のA/AAAAレコードをVPSのIPに向けます。AAAAを設定するのはVPSでIPv6が有効で、VPS事業者側・UFW双方でIPv6の80/443到達性を確認した場合だけです。VPSの固定IPが変わった場合はDNSレコードを更新します。
 
-DNSサービスを選ぶ場合は公式サイトで名前を登録してIPv4を指定します。DNSサービス更新tokenは秘密情報なので、文書・シェル履歴・公開リポジトリ・通常ログに残さず、安全なroot専用保管先を使います。固定IPなら定期的なDDNS更新は通常不要です。example.orgはPublic Suffix Listに載っているため、Let’s Encryptの発行上限は `<名前>.example.org` ごとに数えられ、他の利用者の発行とは合算されません。
+DNSサービスを使う場合は、アカウントを作って無料のサブドメインを登録し、管理画面でVPSのIPv4（使うならIPv6も）を指定します。VPSのIPは固定なので、IPを自動で更新するクライアントは不要です。DNSサービスのパスワードやAPIキーは秘密情報なので、文書・シェル履歴・公開リポジトリ・通常ログに残しません。example.netはPublic Suffix Listに載っているため、Let’s Encryptの発行上限は `<名前>.example.net` ごとに数えられ、他の利用者の発行とは合算されません。あとで独自ドメインを取った場合も、そのドメインのDNSをDNSサービスで管理できます。
 
 Caddy公式APT手順で導入します。パッケージはsystemdサービスとして起動されます。
 
@@ -169,7 +169,7 @@ sudo systemctl is-active caddy
 
 Let's Encryptの証明書発行には共有のレート制限があります。上限は登録ドメインごとに数えられます（判定はPublic Suffix Listによる）。設定を誤ったまま発行を繰り返すと上限に達するので、失敗したらCaddyログの発行エラーを確認し、原因を直してから再試行してください。
 
-DNSサービス名が利用できなくなった場合は別の名前へ移し、Caddyのサイト名・DNSを更新したうえで `scripts/build-pages.mjs` の `endpoint` を新しいHTTPS URLへ変更してPagesを再生成・再配布します。
+無料のサブドメインが使えなくなった場合や独自ドメインへ移る場合は別の名前へ移し、Caddyのサイト名・DNSを更新したうえで `scripts/build-pages.mjs` の `endpoint` を新しいHTTPS URLへ変更してPagesを再生成・再配布します。
 
 ## 4. Node・Caddyの接続境界
 
@@ -474,8 +474,8 @@ find dist/pages -maxdepth 2 -type f -print
 - [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)：ホスト名からの自動HTTPS、証明書取得・更新。
 - [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)：`{remote_host}`等のプレースホルダー、`header_up`による上書き、WebSocketトンネル。
 - [Caddy log directive](https://caddyserver.com/docs/caddyfile/directives/log)：アクセスログは設定時に有効化、`output discard`による破棄。
-- [DNSサービス update specification](https://example.com/dns-service)：更新はHTTPSを推奨し、tokenを要求。
-- [Let's Encrypt rate limits](https://letsencrypt.org/docs/rate-limits/)、[Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat)：登録ドメインの判定と発行制限。example.orgはこの一覧に載っています。
+- [DNSサービス Dynamic DNS](https://example.com/dns-service)：無料アカウントと無料のサブドメイン、独自ドメインのDNS管理。
+- [Let's Encrypt rate limits](https://letsencrypt.org/docs/rate-limits/)、[Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat)：登録ドメインの判定と発行制限。example.netはこの一覧に載っています。
 - アプリ環境変数・public既定値：`src/server/config.ts`、`src/server/main.ts`、`package.json`。
 - 申込直前にVPS事業者の2GB通常更新価格・税・割引終了後条件と選択可能なUbuntu LTSを確認してください。
 - 公開前に実VPSで20部屋・最大画像負荷を測定し、VPS全体のメモリに安全域があることを確認してください。container-only測定はVPS全体の安全性の証拠になりません。

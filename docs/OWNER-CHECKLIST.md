@@ -21,7 +21,7 @@
 - [ ] SSH公開鍵のみ登録し、VPS事業者コンソールの復旧経路を確認する。[§0](./DEPLOY-PUBLIC.md#0-先に読む壊さない戻れることを確認する)
 - [ ] 一般ユーザー鍵接続とsudoを別接続で確認し、既存接続を保ったままsshd実効値を確認する。条件が合わない場合はreloadしない。[§1](./DEPLOY-PUBLIC.md#1-ssh鍵一般ユーザーロックアウト防止ゲート)
 - [ ] VPS事業者 Security GroupとUFWでSSHを管理元に限定し、80/443を全体に許可、8787は閉じる。SSHの別接続を再確認する。[§2](./DEPLOY-PUBLIC.md#2-ファイアウォールvps-providerセキュリティグループ-ufw)
-- [ ] 公開用ホスト名（例 `api.example.com`、または `<名前>.example.org`）のA/AAAAをVPS IPへ設定する。IPv6を有効にする場合はFWと到達性も確認する。[§3](./DEPLOY-PUBLIC.md#3-dnsとhttpscaddy)
+- [ ] 公開用ホスト名（例 `api.example.com`、または `<名前>.example.net`）のA/AAAAをVPS IPへ設定する。IPv6を有効にする場合はFWと到達性も確認する。[§3](./DEPLOY-PUBLIC.md#3-dnsとhttpscaddy)
 - [ ] Caddyを公式APT手順で導入し、Caddyfileのホスト名・自動HTTPS・reverse_proxyを設定してvalidate後reloadする。証明書取得を確認する。[§3](./DEPLOY-PUBLIC.md#3-dnsとhttpscaddy)
 - [ ] `X-Real-IP`をCaddyで`{remote_host}`に上書きし、Nodeをloopbackだけでlistenさせ、`CLIENT_IP_HEADER=x-real-ip`を設定する。[§4](./DEPLOY-PUBLIC.md#4-nodecaddyの接続境界)
 - [ ] Caddy access logをdiscardし、試験用token付きリクエスト後にCaddy journal・アプリjournal・OSログを点検する。記録しない保証は設定を確認したログ経路に限る。[§3](./DEPLOY-PUBLIC.md#3-dnsとhttpscaddy)
@@ -42,7 +42,7 @@
 
 - VPS事業者価格/Ubuntuイメージ：要検証[申込直前に通常更新額・税・割引終了後条件および選択可能Ubuntu LTSを注文画面で確認したとき]
 - Caddy・アプリ・OSログ：試験用tokenとqueryが設定済みログ経路に残らないことを確認し、例外ログ等の限界を告知へ反映する。
-- DNSサービスを選ぶ場合：tokenを秘密に保管し、DNS反映と証明書発行を確認する。
+- DNSサービスを使う場合：パスワードとAPIキーを秘密に保管し、DNS反映と証明書発行を確認する。
 - 2GB負荷：要検証[20部屋と画像上限を含む測定結果でRSS/システムメモリ余裕が確認され、推奨上限が決まったとき]
 - Pages成果物：確認済み — `scripts/build-pages.mjs`と`.github/workflows/pages.yml`はいずれも`dist/pages/`を使用。公開後のartifact取得確認はActions確認項目で行う。
 
