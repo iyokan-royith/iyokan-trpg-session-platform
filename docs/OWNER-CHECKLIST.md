@@ -17,11 +17,11 @@
 
 ## VPS・ネットワーク・DNS
 
-- [ ] VPS事業者 VPS 2GBの料金・Ubuntu LTSを確認し、所有者が契約・作成する。[§0](./DEPLOY-PUBLIC.md#0-先に読む壊さない戻れることを確認する)
-- [ ] SSH公開鍵のみ登録し、VPS事業者コンソールの復旧経路を確認する。[§0](./DEPLOY-PUBLIC.md#0-先に読む壊さない戻れることを確認する)
+- [ ] VPS事業者の料金・更新条件・Ubuntu LTSを確認し、メモリ2GB以上を目安に契約・作成する。公開前に負荷試験で必要な規模を確かめる。[§0](./DEPLOY-PUBLIC.md#0-先に読む壊さない戻れることを確認する)
+- [ ] SSH公開鍵のみ登録し、SSHが使えなくなったときの戻り方を確保する（事業者のコンソールがあれば接続を確認。無ければスナップショットか作り直せる状態を確認し、どちらも無ければSSHとファイアウォールの変更を始めない）。[§0](./DEPLOY-PUBLIC.md#0-先に読む壊さない戻れることを確認する)
 - [ ] 一般ユーザー鍵接続とsudoを別接続で確認し、既存接続を保ったままsshd実効値を確認する。条件が合わない場合はreloadしない。[§1](./DEPLOY-PUBLIC.md#1-ssh鍵一般ユーザーロックアウト防止ゲート)
-- [ ] VPS事業者 Security GroupとUFWでSSHを管理元に限定し、80/443を全体に許可、8787は閉じる。SSHの別接続を再確認する。[§2](./DEPLOY-PUBLIC.md#2-ファイアウォールvps-providerセキュリティグループ-ufw)
-- [ ] 公開用ホスト名（例 `api.example.com`、または `<名前>.example.net`）のA/AAAAをVPS IPへ設定する。IPv6を有効にする場合はFWと到達性も確認する。[§3](./DEPLOY-PUBLIC.md#3-dnsとhttpscaddy)
+- [ ] 事業者側のファイアウォール（セキュリティグループ等。無ければUFWだけ）とUFWでSSHを管理元に限定し、80/443を全体に許可、8787は閉じる。事業者側は既定のルールも含めて実際に効いているルール全体を確認する。SSHの別接続を再確認する。[§2](./DEPLOY-PUBLIC.md#2-ファイアウォール事業者側のファイアウォール--ufw)
+- [ ] DNSサービスで公開用ホスト名（例 `api.example.com`）のA/AAAAをVPS IPへ向ける。独自ドメイン・無料サブドメインのいずれも選べる。共有ドメインはPublic Suffix List掲載の有無と無活動による失効条件を確認し、DNSログイン情報・APIキーを秘密として扱う。固定IPなら動的更新は不要。IPv6を有効にする場合はFWと到達性も確認する。[§3](./DEPLOY-PUBLIC.md#3-dnsとhttpscaddy)
 - [ ] Caddyを公式APT手順で導入し、Caddyfileのホスト名・自動HTTPS・reverse_proxyを設定してvalidate後reloadする。証明書取得を確認する。[§3](./DEPLOY-PUBLIC.md#3-dnsとhttpscaddy)
 - [ ] `X-Real-IP`をCaddyで`{remote_host}`に上書きし、Nodeをloopbackだけでlistenさせ、`CLIENT_IP_HEADER=x-real-ip`を設定する。[§4](./DEPLOY-PUBLIC.md#4-nodecaddyの接続境界)
 - [ ] Caddy access logをdiscardし、試験用token付きリクエスト後にCaddy journal・アプリjournal・OSログを点検する。記録しない保証は設定を確認したログ経路に限る。[§3](./DEPLOY-PUBLIC.md#3-dnsとhttpscaddy)
@@ -38,17 +38,17 @@
 - [ ] **運用監視・ロールバック**：プロセス、OOM、CPU/RAM/swap/disk、5xx、証明書更新状態を監視し、更新・戻し手順を運用担当が試す。再起動・デプロイで部屋/画像が復元不能に消えることを利用者へ明示。[§6](./DEPLOY-PUBLIC.md#6-安全な確認監視)、[§7](./DEPLOY-PUBLIC.md#7-更新とロールバック)
 - [ ] **公開告知**：ベータ・予告なく消失・無保証、メモリ上のみの保持と再起動時消失、部屋上限/寿命、問い合わせ先、セルフホスティング手段を明記して告知。
 
-## 要検証（閉じる条件つき）
+## 公開前に確認する項目
 
-- VPS事業者価格/Ubuntuイメージ：要検証[申込直前に通常更新額・税・割引終了後条件および選択可能Ubuntu LTSを注文画面で確認したとき]
+- [ ] VPSの料金・更新条件と選択可能なUbuntu LTSを事業者の管理画面で確認する。
 - Caddy・アプリ・OSログ：試験用tokenとqueryが設定済みログ経路に残らないことを確認し、例外ログ等の限界を告知へ反映する。
-- DNSサービスを使う場合：パスワードとAPIキーを秘密に保管し、DNS反映と証明書発行を確認する。
-- 2GB負荷：要検証[20部屋と画像上限を含む測定結果でRSS/システムメモリ余裕が確認され、推奨上限が決まったとき]
-- Pages成果物：確認済み — `scripts/build-pages.mjs`と`.github/workflows/pages.yml`はいずれも`dist/pages/`を使用。公開後のartifact取得確認はActions確認項目で行う。
+
+- [ ] 20部屋と画像上限を含む負荷試験でRSS・システムメモリの余裕を確認し、公開可能な上限を決める。
+- [ ] Pagesの成果物が`dist/pages/`だけであることを、Actionsの実行結果で確認する（`scripts/build-pages.mjs`と`.github/workflows/pages.yml`はどちらも`dist/pages/`を使う）。
 
 ## 公開可否の最終判定
 
 - [ ] 上記必須項目をすべて実施し、実測・画面・設定の証拠を所有者が記録した。
-- [ ] 未完了の要検証項目が公開可否へ影響しないか判断し、閉じる条件を満たすか、利用者への制限説明を確定した。
+- [ ] 公開前確認項目を完了し、必要な利用者向け制限説明を確定した。
 - [ ] VPS、DNS、Pages、Actions、管理鍵に関する変更は所有者本人が確認した。
 - [ ] 再起動・更新前に、全stateが消え復旧できないことを参加者へ周知した。

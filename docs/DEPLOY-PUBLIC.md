@@ -1,12 +1,12 @@
-# 公開ベータ サーバー構築手順（VPS事業者 VPS + Caddy）
+# 公開ベータ サーバー構築手順（VPS + Caddy）
 
 > 契約、支払い、DNS変更、GitHub作成・push、サーバ配置は所有者が実施してください。まず「ロックアウト防止ゲート」を満たすまで SSH 設定を変更しないでください。
 >
-> 対象は Ubuntu LTS の VPS事業者 VPS 2GB、**Node.js 26 LTS**、systemd、Caddyを用いる構成です。Nodeは`127.0.0.1:8787`のみで待ち受けます。コンテナ構成ではありません。
+> 対象は Ubuntu LTS（64bit）、メモリ 2GB 以上を目安とする VPS、**Node.js 26 LTS**、systemd、Caddyを用いる構成です。公開前に実VPS相当の負荷試験で必要な資源を確かめてください。Nodeは`127.0.0.1:8787`のみで待ち受けます。コンテナ構成ではありません。
 
 ## 0. 先に読む：壊さない・戻れることを確認する
 
-OS更新、SSH認証変更、ファイアウォール変更を誤ると、サーバーから締め出されます。変更前に VPS事業者 コントロールパネルのコンソールへログインできることを確認し、管理画面の復旧手段とスナップショット/再作成手順を確認してください。設定は一つずつ変更し、現SSH接続を開いたままにします。新しいターミナルから別接続して確認してから、次の変更へ進みます。新しい接続に失敗したら現接続を閉じず、変更を戻してください。
+OS更新、SSH認証変更、ファイアウォール変更を誤ると、サーバーから締め出されます。変更前に、SSHが使えなくなったときの戻り方を確保してください。VPS事業者がコンソール（SSHを使わずに操作できる画面）を提供していれば接続できることを確かめ、あわせてスナップショットや再作成の手順を確認します。コンソールが無い事業者では、スナップショットから戻せること、または作り直してもよい状態であることを確かめてから進め、どちらも無ければSSH設定とファイアウォールの変更を始めないでください。設定は一つずつ変更し、現SSH接続を開いたままにします。新しいターミナルから別接続して確認してから、次の変更へ進みます。新しい接続に失敗したら現接続を閉じず、変更を戻してください。
 
 ```sh
 # 1) 現在の接続情報とOSを記録
@@ -19,16 +19,16 @@ sudo sshd -T | grep -E '^(permitrootlogin|passwordauthentication|pubkeyauthentic
 sudo ufw status verbose
 ```
 
-**このあと新規VPSの初回ログインを行う場合**、契約画面で2GBプランの通常更新額・税・初回割引後の更新条件を確認し、予算を超えるなら契約を中断してください。金額は本手順で確定していません。提供イメージからサポート中の Ubuntu LTS（64bit）を選び、VPS事業者 セキュリティグループは必要なSSH/HTTP/HTTPSだけにします。既定の `default` を含め、適用ルールを読み違えないでください。SSH公開鍵を登録し、新規サーバ作成時に選びます。初回SSHのユーザーは通常 `root` です。
+**新規VPSを用意する場合**、VPS事業者の管理画面で料金・更新条件を確認し、予算に合うことを確かめてください。サポート中の Ubuntu LTS（64bit）を選び、メモリは2GB以上を目安に、公開前の負荷試験で適切な規模を確かめます。事業者側のファイアウォールがある場合は、必要なSSH/HTTP/HTTPSだけを許可します。既定で適用されるルールや複数のルールの組み合わせで、意図しない受信が許可されていないか、実際に効いているルール全体を確認してください。SSH公開鍵を登録し、新規サーバ作成時に選びます。初回SSHのユーザーは通常 `root` です。
 
 ```sh
 # 所有者PC: 秘密鍵を新規作成する場合。秘密鍵は共有/アップロードしない。
 ssh-keygen -t ed25519 -a 64 -f ~/.ssh/trpg_public_vps -C trpg-public-vps
-# VPS事業者に登録するのは .pub の内容だけ。接続時は下記を使う。
+# VPS事業者の管理画面に登録するのは .pub の内容だけ。接続時は下記を使う。
 ssh -i ~/.ssh/trpg_public_vps root@<VPS_IPV4>
 ```
 
-`<VPS_IPV4>` 等の山括弧プレースホルダーは実値に置換し、山括弧自体は入力しません。初回ログイン後、まずOS情報・鍵ログイン・VPS事業者コンソール接続を確認します。OS更新は保守時間に行い、再起動要求が出たら先に以下の管理者ユーザー作成と二重接続確認を済ませます。
+`<VPS_IPV4>` 等の山括弧プレースホルダーは実値に置換し、山括弧自体は入力しません。初回ログイン後、まずOS情報・鍵ログインと、§0で確保した戻り方（コンソール、スナップショット、または作り直し）が使えることを確認します。OS更新は保守時間に行い、再起動要求が出たら先に以下の管理者ユーザー作成と二重接続確認を済ませます。
 
 ```sh
 apt update
@@ -62,7 +62,7 @@ ssh -i ~/.ssh/trpg_public_vps trpgops@<VPS_IPV4>
 id; sudo -v; sudo whoami
 ```
 
-ここで `trpgops`、sudo認証成功、`root` が確認できなければ先へ進みません。VPS事業者コンソールも利用可能なことを再確認します。次にSSH設定をdrop-inで段階的に変更します。OpenSSHは同じ設定項目が複数箇所にあると最初に得た値が使われます。Ubuntuでは`sshd_config`が`/etc/ssh/sshd_config.d/*.conf`を読み、cloud-init由来の`50-cloud-init.conf`が60番のdrop-inより先に値を設定して後続を無視させる場合があります。**書き込んだファイル名ではなく、実効値を合格条件**にします。
+ここで `trpgops`、sudo認証成功、`root` が確認できなければ先へ進みません。§0で確保した戻り方が使えることを再確認します。次にSSH設定をdrop-inで段階的に変更します。OpenSSHは同じ設定項目が複数箇所にあると最初に得た値が使われます。Ubuntuでは`sshd_config`が`/etc/ssh/sshd_config.d/*.conf`を読み、cloud-init由来の`50-cloud-init.conf`が60番のdrop-inより先に値を設定して後続を無視させる場合があります。**書き込んだファイル名ではなく、実効値を合格条件**にします。
 
 ```sh
 # 変更前に読み込み順と同じ項目の定義箇所を診断する
@@ -98,11 +98,11 @@ sudo sshd -T -C user=trpgops,host="$(hostname -f)",addr=<ADMIN_SOURCE_IP> | grep
 sudo systemctl reload ssh
 ```
 
-さらに別ターミナルから一般ユーザー鍵で再接続し`sudo -v`を確認してください。失敗時は既存接続/VPS事業者コンソールから、変更前に保存したファイルを戻し、`sshd -t`のあとreloadします。問題がない場合でも復旧コンソールを失わないでください。
+さらに別ターミナルから一般ユーザー鍵で再接続し`sudo -v`を確認してください。失敗時は既存接続（コンソールがあればコンソール）から、変更前に保存したファイルを戻し、`sshd -t`のあとreloadします。どちらも使えなくなった場合は、§0で確認したスナップショットからの復元か作り直しで戻します。
 
-## 2. ファイアウォール（VPS事業者セキュリティグループ + UFW）
+## 2. ファイアウォール（事業者側のファイアウォール + UFW）
 
-VPS事業者セキュリティグループとUFWの両方で受信を制限します。SSH (22/tcp) は確認済み管理元のみに許可し、80/tcpと443/tcpはインターネット全体から到達できるようにします（ACME検証とHTTPSアクセスに必要）。8787/tcpは外部へ開けません。Nodeは127.0.0.1だけで待ち受けます。SSHを変更する前に別接続とVPS事業者コンソールの復旧経路を確保してください。
+事業者側のファイアウォール（セキュリティグループ等。無ければUFWだけ）とUFWで受信を制限します。SSH (22/tcp) は確認済み管理元のみに許可し、80/tcpと443/tcpはインターネット全体から到達できるようにします（ACME検証とHTTPSアクセスに必要）。8787/tcpは外部へ開けません。Nodeは127.0.0.1だけで待ち受けます。SSHを変更する前に、別接続と§0の戻り方を確保してください。
 
 ```sh
 sudo apt install -y ufw curl ca-certificates
@@ -114,20 +114,20 @@ sudo ufw allow 443/tcp
 sudo ufw status numbered
 ```
 
-`<ADMIN_SSH_CIDR>`は実際の管理元CIDRに置換します。固定送信元を特定できない場合、接続中のSSHを失う危険を評価し、復旧コンソールを確保するまでSSH制限を適用しません。規則を目視してから有効化し、別ターミナルでSSH接続を再確認します。
+`<ADMIN_SSH_CIDR>`は実際の管理元CIDRに置換します。固定送信元を特定できない場合、接続中のSSHを失う危険を評価し、§0の戻り方を確保するまでSSH制限を適用しません。規則を目視してから有効化し、別ターミナルでSSH接続を再確認します。
 
 ```sh
 sudo ufw --force enable
 sudo ufw status verbose
 ```
 
-VPS事業者側も同じ方針にし、IPv6を有効にする場合はIPv6のSSH制限と80/443到達性を確認してください。VPSの固定IPがDNSに直接対応するため、そのIPは公開されます。CDN等の前段による攻撃吸収はありません。アプリには部屋数・回数・画像容量等の上限がありますが、これらはネットワークDDoS防御の代わりにはなりません。
+事業者側のファイアウォールも同じ方針にし、IPv6を有効にする場合はIPv6のSSH制限と80/443到達性を確認してください。VPSの固定IPがDNSに直接対応するため、そのIPは公開されます。CDN等の前段による攻撃吸収はありません。アプリには部屋数・回数・画像容量等の上限がありますが、これらはネットワークDDoS防御の代わりにはなりません。
 
 ## 3. DNSとHTTPS（Caddy）
 
-公開用ホスト名（例 `api.example.com`、または無料のサブドメイン `<名前>.example.net`）のA/AAAAレコードをVPSのIPに向けます。AAAAを設定するのはVPSでIPv6が有効で、VPS事業者側・UFW双方でIPv6の80/443到達性を確認した場合だけです。VPSの固定IPが変わった場合はDNSレコードを更新します。
+公開用ホスト名（例 `api.example.com`）のA/AAAAレコードをVPSのIPに向けます。独自ドメインでも無料サブドメインのサービスでも選べます。共有ドメインの下の名前を使う場合は、その共有ドメインがPublic Suffix Listに載っているか確認してください。載っていない場合、Let’s Encryptの発行上限を他の利用者と分け合います。また、無活動で名前が失効する条件がないか確認してください。DNSサービスのログイン情報やAPIキーは秘密として扱い、文書・シェル履歴・公開リポジトリ・通常ログに残しません。VPSの固定IPに対する動的更新の仕組みは不要です。AAAAを設定するのはVPSでIPv6が有効で、事業者側のファイアウォール・UFW双方でIPv6の80/443到達性を確認した場合だけです。
 
-DNSサービスを使う場合は、アカウントを作って無料のサブドメインを登録し、管理画面でVPSのIPv4（使うならIPv6も）を指定します。VPSのIPは固定なので、IPを自動で更新するクライアントは不要です。DNSサービスのパスワードやAPIキーは秘密情報なので、文書・シェル履歴・公開リポジトリ・通常ログに残しません。example.netはPublic Suffix Listに載っているため、Let’s Encryptの発行上限は `<名前>.example.net` ごとに数えられ、他の利用者の発行とは合算されません。あとで独自ドメインを取った場合も、そのドメインのDNSをDNSサービスで管理できます。
+
 
 Caddy公式APT手順で導入します。パッケージはsystemdサービスとして起動されます。
 
@@ -181,7 +181,7 @@ Nodeは`127.0.0.1:8787`だけで待ち受けます。Caddyのみが外部HTTP(S)
 
 ### Node.js 26 LTSの導入（公式配布物を固定し、shell scriptをpipe実行しない）
 
-Node公式サイトでNode.js 26 LTS「Lithium」の配布一覧と、Linux x64/arm64の圧縮バイナリが公開されていることを確認しています。確認時点の固定例は26.13.1 LTS（2026-11-11公開）です。Node 22互換修正は統合済みですが、本手順では検証した26系の配備例を使います。次の固定版は導入当日にNode公式のRelease/Archiveと公式SHA-256一覧で確認してください。バージョン、Linuxアーキテクチャ、SHA-256を保守記録へ記録します。[Node.js 26.13.1 LTS release](https://nodejs.org/en/blog/release/v26.13.1)・[公式配布一覧](https://nodejs.org/en/download/archive/v26.13.1)・[公式SHA-256一覧](https://nodejs.org/dist/v26.13.1/SHASUMS256.txt)。
+Node.js 26 LTS「Lithium」のLinux x64/arm64の圧縮バイナリを使います。以下の例は26.13.1 LTS（2026-11-11公開）です。実際に使う版は導入当日にNode公式のRelease/Archiveと公式SHA-256一覧で確認してください。バージョン、Linuxアーキテクチャ、SHA-256を保守記録へ記録します。[Node.js 26.13.1 LTS release](https://nodejs.org/en/blog/release/v26.13.1)・[公式配布一覧](https://nodejs.org/en/download/archive/v26.13.1)・[公式SHA-256一覧](https://nodejs.org/dist/v26.13.1/SHASUMS256.txt)。
 
 以下は公式Node配布物を個別に取得し、同じ公式リリースディレクトリのSHA-256ファイルで検査してから展開する手順です。`curl | sh`、`curl | bash`は使いません。SSH接続したCPUアーキテクチャがamd64/x64またはarm64か確認し、対応する公式資材がない場合は中断します。
 
@@ -431,11 +431,11 @@ sudo systemctl is-active trpg-public caddy
 curl -fsS https://<PUBLIC_HOSTNAME>/api/systems -o /dev/null -w '%{http_code}\n'
 ```
 
-コード更新、`npm ci`の挙動、サービス稼働を確認してから公開再開を判断します。Caddy設定を変更した場合は`sudo caddy validate --config /etc/caddy/Caddyfile`が成功するまでreloadせず、前の設定へ戻して検査・reloadします。DNS/TLS障害ではVPS事業者コンソール、DNS Aレコード、80/443のFW、Caddy journalを確認します。
+コード更新、`npm ci`の挙動、サービス稼働を確認してから公開再開を判断します。Caddy設定を変更した場合は`sudo caddy validate --config /etc/caddy/Caddyfile`が成功するまでreloadせず、前の設定へ戻して検査・reloadします。DNS/TLS障害ではサーバの状態（SSHまたはコンソール）、DNS Aレコード、80/443のFW、Caddy journalを確認します。
 
 ## 8. GitHub公開・Pages・Actions（所有者が実施）
 
-この手順の作成者はGitHub操作を実行しません。所有者は履歴を書き換えた公開用ディレクトリだけを使い、内部IP/ホスト名/ローカルパス/鍵/トークン様文字列/メール等が履歴に残っていないこととテスト完了を確認してください。公開先：`iyokan-royith/iyokan-trpg-session-platform`（MIT）。
+公開する前に、リポジトリの履歴全体に秘密情報や個人の環境の情報（鍵・トークン・メールアドレス・内部のIPやホスト名・ローカルのパス等）が含まれていないことと、テストが通ることを確認してください。公開先：`iyokan-royith/iyokan-trpg-session-platform`（MIT）。
 
 ```sh
 # 公開用ディレクトリに移動してから。<PUBLIC_REPO_DIR>を置換。
@@ -474,8 +474,7 @@ find dist/pages -maxdepth 2 -type f -print
 - [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https)：ホスト名からの自動HTTPS、証明書取得・更新。
 - [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)：`{remote_host}`等のプレースホルダー、`header_up`による上書き、WebSocketトンネル。
 - [Caddy log directive](https://caddyserver.com/docs/caddyfile/directives/log)：アクセスログは設定時に有効化、`output discard`による破棄。
-- [DNSサービス Dynamic DNS](https://example.com/dns-service)：無料アカウントと無料のサブドメイン、独自ドメインのDNS管理。
-- [Let's Encrypt rate limits](https://letsencrypt.org/docs/rate-limits/)、[Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat)：登録ドメインの判定と発行制限。example.netはこの一覧に載っています。
+- [Let's Encrypt rate limits](https://letsencrypt.org/docs/rate-limits/)、[Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat)：証明書発行制限と共有ドメインの確認。
 - アプリ環境変数・public既定値：`src/server/config.ts`、`src/server/main.ts`、`package.json`。
-- 申込直前にVPS事業者の2GB通常更新価格・税・割引終了後条件と選択可能なUbuntu LTSを確認してください。
+- VPSの料金・更新条件と選択可能なUbuntu LTSを事業者の管理画面で確認してください。
 - 公開前に実VPSで20部屋・最大画像負荷を測定し、VPS全体のメモリに安全域があることを確認してください。container-only測定はVPS全体の安全性の証拠になりません。
