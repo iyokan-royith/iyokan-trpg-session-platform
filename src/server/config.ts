@@ -312,7 +312,7 @@ export function configWarnings(cfg: ServerConfig): string[] {
   if (cfg.profile === 'public' && cfg.adminKey === undefined) w.push('警告: ADMIN_KEY が未設定です。管理削除（DELETE /api/admin/rooms/{roomId}）は無効です。');
   const limited = cfg.rateLimits.roomCreate.max > 0 || cfg.rateLimits.wsConnect.max > 0 || cfg.rateLimits.imageUpload.max > 0;
   if (cfg.profile === 'public' && limited && cfg.clientIpHeader === undefined) {
-    w.push('警告: CLIENT_IP_HEADER が未設定です。プロキシ（CDN 等）の後ろでは全員が同じ IP として数えられます（例: CLIENT_IP_HEADER=x-real-ip）。');
+    w.push('警告: CLIENT_IP_HEADER が未設定です。リバースプロキシや CDN の後ろでは全員が同じ IP として数えられます（例: CLIENT_IP_HEADER=x-real-ip）。');
   }
   return w;
 }
