@@ -3,7 +3,7 @@
   "sources": [
     "spec/openapi.json",
     "spec/events.json",
-    "docs/STANDALONE-PLAN.md"
+    "docs/CLIENT-GUIDE.md"
   ],
   "coverage": {
     "endpoint": {

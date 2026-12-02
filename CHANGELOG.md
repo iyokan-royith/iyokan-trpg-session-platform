@@ -35,7 +35,7 @@
 - 互換性: Node 22 で `import { DynamicLoader } from 'bcdice'` が失敗する問題を、default import 経由に変えて直した（`src/server/bcdice.ts`）。
 
 ### B5 — 負荷試験ツール
-- `tools/load-public/`: 公開プロファイルの 20 部屋・画像総量上限・BCDice 全システムを対象にした負荷試験の再現手順（Docker のメモリ上限付き）。結果は `docs/LOAD-TEST.md` と `docs/evidence/`。
+- `tools/load-public/`: 公開プロファイルの 20 部屋・画像総量上限・BCDice 全システムを対象にした負荷試験の再現手順（Docker のメモリ上限付き）。
 - 公開サーバの上限値（総画像量など）は利用者の判断待ちで変更していない。2 GB の VPS に収まるかは未確定。
 
 ### F1–F3 — 資源防御（4c2ee11）

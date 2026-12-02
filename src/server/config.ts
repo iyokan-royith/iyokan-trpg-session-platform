@@ -109,7 +109,7 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
   public: {
     idleTtlMs: 10 * MINUTE,
     maxLifetimeMs: 24 * HOUR,
-    // 値の理由は PROGRESS.md「B1b の結果」。1 卓（同じ回線に数人）の普通の遊び方では当たらない水準
+    // 1 卓（同じ回線に数人）の普通の遊び方では当たらない水準
     rateLimits: {
       roomCreate: { max: 10, windowMs: HOUR },
       wsConnect: { max: 120, windowMs: 10 * MINUTE },

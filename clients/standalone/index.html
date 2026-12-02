@@ -388,7 +388,7 @@ const ROLE_LABEL = { gm: 'GM', pl: 'PL', spectator: '観戦' };
 
 // ============================================================
 // 1. サーバのアドレスと URL（招待リンクの形式はこのクライアントの独自形式: ?server=&room=&token=）
-//    → spec には招待 URL の形式も既定のサーバアドレスも無い（STANDALONE-PLAN の G7・G9）
+//    → spec には招待 URL の形式も既定のサーバアドレスも無い（docs/CLIENT-GUIDE.md の G7・G9）
 // ============================================================
 const params = new URLSearchParams(location.search);
 const conversionToggle = document.getElementById('image-conversion');
@@ -1892,7 +1892,7 @@ function startRoom(name, pid) {
   //   E: piece.added/updated/removed、panel.added/updated/removed、state.pieces / state.panels、
   //   PieceInput の description「width/height 省略時 1、z 省略時は最前面」。省略時の最前面は駒どうし・パネルどうしの中だけの順だった（実測）ので、
   //   駒とパネルを混ぜて重ねるために、追加時は「今ある z の最大 + 1」を明示して送る（G30）。
-  //   ※ 規則が spec に無い点は G26〜G30（STANDALONE-PLAN）: 駒の絵（piece.image → character.image の順）・名前（label → character.name）・
+  //   ※ 規則が spec に無い点は G26〜G30（docs/CLIENT-GUIDE.md）: 駒の絵（piece.image → character.image の順）・名前（label → character.name）・
   //     バーに使うステータス（先頭の 1 つ）・ドラッグの範囲内への丸め・吸着しない・移動の送信タイミング・z の扱い
   // ============================================================
   const keyOf = (kind, id) => `${kind}:${id}`;

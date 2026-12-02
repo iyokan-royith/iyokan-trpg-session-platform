@@ -41,7 +41,3 @@ npm run test:e2e -- e2e/standalone-map.spec.mjs
 E2E の spec は `e2e/` にあります。たとえば `standalone-chat` はチャット、`standalone-map` はマップ操作、`standalone-backup-obs` は控えと OBS 表示、`standalone-served` はサーバ配信画面の接続を確認します。詳しい検査内容は各 spec を参照してください。
 
 画面の見た目を確認したいときは、環境変数 `STANDALONE_SHOT_DIR` にディレクトリを指定します。`standalone-map`・`standalone-backup-obs`・`standalone-foreground` が、そこへスクリーンショットを出力します。
-
-## 既知の制約
-
-既知の制約と、再検証の条件は [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) に記録しています。

@@ -124,7 +124,7 @@ Content-Type: application/json
 - 連絡先メールは要求しない。公開サーバURLは未定のまま。
 
 
-### STANDALONE-PLAN G1–G36 coverage
+### spec に無い規則（G1–G36）
 
 - **G1** — 秘話・シークレットダイスを誰に見せるかの規則が spec に無い。spec は「秘匿性は無い（secret/to は全員に配られるフラグ）」としか書かず、UI がどう隠すかは決めていない（GM の扱いなど）。
 - **G2** — シークレットダイスの「公開」操作が無い。同梱 UI にも無い。spec にコマンド・イベントが無いので実現できない。
@@ -319,8 +319,6 @@ Content-Type: application/json
 - participant.updated
 - state.replaced
 - room.expiring
-
-### STANDALONE-PLAN G1–G36
 
 
 ## 10. 全schemaフィールド辞書（固定版）
