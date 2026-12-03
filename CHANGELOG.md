@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### 画面の配布（GitHub Pages）
+- Pages のトップを、公開サーバで試す人向けの紹介ページ（`site/index.html`）にしました。付属の画面は `/app/` に移りました。規約類（`terms.html`・`privacy.html`・`contact.html`）はトップと同じ階層のままで、`/app/` の画面からは `../terms.html` などで届きます。ソースの画面（`clients/standalone/index.html`）を `file://` や `npm start` で開く場合の動作は変わりません。
+- 以前の公開 URL（トップが画面だった頃）で作った招待リンクは、トップを開くと query と hash を保ったまま `/app/` へ移ります。対象は `server`・`room`・`token`・`restore`・`view` のいずれかを含む場合です。これらを含まないトップは紹介ページを表示します。新しく作る招待リンクは `/app/` を指します。
+- 紹介ページに OGP / X カード用のメタ情報と画像（1200×630）を付けました。画像 URL は環境変数 `PAGES_URL`（Actions では `actions/configure-pages` の `base_url`）で絶対 URL になります。`/app/` には説明文と `noindex` を付け、SNS カードは付けません（URL に招待トークンが入るため）。
+- 紹介ページ用の画像は `node scripts/capture-site-images.mjs` で作ります。付属の画面でデモの部屋を作って撮影し、`site/assets/` に書き出します。
+- README の「公開サーバで遊ぶ」を紹介ページへの案内に更新しました。
+
 ## 1.0.0-beta.20261202 — 2026-12-02
 
 公開ベータの最初の版です。以下のサーバの上限や寿命の数値は、各設定の既定値です。多くは環境変数で変更できますが、プロトコルで決まっている上限は超えられません。変更できる項目は `docs/SELF-HOSTING.md` にあります。

@@ -453,9 +453,9 @@ git remote add origin https://github.com/iyokan-royith/iyokan-trpg-session-platf
 git push -u origin <PUBLIC_BRANCH>
 ```
 
-Pagesは静的クライアント配布のみで、Node/WebSocket APIのホストではありません。主としてSaaS提供にPagesを使わず、単一の静的クライアントの配布に限ります。GitHub repo Settings → Pages → Build and deployment → Source で **GitHub Actions** を選び、ActionsタブでCI・Pages workflow実行結果を確認します。Actions権限は必要最小限にします。
+Pagesは静的な紹介ページと静的クライアントの配布のみで、Node/WebSocket APIのホストではありません。主としてSaaS提供にPagesを使わず、静的ファイルの配布に限ります。GitHub repo Settings → Pages → Build and deployment → Source で **GitHub Actions** を選び、ActionsタブでCI・Pages workflow実行結果を確認します。Actions権限は必要最小限にします。
 
-**Pages成果物の構成は確定**：`node scripts/build-pages.mjs`が静的配布物を`dist/pages/`へ生成し、利用規約・免責・データ保持説明・連絡先などの静的規約ページも同じ成果物へ同梱する前提です。Actionsのbuild jobでは同じNodeバージョンを使い、CIが実行するこのコマンドの後に**`dist/pages/`だけ**をPages artifactとしてuploadします。Actions workflowのartifact対象、ローカル静的サーバでの確認対象、Pages上の公開対象をすべて`dist/pages/`に揃えます。公開repoの最新CI資材と食い違う旧手順・出力dirを残さないでください。
+**Pages成果物の構成は確定**：`node scripts/build-pages.mjs`が静的配布物を`dist/pages/`へ生成します。トップ（`index.html`）は`site/`の紹介ページ、クライアントは`app/index.html`に置かれ、利用規約・免責・データ保持説明・連絡先の静的規約ページはトップと同じ階層に同梱します。Actionsのbuild jobでは同じNodeバージョンを使い、CIが実行するこのコマンドの後に**`dist/pages/`だけ**をPages artifactとしてuploadします。Actions workflowのartifact対象、ローカル静的サーバでの確認対象、Pages上の公開対象をすべて`dist/pages/`に揃えます。公開repoの最新CI資材と食い違う旧手順・出力dirを残さないでください。
 
 ```sh
 # 公開repoのrootから。生成後の成果物名と規約ページを点検
@@ -470,7 +470,19 @@ find dist/pages -maxdepth 2 -type f -print
 PAGES_API_URL=https://api.example.com node scripts/build-pages.mjs
 ```
 
-このコマンドは `dist/pages/` に `index.html`・`terms.html`・`privacy.html`・`contact.html` を生成します。GitHub Actions と Pages では、公開用リポジトリの成果物を確認してください。
+このコマンドは `dist/pages/` に、紹介ページ `index.html`、クライアント `app/index.html`、`assets/`（紹介ページの画像と SNS 用カード画像）、`terms.html`・`privacy.html`・`contact.html` を生成します。クライアントの規約リンクは `../terms.html` のような相対 URL になります。
+
+紹介ページの SNS 用カード（OGP）の画像 URL は、Pages の公開 URL を環境変数 `PAGES_URL`（`https://` の URL。パスを含んでよい）で渡すと絶対 URL になります。GitHub Actions では `actions/configure-pages` の `base_url` 出力を渡しているため、設定は不要です。手元で `PAGES_URL` を付けずに生成すると警告が出て、`og:url` は省かれ、画像 URL は相対のままです。
+
+```sh
+PAGES_API_URL=https://api.example.com PAGES_URL=https://example.github.io/repo node scripts/build-pages.mjs
+```
+
+紹介ページの画像（`site/assets/screenshot.png`・`site/assets/og.png`）は、付属クライアントでデモの部屋を作って撮ったものです。画面を変えたときは `node scripts/capture-site-images.mjs` で作り直し、生成した PNG をコミットします。
+
+トップを以前の公開 URL（画面がトップにあった頃）で開く招待リンクは、`?server=`・`room=`・`token=`・`restore=`・`view=` のいずれかを含む query または hash があると `app/` へ引き継がれます。
+
+GitHub Actions と Pages では、公開用リポジトリの成果物を確認してください。
 
 ## 9. 参考
 
