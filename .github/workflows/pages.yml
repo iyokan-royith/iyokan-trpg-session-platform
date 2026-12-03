@@ -17,9 +17,11 @@ jobs:
         with:
           node-version-file: .nvmrc
       - uses: actions/configure-pages@v6.0.0
+        id: pages
       - name: Build Pages artifact
         env:
           PAGES_API_URL: ${{ vars.PAGES_API_URL }}
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           if [ -z "$PAGES_API_URL" ]; then
             echo "::error::Set the repository variable PAGES_API_URL to the public API origin (https://...)."

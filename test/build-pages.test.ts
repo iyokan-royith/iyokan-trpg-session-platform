@@ -5,13 +5,16 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 
 const root = resolve(import.meta.dirname, '..');
-const built = resolve(root, 'dist/pages/index.html');
+const built = resolve(root, 'dist/pages/app/index.html');
+const landing = resolve(root, 'dist/pages/index.html');
 const source = resolve(root, 'clients/standalone/index.html');
 
-function build(apiUrl: string | undefined) {
+function build(apiUrl: string | undefined, pagesUrl?: string) {
   const env = { ...process.env };
   delete env.PAGES_API_URL;
+  delete env.PAGES_URL;
   if (apiUrl !== undefined) env.PAGES_API_URL = apiUrl;
+  if (pagesUrl !== undefined) env.PAGES_URL = pagesUrl;
   return spawnSync(process.execPath, ['scripts/build-pages.mjs'], { cwd: root, env, encoding: 'utf8' });
 }
 const defaultServer = () => readFileSync(built, 'utf8').match(/^const DEFAULT_SERVER = ([^\r\n]+);$/m)?.[1];
@@ -38,4 +41,37 @@ test('https のオリジン以外の PAGES_API_URL は生成を止める', () =>
     assert.equal(r.status, 1, value);
     assert.match(r.stderr, /PAGES_API_URL/, value);
   }
+});
+
+test('PAGES_URL は紹介ページの OGP を絶対 URL にし、無いときは og:url を省く', () => {
+  let r = build('https://api.example.com', 'https://owner.github.io/repo');
+  assert.equal(r.status, 0, r.stderr);
+  let html = readFileSync(landing, 'utf8');
+  assert.ok(html.includes('<meta property="og:url" content="https://owner.github.io/repo/">'));
+  assert.ok(html.includes('<meta property="og:image" content="https://owner.github.io/repo/assets/og.png">'));
+  assert.ok(html.includes('<meta name="twitter:image" content="https://owner.github.io/repo/assets/og.png">'));
+  r = build('https://api.example.com');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /PAGES_URL is not set/);
+  html = readFileSync(landing, 'utf8');
+  assert.doesNotMatch(html, /og:url/);
+  assert.doesNotMatch(html, /__PAGES_URL__/);
+  assert.ok(html.includes('<meta property="og:image" content="assets/og.png">'));
+});
+
+test('https の URL 以外の PAGES_URL は生成を止める', () => {
+  for (const value of ['http://owner.github.io/repo', 'https://owner.github.io/repo?x=1', 'https://owner.github.io/#x', 'not a url']) {
+    const r = build('https://api.example.com', value);
+    assert.equal(r.status, 1, value);
+    assert.match(r.stderr, /PAGES_URL/, value);
+  }
+});
+
+test('画面の複製は app/ に置かれ、規約リンクは ../ で届く', () => {
+  const r = build('https://api.example.com');
+  assert.equal(r.status, 0, r.stderr);
+  const html = readFileSync(built, 'utf8');
+  for (const f of ['terms', 'privacy', 'contact']) assert.ok(html.includes(`href="../${f}.html"`), f);
+  assert.ok(!html.includes('iyokan-trpg-session-platform/blob/main/docs/'));
+  assert.match(html, /<meta name="robots" content="noindex">/);
 });
