@@ -312,6 +312,24 @@ test('Pages の配布物（別オリジン）から実サーバへ接続でき�
   }
 });
 
+test('背景: 普通のブラウザでは確認用の背景、OBS（window.obsstudio）と &transparent=1 では透明', async ({ browser }) => {
+  for (const name of FILES) {
+    const plain = await browser.newContext();
+    const p1 = await plain.newPage(); await p1.goto(fileUrl(name));
+    expect(await p1.evaluate(() => document.body.classList.contains('preview'))).toBe(true);
+    expect(await p1.evaluate(() => getComputedStyle(document.body).backgroundImage)).not.toBe('none');
+    const p2 = await plain.newPage(); await p2.goto(`${fileUrl(name)}?transparent=1`);
+    expect(await p2.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    await plain.close();
+    const obs = await browser.newContext();
+    await obs.addInitScript(() => { window.obsstudio = { pluginVersion: 'test' }; });
+    const p3 = await obs.newPage(); await p3.goto(fileUrl(name));
+    expect(await p3.evaluate(() => document.body.classList.contains('preview'))).toBe(false);
+    expect(await p3.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    await obs.close();
+  }
+});
+
 test('3 つの見本の共通部（接続・マスク）は同一', () => {
   const core = (name) => {
     const s = readFileSync(join(root, 'clients/examples', `${name}.html`), 'utf8');

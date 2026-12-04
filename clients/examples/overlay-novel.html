@@ -12,6 +12,8 @@
 html { font-size: calc(100vw / 120); }
 body { margin: 0; height: 100vh; overflow: hidden; background: transparent; color: #fff;
   font-family: "Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", system-ui, sans-serif; } /* 書体はここ */
+/* OBS の外（普通のブラウザ）で開いたときだけ敷く確認用の背景。OBS では透明のまま */
+body.preview { background: #2b2f3a repeating-conic-gradient(#363b49 0 25%, #2b2f3a 0 50%) 0 0 / 4rem 4rem; }
 /* 使い方・接続状態の表示 */
 #note { position: fixed; left: 50%; top: 2rem; transform: translateX(-50%); max-width: 70rem; padding: .8rem 1.6rem;
   background: rgba(0, 0, 0, .75); border-radius: .6rem; font-size: 1.6rem; line-height: 1.5; }
@@ -41,6 +43,8 @@ body { margin: 0; height: 100vh; overflow: hidden; background: transparent; colo
 // ==== 共通部（3つの見本で同じ）: 接続・状態の更新・秘話とシークレットのマスク。見た目を変えるだけなら触らない ====
 const $ = (s) => document.querySelector(s);
 const q = new URLSearchParams(location.search); // 観戦の招待リンクの ? 以降と同じ形式（server / room / token）。name で参加者名を変えられる
+// OBS のブラウザソース（window.obsstudio がある）か &transparent=1 なら背景は透明。それ以外は確認用の背景を敷く
+if (!window.obsstudio && q.get('transparent') !== '1') document.body.classList.add('preview');
 const room = q.get('room') || '', token = q.get('token') || '';
 let server = (q.get('server') || '').trim().replace(/\/+$/, '');
 if (server && !/^[a-z][a-z0-9+.-]*:\/\//i.test(server)) server = 'http://' + server;

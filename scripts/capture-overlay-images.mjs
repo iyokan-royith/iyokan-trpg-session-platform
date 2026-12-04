@@ -182,7 +182,7 @@ try {
           await r.say('ケン', 'CC<=15 【聞き耳】');
           await r.say('GM', `CC<=70 【${SECRET_LABEL}】`, { secret: true });
         }
-        const q = new URLSearchParams({ server: base, room: r.roomId, token: r.tokens.spectator, name: '配信' });
+        const q = new URLSearchParams({ server: base, room: r.roomId, token: r.tokens.spectator, name: '配信', transparent: '1' }); // 撮影用の背景に重ねるので透明に
         await page.goto(`${webBase}/frame?${new URLSearchParams({ name, q: q.toString() })}`);
         const f = page.frameLocator('iframe');
         await f.locator('body').waitFor();
