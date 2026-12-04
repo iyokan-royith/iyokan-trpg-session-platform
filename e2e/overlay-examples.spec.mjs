@@ -1,0 +1,210 @@
+// 配信用オーバーレイの見本（clients/examples/overlay-*.html）の E2E。
+// OBS と同じく file:// で開き、観戦トークンで実サーバへ接続する。GM / PL は ws で発言・ダイス・キャラの値変更を行う。
+// 確かめること: 表示・値の即時反映・秘話とシークレットの中身が DOM に出ない・HTML/CSS 注入が効かない・
+// トークンがコンソールに出ない・部屋の削除で終了表示・資格エラーの表示・3 ファイルの共通部が同一。
+import { test, expect } from '@playwright/test';
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import WebSocket from 'ws';
+import { root, freePort } from './pages-helpers.mjs';
+
+const FILES = ['overlay-subtitle', 'overlay-status', 'overlay-novel'];
+const fileUrl = (name) => pathToFileURL(join(root, 'clients/examples', `${name}.html`)).href;
+const ADMIN_KEY = randomBytes(24).toString('hex');
+// 1x1 の PNG（selfhost の既定は PNG を受け付ける）
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+
+let base; let server;
+test.beforeAll(async () => {
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  server = spawn(process.execPath, [join(root, 'node_modules/tsx/dist/cli.mjs'), 'src/server/main.ts'], {
+    cwd: root, stdio: 'ignore', env: { ...process.env, SERVER_PROFILE: 'selfhost', HOST: '127.0.0.1', PORT: String(port), ADMIN_KEY },
+  });
+  for (let i = 0; ; i++) {
+    if (server.exitCode !== null) throw new Error('server exited before startup');
+    try { if ((await fetch(`${base}/api/systems`)).ok) break; } catch { /* retry */ }
+    if (i > 300) throw new Error('server startup timeout');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+});
+test.afterAll(() => { server?.kill(); });
+
+function client(roomId, token, name) {
+  const ws = new WebSocket(`${base.replace('http', 'ws')}/api/rooms/${roomId}/ws?${new URLSearchParams({ token, name })}`);
+  const c = { ws, events: [], replies: new Map(), n: 0 };
+  c.ready = new Promise((resolve, reject) => {
+    ws.on('error', reject);
+    ws.on('message', (d) => {
+      const m = JSON.parse(d.toString());
+      if (m.type === 'snapshot') { c.self = m.self; c.tab = m.state.tabs[0].id; resolve(); }
+      else if (m.type === 'event') c.events.push(m.event);
+      else if (m.type === 'reply') c.replies.get(m.reqId)?.(m);
+    });
+  });
+  // reply は event より先に届くので、イベントは届くまで待つ
+  c.waitEvent = async (pred) => { for (let i = 0; i < 100; i++) { const e = c.events.findLast(pred); if (e) return e; await new Promise((r) => setTimeout(r, 50)); } throw new Error('event timeout'); };
+  c.send = (msg) => new Promise((resolve, reject) => {
+    const reqId = `r${++c.n}`;
+    c.replies.set(reqId, (r) => (r.ok ? resolve(r.result) : reject(new Error(r.error.message))));
+    ws.send(JSON.stringify({ ...msg, reqId }));
+  });
+  return c;
+}
+
+async function newRoom() {
+  const created = await (await fetch(`${base}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'overlay', system: 'Cthulhu7th' }) })).json();
+  const { roomId, tokens } = created;
+  const gm = client(roomId, tokens.gm, 'GM'); const pl = client(roomId, tokens.pl, 'PL');
+  await Promise.all([gm.ready, pl.ready]);
+  const up = await fetch(`${base}/api/rooms/${roomId}/images`, { method: 'POST', headers: { authorization: `Bearer ${tokens.gm}`, 'content-type': 'image/png' }, body: PNG });
+  const { hash } = await up.json();
+  return { roomId, tokens, gm, pl, hash, close: () => { gm.ws.close(); pl.ws.close(); } };
+}
+
+const overlayUrl = (name, r, token = r.tokens.spectator) => `${fileUrl(name)}?${new URLSearchParams({ server: base, room: r.roomId, token })}`;
+async function open(context, url, logs) {
+  const page = await context.newPage();
+  page.on('console', (m) => logs.push(m.text()));
+  page.on('pageerror', (e) => logs.push(String(e)));
+  await page.goto(url);
+  return page;
+}
+
+for (const name of FILES) {
+  test(`${name}: 表示・値の反映・マスク・注入対策・トークン非表示・部屋の終了`, async ({ browser }) => {
+    const r = await newRoom();
+    const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+    const logs = [];
+    try {
+      // キャラクター（顔画像つき・HP つき）。名前と色に注入文字列を含むキャラも置く
+      const mina = await r.gm.send({ type: 'character.add', character: { name: 'ミナ', color: '#cc3333', image: r.hash, status: [{ label: 'HP', value: 9, max: 11 }] } });
+      await r.gm.send({ type: 'character.add', character: { name: '<img src=x onerror="window.__pwn=1">', color: 'red;background:url(http://127.0.0.1:9/leak)', status: [{ label: 'HP', value: 3, max: 10 }] } });
+      const page = await open(context, overlayUrl(name, r), logs);
+      await page.waitForFunction(() => document.querySelector('#app')?.children.length > 0 || document.body.innerText.length > 0, null, { timeout: 15000 }).catch(() => {});
+
+      // GM・PL の発言とダイス
+      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: 'GM-LINE 扉が開きます' });
+      await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: 'PL-LINE 調べます' });
+      await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=100 【図書館】' });
+      const diceEv = await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.dice);
+      // 秘話（GM 宛）とシークレットダイス
+      await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'player', name: 'PL' }, text: 'SECRET-WHISPER-BODY', to: [r.gm.self.id] });
+      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=100 【SECRET-DICE-LABEL】', secret: true });
+      const secretEv = await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.secret);
+      const secretResult = secretEv.message.dice.result;
+      // 注入: 発言者名・本文・色
+      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: '<b id="evil-name">GM</b>' }, text: '<script>window.__pwn=1</script><i id="evil-text">x</i> INJECT-LINE', color: 'red;background:url(http://127.0.0.1:9/leak)' });
+      // 最後に通常の発言を 1 つ（novel は最新の 1 件だけを出すので、これで確かめる）
+      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: 'LAST-LINE おしまい', color: 'rgb(255, 0, 0)' });
+
+      if (name === 'overlay-subtitle') {
+        await expect(page.locator('#app')).toContainText('INJECT-LINE');
+        await expect(page.locator('#app')).toContainText('LAST-LINE');
+        // 件数は MAX_LINES まで。古いものは消える
+        await expect(page.locator('#app .line')).toHaveCount(0, { timeout: 20000 });
+        await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=100 【聞き耳】' });
+        await expect(page.locator('#app .line.dice .badge')).toHaveText(/成功|クリティカル/);
+        await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=0 【運】' });
+        await expect(page.locator('#app .line.dice[data-outcome=failure], #app .line.dice[data-outcome=fumble]')).toHaveCount(1);
+        await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=100 【SECRET-DICE-LABEL】', secret: true });
+        await expect(page.locator('#app')).toContainText('シークレットダイス');
+        await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: 'LAST-LINE2', color: 'rgb(255, 0, 0)' });
+        await expect(page.locator('#app .line .who').last()).toHaveCSS('color', 'rgb(255, 0, 0)');
+      } else if (name === 'overlay-status') {
+        await expect(page.locator('.card .name').first()).toHaveText('ミナ');
+        await expect(page.locator('.card').first().locator('.val')).toHaveText('9/11');
+        await expect(page.locator('.card img.face').first()).toBeVisible();
+        expect(await page.locator('.card img.face').first().evaluate((i) => i.complete && i.naturalWidth > 0)).toBe(true);
+        await expect(page.locator('#dice .roll').first()).toContainText(diceEv.message.dice.result);
+        await expect(page.locator('#dice')).toContainText('シークレットダイス');
+        // 値の変更が即座に反映される（character.update の patch は status 全体を置き換える）
+        await r.gm.send({ type: 'character.update', id: mina.id, patch: { status: [{ label: 'HP', value: 2, max: 11 }] } });
+        await expect(page.locator('.card').first().locator('.val')).toHaveText('2/11');
+        await expect(page.locator('.card').first().locator('.fill')).toHaveAttribute('data-level', 'low');
+        await expect(page.locator('.card').first().locator('.bar')).toHaveAttribute('data-changed', '');
+        await expect(page.locator('.card').nth(1).locator('.fill')).toHaveCSS('width', /.+/);
+      } else {
+        await expect(page.locator('#text')).toHaveText('LAST-LINE おしまい', { timeout: 15000 });
+        await expect(page.locator('#who')).toHaveText('GM');
+        await expect(page.locator('#who')).toHaveCSS('color', 'rgb(255, 0, 0)');
+        await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: 'ミナの台詞です' });
+        await expect(page.locator('#text')).toHaveText('ミナの台詞です', { timeout: 15000 });
+        await expect(page.locator('#who')).toHaveText('ミナ');
+        await expect(page.locator('#face')).toBeVisible();
+        expect(await page.locator('#face').evaluate((i) => i.complete && i.naturalWidth > 0)).toBe(true);
+        await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=100 【目星】' });
+        await expect(page.locator('#text')).toContainText(/成功|クリティカル/, { timeout: 15000 });
+        await expect(page.locator('#box')).toHaveAttribute('data-outcome', /success|critical/);
+      }
+
+      // マスク: 秘話の本文・シークレットの中身は DOM のどこにも無い
+      const dom = await page.evaluate(() => ({ text: document.documentElement.textContent, html: document.documentElement.outerHTML }));
+      for (const secret of ['SECRET-WHISPER-BODY', 'SECRET-DICE-LABEL', secretResult]) {
+        expect(dom.text, secret).not.toContain(secret);
+        expect(dom.html, secret).not.toContain(secret);
+      }
+      // 注入が効かない: スクリプトは動かず、タグは要素にならず、色は style に入らない
+      expect(await page.evaluate(() => window.__pwn)).toBeUndefined();
+      expect(await page.locator('#evil-name, #evil-text, #app img[onerror]').count()).toBe(0);
+      expect(await page.evaluate(() => [...document.querySelectorAll('[style]')].map((e) => e.getAttribute('style')).join(' '))).not.toMatch(/url\(|leak/);
+      // 画像は観戦トークンで取得できる。トークンは画面の文字・コンソールに出ない
+      for (const t of Object.values(r.tokens)) {
+        expect(dom.text).not.toContain(t);
+        expect(logs.join('\n')).not.toContain(t);
+      }
+      expect(logs.filter((l) => /error/i.test(l)), logs.join('\n')).toEqual([]);
+
+      // 部屋の削除（管理）→ 終了表示になり、内容は消える
+      const del = await fetch(`${base}/api/admin/rooms/${r.roomId}`, { method: 'DELETE', headers: { authorization: `Bearer ${ADMIN_KEY}` } });
+      expect(del.ok).toBe(true);
+      await expect(page.locator('#note')).toHaveText('セッションは終了しました');
+      await expect(page.locator('#app > *')).toHaveCount(0);
+    } finally {
+      r.close();
+      await context.close();
+    }
+  });
+}
+
+test('接続情報なし・資格エラー・GM/PL のトークン・存在しない部屋の表示', async ({ browser }) => {
+  const r = await newRoom();
+  const context = await browser.newContext();
+  try {
+    for (const name of FILES) {
+      const logs = [];
+      let page = await open(context, fileUrl(name), logs);
+      await expect(page.locator('#note')).toContainText('観戦の招待リンク');
+      await page.close();
+      page = await open(context, overlayUrl(name, r, 'x'.repeat(40)), logs);
+      await expect(page.locator('#note')).toHaveText('招待リンクのトークンが無効です');
+      await page.close();
+      page = await open(context, overlayUrl(name, { ...r, roomId: 'nonexistent00' }), logs);
+      await expect(page.locator('#note')).toHaveText('部屋が見つかりません');
+      await page.close();
+      // GM・PL のトークンでは何も表示せず、観戦用リンクを案内する（秘話が見える立場になるため）
+      for (const t of [r.tokens.gm, r.tokens.pl]) {
+        page = await open(context, overlayUrl(name, r, t), logs);
+        await expect(page.locator('#note')).toHaveText('観戦用の招待リンクで開いてください');
+        await expect(page.locator('#app > *')).toHaveCount(0);
+        await page.close();
+      }
+    }
+  } finally {
+    r.close();
+    await context.close();
+  }
+});
+
+test('3 つの見本の共通部（接続・マスク）は同一', () => {
+  const core = (name) => {
+    const s = readFileSync(join(root, 'clients/examples', `${name}.html`), 'utf8');
+    return s.slice(s.indexOf('// ==== 共通部（'), s.indexOf('// ==== 共通部ここまで ===='));
+  };
+  const first = core(FILES[0]);
+  expect(first.length).toBeGreaterThan(1000);
+  for (const name of FILES) expect(core(name)).toBe(first);
+});

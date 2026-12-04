@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src http: https:; connect-src ws: wss:">
+<title>配信オーバーレイ（ノベルゲーム風）</title>
+<style>
+/* OBS のブラウザソース用（推奨サイズ 幅 1920 × 高さ 1080）。背景は透明。
+   長さは rem 単位で、幅 1920px のとき 1rem = 16px。ブラウザソースの幅を変えても比率が保たれます。 */
+html { font-size: calc(100vw / 120); }
+body { margin: 0; height: 100vh; overflow: hidden; background: transparent; color: #fff;
+  font-family: "Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", system-ui, sans-serif; } /* 書体はここ */
+/* 使い方・接続状態の表示 */
+#note { position: fixed; left: 50%; top: 2rem; transform: translateX(-50%); max-width: 70rem; padding: .8rem 1.6rem;
+  background: rgba(0, 0, 0, .75); border-radius: .6rem; font-size: 1.6rem; line-height: 1.5; }
+/* 発言者の顔を大きく、下に名前と台詞の枠。位置・大きさ・色はここ */
+#app { position: fixed; inset: 0; }
+#face { position: absolute; left: 12rem; bottom: 15rem; height: 50rem; max-width: 40rem; object-fit: contain; object-position: left bottom;
+  filter: drop-shadow(0 .5rem 1.5rem rgba(0, 0, 0, .5)); }
+#box { position: absolute; left: 8rem; right: 8rem; bottom: 3rem; height: 11rem; padding: 2rem 3rem; box-sizing: border-box;
+  background: rgba(10, 12, 32, .85); border: .25rem solid rgba(255, 255, 255, .7); border-radius: 1.2rem; }
+#who { position: absolute; left: 2rem; top: -3.6rem; padding: .3rem 2.4rem; font-size: 2.6rem; font-weight: 700; color: var(--c, #fff);
+  background: rgba(10, 12, 32, .92); border: .2rem solid rgba(255, 255, 255, .7); border-radius: .8rem; }
+#text { font-size: 2.5rem; line-height: 1.6; white-space: pre-wrap; overflow: hidden; height: 100%; }
+#box[data-outcome=success] { border-color: #3ecf6e; } #box[data-outcome=critical] { border-color: #ffd23f; }  /* ダイスの結果で枠の色 */
+#box[data-outcome=failure] { border-color: #e5484d; } #box[data-outcome=fumble] { border-color: #b36bff; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="note" hidden></div>
+<script>
+// ==== 共通部（3つの見本で同じ）: 接続・状態の更新・秘話とシークレットのマスク。見た目を変えるだけなら触らない ====
+const $ = (s) => document.querySelector(s);
+const q = new URLSearchParams(location.search); // 観戦の招待リンクの ? 以降と同じ形式（server / room / token）。name で参加者名を変えられる
+const room = q.get('room') || '', token = q.get('token') || '';
+let server = (q.get('server') || '').trim().replace(/\/+$/, '');
+if (server && !/^[a-z][a-z0-9+.-]*:\/\//i.test(server)) server = 'http://' + server;
+const note = (t) => { const n = $('#note'); n.textContent = t; n.hidden = !t; };
+// 名前・発言・色・画像 ID は信用しない: 文字は textContent だけ、色は CSS.supports で確かめて個別のプロパティだけ、画像は 64 桁 hex だけ通す
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const paint = (e, prop, v) => { if (typeof v === 'string' && CSS.supports('color', v)) e.style.setProperty(prop, v); };
+// 画像は GET の ?token= で img タグから読める。state.images に載っていないものは取りに行かない（404 の URL がコンソールに残るのを避ける）
+const imageUrl = (state, hash) => state.images.some((i) => i.hash === hash) && /^[0-9a-f]{64}$/.test(hash)
+  ? `${server}/api/rooms/${encodeURIComponent(room)}/images/${hash}?token=${encodeURIComponent(token)}` : '';
+// 秘話（to あり）は誰にも出さない。シークレット（message.secret / dice.secret）は中身を隠す。観戦者向けの規則（docs/CLIENT-GUIDE.md §1）
+const visibility = (m) => (m.to && m.to.length ? 'hidden' : m.secret || (m.dice && m.dice.secret) ? 'masked' : 'full');
+const outcome = (d) => (d.critical ? 'critical' : d.fumble ? 'fumble' : d.success ? 'success' : d.failure ? 'failure' : '');
+const OUTCOME = { critical: 'クリティカル', fumble: 'ファンブル', success: '成功', failure: '失敗' }; // 表示ラベル
+const store = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* 使えなくても動く */ } } };
+
+// 読むイベント: chat.message / character.added|updated|removed / state.replaced。他のイベントは seq の連番確認だけして無視する
+function apply(s, ev) {
+  const put = (list, x) => (list.some((i) => i.id === x.id) ? list.map((i) => (i.id === x.id ? x : i)) : [...list, x]);
+  if (ev.type === 'chat.message') return { ...s, messages: [...s.messages, ev.message].slice(-100) };
+  if (ev.type === 'character.added' || ev.type === 'character.updated') return { ...s, characters: put(s.characters, ev.character) };
+  if (ev.type === 'character.removed') return { ...s, characters: s.characters.filter((c) => c.id !== ev.id) };
+  if (ev.type === 'state.replaced') return ev.state;
+  return s;
+}
+
+// 接続して onChange(state, event) を呼ぶ。snapshot のときは event が undefined。close コードは docs/CLIENT-GUIDE.md §3
+const USAGE = '接続情報がありません。観戦の招待リンクの「?」から後ろ（server=…&room=…&token=…）を、この HTML の URL の後ろに付けてください。';
+const ENDED = { 4401: '招待リンクのトークンが無効です', 4404: '部屋が見つかりません', 4410: 'セッションは終了しました', 4429: '参加者の上限に達しました' };
+function start(onChange) {
+  let ok = false;
+  try { ok = room && token && ['http:', 'https:'].includes(new URL(server).protocol); } catch { /* 下の使い方表示へ */ }
+  if (!ok) return note(USAGE);
+  let ws, seq, state, tries = 0, done = false;
+  const end = (msg) => { done = true; $('#app').replaceChildren(); note(msg); };
+  const open = () => {
+    seq = state = undefined;
+    const p = new URLSearchParams({ token, name: q.get('name') || 'オーバーレイ' }); // 観戦でも参加者一覧に出る（G35）
+    const pid = store.get('overlay-pid-' + room);
+    if (pid) p.set('pid', pid);
+    ws = new WebSocket(`${server.replace(/^http/, 'ws')}/api/rooms/${encodeURIComponent(room)}/ws?${p}`);
+    ws.onmessage = (e) => {
+      let m;
+      try { m = JSON.parse(e.data); } catch { return ws.close(); }
+      if (m.type === 'snapshot') {
+        if (m.self.role !== 'spectator') { done = true; ws.close(); return end('観戦用の招待リンクで開いてください'); } // GM・PL のリンクは秘話が見える立場になる
+        store.set('overlay-pid-' + room, m.self.id);
+        state = { ...m.state, messages: m.state.messages.slice(-100) }; seq = m.seq; tries = 0; note('');
+        onChange(state);
+      } else if (m.type === 'event') {
+        if (!state || m.seq !== seq + 1) return ws.close(); // 欠番: 補修せず再接続して snapshot からやり直す
+        seq = m.seq; state = apply(state, m.event);
+        onChange(state, m.event);
+      } // reply は使わない（このクライアントはコマンドを送らない）
+    };
+    ws.onclose = (e) => {
+      if (done) return;
+      if (ENDED[e.code]) return end(ENDED[e.code]);
+      if (tries >= 10) return end('接続できません。ブラウザソースを更新してください');
+      note('再接続中…'); setTimeout(open, Math.min(30000, 1000 * 2 ** tries++));
+    };
+  };
+  open();
+}
+// ==== 共通部ここまで ====
+
+const TYPE_MS = 40; // 文字送りの間隔（ミリ秒）。0 にすると一度に出す
+const app = $('#app'), face = el('img'), box = el('div'), who = el('div'), text = el('div');
+face.id = 'face'; box.id = 'box'; who.id = 'who'; text.id = 'text'; face.alt = ''; face.referrerPolicy = 'no-referrer';
+box.append(who, text);
+let timer;
+
+function show(state, m, typing) {
+  const v = visibility(m);
+  if (v === 'hidden') return;
+  clearInterval(timer);
+  const masked = v === 'masked';
+  // 顔: speaker.characterId のキャラ、無ければ同じ名前のキャラ
+  const c = masked ? undefined : state.characters.find((x) => x.id === m.speaker.characterId) || state.characters.find((x) => x.name === m.speaker.name);
+  const url = c && c.image ? imageUrl(state, c.image) : '';
+  if (url) face.src = url; else face.removeAttribute('src');
+  face.hidden = !url;
+  who.textContent = masked ? '' : m.speaker.name;
+  who.hidden = masked;
+  who.style.removeProperty('--c'); paint(who, '--c', m.color);
+  box.dataset.outcome = masked || !m.dice ? '' : outcome(m.dice);
+  const line = masked ? 'シークレットダイス' : m.dice ? `${m.dice.command}\n${m.dice.result}` : m.text;
+  const chars = [...line];
+  let n = typing && TYPE_MS > 0 ? 0 : chars.length;
+  text.textContent = chars.slice(0, n).join('');
+  if (n < chars.length) timer = setInterval(() => { text.textContent = chars.slice(0, ++n).join(''); if (n >= chars.length) clearInterval(timer); }, TYPE_MS);
+  app.replaceChildren(...(url ? [face] : []), box);
+}
+
+start((state, ev) => {
+  if (ev && ev.type === 'chat.message') show(state, ev.message, true);
+  else if (!ev) { const last = [...state.messages].reverse().find((m) => visibility(m) !== 'hidden'); if (last) show(state, last, false); } // 接続直後は直近の 1 件を出す
+});
+</script>
+</body>
+</html>
