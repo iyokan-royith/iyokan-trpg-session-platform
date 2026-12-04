@@ -1,0 +1,106 @@
+// Pages の紹介ページ（/）: リンクの到達、OGP と画像の実寸、旧 URL（招待リンク形式）の引き継ぎ。
+import { test, expect } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { root, PAGES_URL, buildPages, startApi, startPages, pngSize } from './pages-helpers.mjs';
+
+const REPO = '/iyokan-royith/iyokan-trpg-session-platform';
+test.beforeAll(() => { buildPages(); });
+
+test('紹介ページ: 全リンクが届く（同一サイトは 200、GitHub はリポジトリに実在するパス）', async ({ page }) => {
+  const pages = await startPages();
+  try {
+    await page.goto(`${pages.url}/`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('TRPG セッション基盤');
+    const hrefs = await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.href));
+    expect(hrefs.length).toBeGreaterThanOrEqual(8);
+    const same = hrefs.filter((h) => h.startsWith(pages.url));
+    const github = hrefs.filter((h) => !h.startsWith(pages.url));
+    expect(same.map((h) => new URL(h).pathname)).toEqual(expect.arrayContaining(['/app/', '/terms.html', '/privacy.html', '/contact.html']));
+    for (const h of same) expect((await page.request.get(h)).status(), h).toBe(200);
+    expect(github.length).toBeGreaterThanOrEqual(3);
+    for (const h of github) {
+      const u = new URL(h);
+      expect(u.origin, h).toBe('https://github.com');
+      expect(u.pathname.startsWith(REPO), h).toBe(true);
+      const rest = u.pathname.slice(REPO.length);
+      if (rest !== '') {
+        const m = rest.match(/^\/blob\/main\/(.+)$/);
+        expect(m, h).not.toBeNull();
+        expect(existsSync(join(root, m[1])), h).toBe(true);
+      }
+    }
+    // 画像の読み込みと alt
+    const img = page.locator('main img');
+    await expect(img).toHaveAttribute('alt', /.+/);
+    await expect.poll(() => img.evaluate((i) => i.complete && i.naturalWidth)).toBe(1280);
+    // 360px 幅でも横スクロールが出ない
+    await page.setViewportSize({ width: 360, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // 外部のスクリプト・フォント・スタイルを読まない
+    const html = await readFile(join(root, 'dist/pages/index.html'), 'utf8');
+    expect(html).not.toMatch(/<(script|link)[^>]+(src|href)="https?:/);
+  } finally { pages.server.close(); }
+});
+
+test('紹介ページ: OGP メタが揃い、画像は 1200x630 で 1MB 以下、絶対 URL は PAGES_URL 配下', async ({ page }) => {
+  const pages = await startPages();
+  try {
+    await page.goto(`${pages.url}/`);
+    const meta = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('meta[property], meta[name]')].map((m) => [m.getAttribute('property') ?? m.getAttribute('name'), m.content])));
+    for (const k of ['description', 'og:title', 'og:description', 'og:type', 'og:url', 'og:image', 'og:image:width', 'og:image:height', 'og:image:alt', 'twitter:card']) expect(meta[k], k).toBeTruthy();
+    expect(meta['twitter:card']).toBe('summary_large_image');
+    expect(meta['og:url']).toBe(PAGES_URL);
+    expect(meta['og:image']).toBe(`${PAGES_URL}assets/og.png`);
+    const file = join(root, 'dist/pages', new URL(meta['og:image']).pathname.slice(new URL(PAGES_URL).pathname.length));
+    const buf = await readFile(file);
+    expect(pngSize(buf)).toEqual({ width: Number(meta['og:image:width']), height: Number(meta['og:image:height']) });
+    expect(pngSize(buf)).toEqual({ width: 1200, height: 630 });
+    expect((await stat(file)).size).toBeLessThanOrEqual(1024 * 1024);
+    // 公開 URL 相当の値を外して配信しても、同じパスで画像が届く
+    expect((await page.request.get(`${pages.url}/assets/og.png`)).status()).toBe(200);
+  } finally { pages.server.close(); }
+});
+
+test('旧 URL: 招待リンク形式の query / hash 付きのトップは app/ へ引き継がれ、入室画面まで進む', async ({ browser }) => {
+  const api = await startApi();
+  const pages = await startPages();
+  const context = await browser.newContext();
+  try {
+    const created = await (await fetch(`${api.url}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '旧URL', system: 'DiceBot' }) })).json();
+    const q = new URLSearchParams({ server: api.url, room: created.roomId, token: created.tokens.pl });
+    const requests = [];
+    const page = await context.newPage();
+    page.on('request', (r) => requests.push(r.url()));
+    // query 付き（招待リンク）
+    await page.goto(`${pages.url}/?${q}`);
+    await expect(page.locator('#join')).toBeVisible({ timeout: 10000 });
+    const u = new URL(page.url());
+    expect(u.pathname).toBe('/app/');
+    expect(u.searchParams.get('room')).toBe(created.roomId);
+    expect(u.searchParams.get('token')).toBe(created.tokens.pl);
+    expect(u.searchParams.get('server')).toBe(api.url);
+    // 引き継ぎの途中でも、トークンを紹介ページ側の外部リクエストに出さない（Pages 自身と API 以外へ送っていない）
+    for (const r of requests) expect([pages.url, api.url].some((o) => r.startsWith(o)), r).toBe(true);
+    // 入口だけ（?server=）と、hash は保たれる
+    await page.goto(`${pages.url}/?server=${encodeURIComponent(api.url)}#memo`);
+    await expect(page.locator('#server-input')).toHaveValue(api.url);
+    expect(new URL(page.url()).pathname).toBe('/app/');
+    expect(new URL(page.url()).hash).toBe('#memo');
+    // hash 形式（#server=...&room=...&token=...）も app/ へ渡る
+    await page.goto(`${pages.url}/#${q}`);
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/app/');
+    expect(new URL(page.url()).hash).toBe(`#${q}`);
+    // 復元・OBS 表示用のパラメータでも渡る
+    await page.goto(`${pages.url}/?server=${encodeURIComponent(api.url)}&restore=abc`);
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/app/');
+    // query 無しのトップは紹介ページのまま
+    await page.goto(`${pages.url}/`);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('TRPG セッション基盤');
+    expect(new URL(page.url()).pathname).toBe('/');
+    // 無関係な query（広告用の印など）はそのまま紹介ページ
+    await page.goto(`${pages.url}/?utm_source=x`);
+    expect(new URL(page.url()).pathname).toBe('/');
+  } finally { await context.close(); pages.server.close(); if (api.child.exitCode === null) api.child.kill(); }
+});
