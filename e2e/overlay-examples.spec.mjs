@@ -296,6 +296,77 @@ test('招待リンクを貼るパネル（file:// と http 配信、3 形式）'
   }
 });
 
+// &map=1: 部屋のマップの背景・前景を敷く。snapshot・map.update・state.replaced に追従し、無ければ従来の背景、map 無しなら描かない
+test('map=1: マップの背景と前景の同期', async ({ browser }) => {
+  const r = await newRoom();
+  const context = await browser.newContext();
+  const logs = [];
+  const upload = async (tag) => (await (await fetch(`${base}/api/rooms/${r.roomId}/images`, { method: 'POST', headers: { authorization: `Bearer ${r.tokens.gm}`, 'content-type': 'image/png' }, body: Buffer.concat([PNG, Buffer.from(`map-${tag}-${Date.now()}`)]) })).json()).hash;
+  const loaded = (loc) => loc.evaluate((i) => i.complete && i.naturalWidth > 0);
+  try {
+    const [bg1, fg1, bg2, bg3] = [await upload('bg1'), await upload('fg1'), await upload('bg2'), await upload('bg3')];
+    for (const name of FILES) {
+      await r.gm.send({ type: 'map.update', patch: { background: bg1, foreground: fg1, foregroundFit: 'cover', foregroundAnchor: 'top-left' } });
+      const joined = (n) => r.gm.waitEvent((e) => e.type === 'participant.joined' && e.participant.name === n);
+      const qs = (extra) => new URLSearchParams({ server: base, room: r.roomId, token: r.tokens.spectator, ...extra });
+      // map=1: 接続時（snapshot）に背景→前景の順で出る。配置: 背景は cover・中央、前景は foregroundFit / foregroundAnchor
+      const page = await open(context, `${fileUrl(name)}?${qs({ map: '1', name: `M-${name}` })}`, logs);
+      await joined(`M-${name}`);
+      const imgs = page.locator('#map img');
+      await expect(imgs).toHaveCount(2);
+      await expect(imgs.nth(0)).toHaveAttribute('src', new RegExp(`/images/${bg1}\\?`));
+      await expect(imgs.nth(1)).toHaveAttribute('src', new RegExp(`/images/${fg1}\\?`));
+      expect(await imgs.nth(0).evaluate((i) => [getComputedStyle(i).objectFit, getComputedStyle(i).objectPosition])).toEqual(['cover', '50% 50%']);
+      expect(await imgs.nth(1).evaluate((i) => [getComputedStyle(i).objectFit, getComputedStyle(i).objectPosition])).toEqual(['cover', '0% 0%']);
+      await expect.poll(() => loaded(imgs.nth(0))).toBe(true);
+      expect(await page.evaluate(() => document.body.classList.contains('preview'))).toBe(false); // 画像があるので市松は出ない
+      // map.update に追従（背景の差し替え、前景の取り外し、Fit / Anchor の変更）
+      await r.gm.send({ type: 'map.update', patch: { background: bg2, foreground: fg1, foregroundFit: 'contain', foregroundAnchor: 'bottom-right' } });
+      await expect(imgs.nth(0)).toHaveAttribute('src', new RegExp(`/images/${bg2}\\?`));
+      await expect.poll(() => imgs.nth(1).evaluate((i) => [getComputedStyle(i).objectFit, getComputedStyle(i).objectPosition])).toEqual(['contain', '100% 100%']);
+      await r.gm.send({ type: 'map.update', patch: { foreground: null } });
+      await expect(imgs).toHaveCount(1);
+      // state.replaced に追従
+      const cur = await (await fetch(`${base}/api/rooms/${r.roomId}/state?token=${r.tokens.gm}`)).json();
+      cur.map.background = bg3;
+      expect((await fetch(`${base}/api/rooms/${r.roomId}/state`, { method: 'PUT', headers: { authorization: `Bearer ${r.tokens.gm}`, 'content-type': 'application/json' }, body: JSON.stringify(cur) })).ok).toBe(true);
+      await expect(imgs.nth(0)).toHaveAttribute('src', new RegExp(`/images/${bg3}\\?`));
+      // 画像が 1 枚も無ければ従来の背景（OBS 外では市松、transparent=1 なら透明）
+      await r.gm.send({ type: 'map.update', patch: { background: null } });
+      await expect(imgs).toHaveCount(0);
+      await expect(page.locator('body.preview')).toHaveCount(1);
+      await page.close();
+      const clear = await open(context, `${fileUrl(name)}?${qs({ map: '1', transparent: '1', name: `C-${name}` })}`, logs);
+      await joined(`C-${name}`);
+      await expect(clear.locator('#map img')).toHaveCount(0);
+      await expect(clear.locator('body.preview')).toHaveCount(0);
+      await clear.close();
+      // map 無しでは、画像があってもマップを描かない
+      await r.gm.send({ type: 'map.update', patch: { background: bg1 } });
+      const plain = await open(context, `${fileUrl(name)}?${qs({ name: `P-${name}` })}`, logs);
+      await joined(`P-${name}`);
+      await expect(plain.locator('#map')).toHaveCount(0);
+      await expect(plain.locator('img[src*="/images/' + bg1 + '"]')).toHaveCount(0);
+      await plain.close();
+      // 貼り付けパネルからの遷移: いまのページの map=1・transparent=1 は引き継ぎ、招待リンク由来の他のキーは持ち込まない
+      const panel = await open(context, `${fileUrl(name)}?map=1&transparent=1`, logs);
+      await panel.locator('#paste input').fill(`https://example.test/app/?${qs({ map: '0', transparent: '0', x: '1', name: `Q-${name}` })}`);
+      await panel.locator('#paste button').click();
+      await panel.waitForURL((u) => u.searchParams.has('token'));
+      const u = new URL(panel.url());
+      expect([...u.searchParams.keys()].sort()).toEqual(['map', 'name', 'room', 'server', 'token', 'transparent']);
+      expect([u.searchParams.get('map'), u.searchParams.get('transparent')]).toEqual(['1', '1']);
+      await joined(`Q-${name}`);
+      await expect(panel.locator('#map img')).toHaveCount(1); // bg1 が出ている（map=1 が効いている）
+      await panel.close();
+    }
+    for (const t of Object.values(r.tokens)) expect(logs.join('\n')).not.toContain(t);
+  } finally {
+    r.close();
+    await context.close();
+  }
+});
+
 test('Pages の配布物（別オリジン）から実サーバへ接続できる', async ({ browser }) => {
   buildPages();
   const pages = await startPages();
