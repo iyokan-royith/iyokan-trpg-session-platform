@@ -31,10 +31,10 @@ body { margin: 0; height: 100vh; overflow: hidden; background: transparent; colo
 .val { min-width: 5.2rem; text-align: right; font-variant-numeric: tabular-nums; }
 .bar[data-changed] { animation: flash 1.2s ease-out; }                    /* 値が変わった行を光らせる */
 @keyframes flash { from { background: rgba(255, 220, 90, .6); } }
-#dice { position: fixed; right: 2.5rem; bottom: 2.5rem; width: 44rem; display: flex; flex-direction: column; gap: .6rem; }
-.roll { padding: .7rem 1.2rem; background: rgba(15, 18, 30, .78); border-radius: .8rem; font-size: 1.7rem; line-height: 1.4; }
+#dice { position: fixed; right: 2.5rem; bottom: 2.5rem; width: 66rem; display: flex; flex-direction: column; gap: .6rem; }
+.roll { padding: .7rem 1.2rem; background: rgba(15, 18, 30, .78); border-radius: .8rem; font-size: 1.45rem; line-height: 1.4; }
 .roll b { color: #ffd866; margin-right: .8rem; }
-.roll small { display: block; opacity: .75; font-size: 1.3rem; }
+.roll small { opacity: .75; font-size: 1.2rem; margin-right: .8rem; }
 .badge { margin-left: .8rem; padding: .1rem .7rem; border-radius: .4rem; background: var(--k); }
 [data-outcome=success] { --k: #1f9d55; } [data-outcome=critical] { --k: #d4a017; }
 [data-outcome=failure] { --k: #c0392b; } [data-outcome=fumble] { --k: #7b1fa2; }
@@ -169,9 +169,8 @@ function renderDice(state) {
     if (visibility(m) === 'masked') { row.textContent = 'シークレットダイス'; return row; }
     const kind = outcome(m.dice);
     row.dataset.outcome = kind;
-    row.append(el('b', '', m.speaker.name), el('span', '', m.dice.result));
+    row.append(el('b', '', m.speaker.name), el('small', '', m.dice.command), el('span', '', m.dice.result)); // 名前・コマンド・結果・判定を 1 行に並べる
     if (kind) row.append(el('span', 'badge', OUTCOME[kind]));
-    row.append(el('small', '', m.dice.command));
     return row;
   }));
 }

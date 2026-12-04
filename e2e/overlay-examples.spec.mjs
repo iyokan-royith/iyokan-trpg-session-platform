@@ -140,6 +140,11 @@ for (const name of FILES) {
         await expect(page.locator('#app .line')).toHaveCount(0, { timeout: 20000 });
         await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=100 【聞き耳】' });
         await expect(page.locator('#app .line.dice .badge')).toHaveText(/成功|クリティカル/);
+        // 長いダイス結果（名前・コマンド・結果・判定ラベル）も、1920x1080 で 1 行に収まる
+        await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: 'CC<=85 【図書館】' });
+        const long = page.locator('#app .line.dice', { hasText: 'ボーナス・ペナルティダイス' }).last();
+        await expect(long).toBeVisible();
+        expect((await long.boundingBox()).height).toBeLessThan(80); // 2 行なら約 108px
         await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=0 【運】' });
         await expect(page.locator('#app .line.dice[data-outcome=failure], #app .line.dice[data-outcome=fumble]')).toHaveCount(1);
         await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=99 【SECRET-DICE-LABEL】', secret: true });

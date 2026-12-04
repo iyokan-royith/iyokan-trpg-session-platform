@@ -15,16 +15,16 @@ body { margin: 0; height: 100vh; overflow: hidden; background: transparent; colo
 /* 使い方・接続状態の表示 */
 #note { position: fixed; left: 50%; top: 2rem; transform: translateX(-50%); max-width: 70rem; padding: .8rem 1.6rem;
   background: rgba(0, 0, 0, .75); border-radius: .6rem; font-size: 1.6rem; line-height: 1.5; }
-/* 画面下に、最新の発言とダイス結果を大きく出す。色・大きさ・位置はここ */
-#app { position: fixed; left: 8rem; right: 8rem; bottom: 4rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; }
-.line { max-width: 100%; text-align: center; font-size: 3.2rem; font-weight: 700; line-height: 1.4;
-  -webkit-text-stroke: .5rem #000; paint-order: stroke fill; text-shadow: 0 .2rem .6rem rgba(0, 0, 0, .6);
+/* 画面下に、最新の発言とダイス結果を出す。色・大きさ・位置はここ。1920 幅で、名前・コマンド・結果・判定が 1 行に並ぶ大きさにしてある（長いものは折り返す） */
+#app { position: fixed; left: 4rem; right: 4rem; bottom: 4rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+.line { max-width: 100%; text-align: center; font-size: 2.4rem; font-weight: 700; line-height: 1.4;
+  -webkit-text-stroke: .35rem #000; paint-order: stroke fill; text-shadow: 0 .2rem .6rem rgba(0, 0, 0, .6);
   transition: opacity .5s; animation: in .25s ease-out; }
 .line.out { opacity: 0; }
-.who { color: var(--c, #ffd866); margin-right: 1.2rem; font-size: 2.4rem; }  /* 発言者名。発言に色があればその色 */
-.cmd { font-size: 2rem; font-weight: 400; margin-right: 1rem; opacity: .85; }
-.dice .say { font-size: 3.4rem; }                                             /* ダイス結果は一回り大きく */
-.badge { margin-left: 1.2rem; padding: 0 1.2rem; border-radius: .6rem; font-size: 3rem; background: var(--k); -webkit-text-stroke: 0; }
+.who { color: var(--c, #ffd866); margin-right: 1rem; font-size: 1.9rem; }  /* 発言者名。発言に色があればその色 */
+.cmd { font-size: 1.5rem; font-weight: 400; margin-right: .8rem; opacity: .85; }
+.dice .say { font-size: 2.1rem; }                                             /* ダイス結果 */
+.badge { margin-left: 1rem; padding: 0 1rem; border-radius: .5rem; font-size: 1.8rem; background: var(--k); -webkit-text-stroke: 0; }
 [data-outcome=success] { --k: #1f9d55; } [data-outcome=critical] { --k: #d4a017; }  /* 成功・クリティカル */
 [data-outcome=failure] { --k: #c0392b; } [data-outcome=fumble] { --k: #7b1fa2; }    /* 失敗・ファンブル */
 .masked { opacity: .8; font-style: italic; }
