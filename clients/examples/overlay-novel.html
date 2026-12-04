@@ -30,11 +30,11 @@ body.preview { background: #2b2f3a repeating-conic-gradient(#363b49 0 25%, #2b2f
 #app { position: fixed; inset: 0; }
 #face { position: absolute; left: 12rem; bottom: 15rem; height: 50rem; max-width: 40rem; object-fit: contain; object-position: left bottom;
   filter: drop-shadow(0 .5rem 1.5rem rgba(0, 0, 0, .5)); }
-#box { position: absolute; left: 8rem; right: 8rem; bottom: 3rem; height: 11rem; padding: 2rem 3rem; box-sizing: border-box;
+#box { position: absolute; left: 8rem; right: 8rem; bottom: 3rem; min-height: 11rem; padding: 2rem 3rem; box-sizing: border-box;
   background: rgba(10, 12, 32, .85); border: .25rem solid rgba(255, 255, 255, .7); border-radius: 1.2rem; }
 #who { position: absolute; left: 2rem; top: -3.6rem; padding: .3rem 2.4rem; font-size: 2.6rem; font-weight: 700; color: var(--c, #fff);
   background: rgba(10, 12, 32, .92); border: .2rem solid rgba(255, 255, 255, .7); border-radius: .8rem; }
-#text { font-size: 2.5rem; line-height: 1.6; white-space: pre-wrap; overflow: hidden; height: 100%; }
+#text { font-size: 2.5rem; line-height: 1.6; white-space: pre-wrap; overflow: hidden; max-height: 12rem; } /* 3 行まで。ダイスはコマンドと結果の 2 行 */
 #box[data-outcome=success] { border-color: #3ecf6e; } #box[data-outcome=critical] { border-color: #ffd23f; }  /* ダイスの結果で枠の色 */
 #box[data-outcome=failure] { border-color: #e5484d; } #box[data-outcome=fumble] { border-color: #b36bff; }
 </style>

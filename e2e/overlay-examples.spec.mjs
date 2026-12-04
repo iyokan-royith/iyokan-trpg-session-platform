@@ -179,6 +179,10 @@ for (const name of FILES) {
         await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=100 【目星】' });
         await expect(page.locator('#text')).toContainText(/成功|クリティカル/, { timeout: 15000 });
         await expect(page.locator('#box')).toHaveAttribute('data-outcome', /success|critical/);
+        // ダイスはコマンドと結果の 2 行。どちらも枠で切れずに見える（文字送りが終わってから測る）
+        await expect.poll(() => page.locator('#text').evaluate((e) => e.scrollHeight - e.clientHeight), { timeout: 15000 }).toBeLessThanOrEqual(1);
+        const [textBox, frame] = [await page.locator('#text').boundingBox(), await page.locator('#box').boundingBox()];
+        expect(textBox.y + textBox.height).toBeLessThanOrEqual(frame.y + frame.height);
         await lateImage(r, page, '#face', true);
       }
 
