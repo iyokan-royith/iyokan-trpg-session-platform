@@ -146,7 +146,7 @@ for (const name of FILES) {
         await expect(long).toBeVisible();
         expect((await long.boundingBox()).height).toBeLessThan(80); // 2 行なら約 108px
         await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=0 【運】' });
-        await expect(page.locator('#app .line.dice[data-outcome=failure], #app .line.dice[data-outcome=fumble]')).toHaveCount(1);
+        await expect(page.locator('#app .line.dice[data-outcome=failure], #app .line.dice[data-outcome=fumble]').last()).toBeVisible(); // 先に出した CC<=85 も失敗し得るので、件数は問わない
         await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=99 【SECRET-DICE-LABEL】', secret: true });
         await expect(page.locator('#app')).toContainText('シークレットダイス');
         await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: 'LAST-LINE2', color: 'rgb(255, 0, 0)' });
@@ -219,24 +219,79 @@ test('接続情報なし・資格エラー・GM/PL のトークン・存在し�
     for (const name of FILES) {
       const logs = [];
       let page = await open(context, fileUrl(name), logs);
-      await expect(page.locator('#note')).toContainText('観戦の招待リンク');
+      await expect(page.locator('#paste')).toContainText('招待リンクを貼ってください');
       await page.close();
       page = await open(context, overlayUrl(name, r, 'x'.repeat(40)), logs);
-      await expect(page.locator('#note')).toHaveText('招待リンクのトークンが無効です');
+      await expect(page.locator('#paste p').first()).toHaveText('招待リンクのトークンが無効です'); // 貼り直せる
       await page.close();
       page = await open(context, overlayUrl(name, { ...r, roomId: 'nonexistent00' }), logs);
-      await expect(page.locator('#note')).toHaveText('部屋が見つかりません');
+      await expect(page.locator('#paste p').first()).toHaveText('部屋が見つかりません');
       await page.close();
       // GM・PL のトークンでは何も表示せず、観戦用リンクを案内する（秘話が見える立場になるため）
       for (const t of [r.tokens.gm, r.tokens.pl]) {
         page = await open(context, overlayUrl(name, r, t), logs);
-        await expect(page.locator('#note')).toHaveText('観戦用の招待リンクで開いてください');
+        await expect(page.locator('#paste p').first()).toHaveText('観戦用の招待リンクで開いてください');
         await expect(page.locator('#app > *')).toHaveCount(0);
         await page.close();
       }
     }
   } finally {
     r.close();
+    await context.close();
+  }
+});
+
+// 接続情報が無いとき: 招待リンクを貼るパネル。3 つの形式・Enter・足りない入力・遷移後の URL・接続中の非表示・トークンの非表示
+test('招待リンクを貼るパネル（file:// と http 配信、3 形式）', async ({ browser }) => {
+  buildPages();
+  const pages = await startPages();
+  const r = await newRoom();
+  const context = await browser.newContext();
+  const logs = [];
+  const query = new URLSearchParams({ server: base, room: r.roomId, token: r.tokens.spectator }).toString();
+  try {
+    let n = 0;
+    for (const origin of ['file', 'http']) {
+      for (const name of FILES) {
+        const start = origin === 'file' ? fileUrl(name) : `${pages.url}/examples/${name}.html`;
+        for (const [format, enter] of [[(q) => `  https://example.test/app/?${q}&x=1#frag\n`, false], [(q) => `?${q}&x=1`, true], [(q) => `${q}&x=1`, false]]) {
+          const watch = `Panel-${++n}`;
+          const f = { text: format(`${query}&name=${watch}`), enter };
+          const page = await open(context, start, logs);
+          const input = page.locator('#paste input');
+          await expect(input).toBeVisible();
+          await expect(page.locator('#app')).toHaveText('');
+          // 足りない入力: エラーを出し、遷移しない。エラー文にトークンの値は出ない
+          await input.fill(`?server=${encodeURIComponent(base)}&token=${r.tokens.spectator}`);
+          await page.locator('#paste button').click();
+          await expect(page.locator('#paste .err')).toContainText('room');
+          expect(await page.locator('#paste').textContent()).not.toContain(r.tokens.spectator);
+          expect(page.url()).toBe(start);
+          await input.fill('');
+          await page.locator('#paste button').click();
+          await expect(page.locator('#paste .err')).toContainText('server・room・token');
+          // 正しい入力: server / room / token（と name）だけの URL に移り、接続する
+          await input.fill(f.text);
+          if (f.enter) await input.press('Enter'); else await page.locator('#paste button').click();
+          await page.waitForURL((u) => u.searchParams.has('token'));
+          const u = new URL(page.url());
+          expect([...u.searchParams.keys()].sort()).toEqual(['name', 'room', 'server', 'token']);
+          expect(u.searchParams.get('server')).toBe(base);
+          expect(u.searchParams.get('room')).toBe(r.roomId);
+          expect(u.searchParams.get('token')).toBe(r.tokens.spectator);
+          expect(u.hash).toBe('');
+          const joinedName = u.searchParams.get('name');
+          await r.gm.waitEvent((e) => e.type === 'participant.joined' && e.participant.name === joinedName);
+          await expect(page.locator('#paste')).toHaveCount(0); // 接続できている間は出ない
+          await expect(page.locator('#note')).toBeHidden();
+          await page.close();
+        }
+      }
+    }
+    for (const t of Object.values(r.tokens)) expect(logs.join('\n')).not.toContain(t);
+  } finally {
+    r.close();
+    pages.server.close();
     await context.close();
   }
 });

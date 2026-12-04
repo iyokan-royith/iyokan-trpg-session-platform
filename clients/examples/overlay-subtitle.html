@@ -15,6 +15,12 @@ body { margin: 0; height: 100vh; overflow: hidden; background: transparent; colo
 /* 使い方・接続状態の表示 */
 #note { position: fixed; left: 50%; top: 2rem; transform: translateX(-50%); max-width: 70rem; padding: .8rem 1.6rem;
   background: rgba(0, 0, 0, .75); border-radius: .6rem; font-size: 1.6rem; line-height: 1.5; }
+/* 接続情報が無いときの、招待リンクを貼るパネル */
+#paste { position: fixed; left: 50%; top: 4rem; transform: translateX(-50%); width: 64rem; box-sizing: border-box; padding: 2rem 2.4rem;
+  background: rgba(15, 18, 30, .92); border: .2rem solid rgba(255, 255, 255, .5); border-radius: 1rem; font-size: 1.6rem; line-height: 1.6; }
+#paste p { margin: 0 0 1rem; } #paste .err { color: #ff9a9a; } #paste .hint { margin: 1rem 0 0; font-size: 1.3rem; opacity: .8; }
+#paste input { width: 100%; box-sizing: border-box; padding: .7rem 1rem; margin-bottom: 1rem; font-size: 1.6rem; }
+#paste button { padding: .5rem 2.4rem; font-size: 1.6rem; }
 /* 画面下に、最新の発言とダイス結果を出す。色・大きさ・位置はここ。1920 幅で、名前・コマンド・結果・判定が 1 行に並ぶ大きさにしてある（長いものは折り返す） */
 #app { position: fixed; left: 4rem; right: 4rem; bottom: 4rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; }
 .line { max-width: 100%; text-align: center; font-size: 2.4rem; font-weight: 700; line-height: 1.4;
@@ -66,17 +72,37 @@ function apply(s, ev) {
 }
 
 // 接続して onChange(state, event) を呼ぶ。snapshot のときは event が undefined。close コードは docs/CLIENT-GUIDE.md §3
-const USAGE = '接続情報がありません。観戦の招待リンクの「?」から後ろ（server=…&room=…&token=…）を、この HTML の URL の後ろに付けてください。';
+const USAGE = '接続情報がありません。GM から受け取った観戦用の招待リンクを貼ってください。';
 const MIXED = 'https のページから http のサーバへは接続できません（ブラウザが遮断します）。この見本を自分で http:// か file:// で開くか、サーバを https にしてください。';
 const ENDED = { 4401: '招待リンクのトークンが無効です', 4404: '部屋が見つかりません', 4410: 'セッションは終了しました', 4429: '参加者の上限に達しました' };
+// 接続情報が無い・使えないとき: 招待リンクを貼る欄を出す。貼られたものから server / room / token（と name）だけを取り出し、このページ自身の URL のクエリにして開き直す
+// 受け付ける形: 招待リンク全体 / ? 以降 / 先頭の ? が無いもの（# 以降は無視）
+function showForm(msg) {
+  note('');
+  const input = el('input'), err = el('p', 'err'), btn = el('button', '', '開く');
+  input.placeholder = '観戦用の招待リンク、または ? 以降を貼り付け'; input.autocomplete = 'off'; input.setAttribute('aria-label', '観戦用の招待リンク');
+  const go = () => {
+    const p = new URLSearchParams(input.value.trim().split('#')[0].replace(/^[^?]*\?/, ''));
+    const out = new URLSearchParams();
+    for (const k of ['server', 'room', 'token', 'name']) if ((p.get(k) || '').trim()) out.set(k, p.get(k).trim());
+    const lacking = ['server', 'room', 'token'].filter((k) => !out.has(k));
+    if (lacking.length) { err.textContent = `貼り付けたものから ${lacking.join('・')} を取り出せません。観戦用の招待リンク全体を貼ってください。`; return; }
+    location.search = `?${out}`;
+  };
+  btn.onclick = go;
+  input.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  const panel = el('div'); panel.id = 'paste';
+  panel.append(el('p', '', msg), input, btn, err, el('p', 'hint', '「開く」を押すとこのページの URL が接続用に変わります。その URL をそのまま OBS のブラウザソースに貼れます。この欄にはトークンが入るので、配信に映さないでください。'));
+  $('#paste')?.remove(); document.body.append(panel);
+}
 function start(onChange) {
   let url;
   try { url = new URL(server); } catch { /* 下の使い方表示へ */ }
-  if (!room || !token || !url || !['http:', 'https:'].includes(url.protocol)) return note(USAGE);
+  if (!room || !token || !url || !['http:', 'https:'].includes(url.protocol)) return showForm(USAGE);
   // https のページから http / ws のサーバへは、ブラウザが混在コンテンツとして遮断する（localhost 系は除く）
   if (location.protocol === 'https:' && url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return note(MIXED);
   let ws, seq, state, tries = 0, done = false;
-  const end = (msg) => { done = true; $('#app').replaceChildren(); note(msg); };
+  const end = (msg, again) => { done = true; $('#app').replaceChildren(); if (again) showForm(msg); else note(msg); }; // again: 招待リンクを貼り直せるようにする
   const open = () => {
     seq = state = undefined;
     const p = new URLSearchParams({ token, name: q.get('name') || 'オーバーレイ' }); // 観戦でも参加者一覧に出る（G35）
@@ -90,7 +116,7 @@ function start(onChange) {
       if (!obj(m)) return ws.close(); // 未知の形式は補修せず、再接続して snapshot からやり直す（CLIENT-GUIDE §3）
       if (m.type === 'snapshot') {
         if (!obj(m.self) || !obj(m.state) || !Array.isArray(m.state.messages) || !Array.isArray(m.state.characters)) return ws.close();
-        if (m.self.role !== 'spectator') { done = true; ws.close(); return end('観戦用の招待リンクで開いてください'); } // GM・PL のリンクは秘話が見える立場になる
+        if (m.self.role !== 'spectator') { done = true; ws.close(); return end('観戦用の招待リンクで開いてください', true); } // GM・PL のリンクは秘話が見える立場になる
         store.set('overlay-pid-' + room, m.self.id);
         state = { ...m.state, messages: m.state.messages.slice(-100) }; seq = m.seq; tries = 0; note('');
         onChange(state);
@@ -103,7 +129,7 @@ function start(onChange) {
     };
     ws.onclose = (e) => {
       if (done) return;
-      if (ENDED[e.code]) return end(ENDED[e.code]);
+      if (ENDED[e.code]) return end(ENDED[e.code], e.code === 4401 || e.code === 4404);
       if (tries >= 10) return end('接続できません。ブラウザソースを更新してください');
       note('再接続中…'); setTimeout(open, Math.min(30000, 1000 * 2 ** tries++));
     };
