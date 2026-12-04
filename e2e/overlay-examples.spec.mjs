@@ -101,8 +101,9 @@ for (const name of FILES) {
       // キャラクター（顔画像つき・HP つき）。名前と色に注入文字列を含むキャラも置く
       const mina = await r.gm.send({ type: 'character.add', character: { name: 'ミナ', color: '#cc3333', image: r.hash, status: [{ label: 'HP', value: 9, max: 11 }] } });
       await r.gm.send({ type: 'character.add', character: { name: '<img src=x onerror="window.__pwn=1">', color: 'red;background:url(http://127.0.0.1:9/leak)', status: [{ label: 'HP', value: 3, max: 10 }] } });
+      // シークレットのダイスは公開のダイス（<=100）と別のコマンドにする。結果の文字列が偶然一致して誤検知しないように
       // 履歴（snapshot 経由）: 秘話・message.secret・dice.secret のみ・秘話つきシークレットを、オーバーレイを開く前に入れる。最後は秘話にする
-      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=100 【HIST-SECRET-LABEL】', secret: true });
+      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=99 【HIST-SECRET-LABEL】', secret: true });
       const histSecret = (await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.text.includes('HIST-SECRET-LABEL'))).message.dice.result;
       const cur = await (await fetch(`${base}/api/rooms/${r.roomId}/state?token=${r.tokens.gm}`)).json();
       const hist = (id, extra) => ({ id, tabId: r.gm.tab, speaker: { kind: 'player', name: 'HIST-NAME-' + id }, text: 'HIST-TEXT-' + id, createdAt: Date.now(), authorId: r.gm.self.id, ...extra });
@@ -124,7 +125,7 @@ for (const name of FILES) {
       const diceEv = await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.text.includes('図書館'));
       // 秘話（GM 宛）とシークレットダイス
       await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'player', name: 'PL' }, text: 'SECRET-WHISPER-BODY', to: [r.gm.self.id] });
-      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=100 【SECRET-DICE-LABEL】', secret: true });
+      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=99 【SECRET-DICE-LABEL】', secret: true });
       const secretEv = await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.text.includes('SECRET-DICE-LABEL'));
       const secretResult = secretEv.message.dice.result;
       // 注入: 発言者名・本文・色
@@ -141,7 +142,7 @@ for (const name of FILES) {
         await expect(page.locator('#app .line.dice .badge')).toHaveText(/成功|クリティカル/);
         await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=0 【運】' });
         await expect(page.locator('#app .line.dice[data-outcome=failure], #app .line.dice[data-outcome=fumble]')).toHaveCount(1);
-        await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=100 【SECRET-DICE-LABEL】', secret: true });
+        await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=99 【SECRET-DICE-LABEL】', secret: true });
         await expect(page.locator('#app')).toContainText('シークレットダイス');
         await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: 'LAST-LINE2', color: 'rgb(255, 0, 0)' });
         await expect(page.locator('#app .line .who').last()).toHaveCSS('color', 'rgb(255, 0, 0)');

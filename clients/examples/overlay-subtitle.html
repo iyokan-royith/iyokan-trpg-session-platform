@@ -82,7 +82,7 @@ function start(onChange) {
     const p = new URLSearchParams({ token, name: q.get('name') || 'オーバーレイ' }); // 観戦でも参加者一覧に出る（G35）
     const pid = store.get('overlay-pid-' + room);
     if (pid) p.set('pid', pid);
-    try { ws = new WebSocket(`${server.replace(/^http/, 'ws')}/api/rooms/${encodeURIComponent(room)}/ws?${p}`); } catch (err) { return end(`接続できません: ${err.message}`); }
+    try { ws = new WebSocket(`${server.replace(/^http/, 'ws')}/api/rooms/${encodeURIComponent(room)}/ws?${p}`); } catch { return end('接続できません。server= の値を確かめてください'); } // 例外の文言には接続先 URL（トークン入り）が含まれ得るので画面に出さない
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return ws.close(); }
