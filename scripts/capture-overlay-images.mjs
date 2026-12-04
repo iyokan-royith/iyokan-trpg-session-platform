@@ -2,12 +2,13 @@
 // ローカルサーバにデモの部屋を作り（キャラクター・顔画像・発言・ダイス・秘話・シークレットダイス）、
 // 各見本（clients/examples/overlay-*.html）を観戦トークンで実際に接続して、自作の背景の上に重ねた 1920x1080 を
 //   overlay-subtitle / overlay-status / overlay-novel の JPEG として書き出す。
-// 素材（背景・顔画像）はこのファイル内の SVG で、外部の画像は使わない。URL・トークンは画像に写らない（ブラウザの枠なし）。
+// 背景はこのファイル内の SVG。キャラクターのイラストは、撮影のたびにいらすとや（https://www.irasutoya.com/）から取得して一時ディレクトリに置き、終了時に消す（素材はリポジトリに入れない）。URL・トークンは画像に写らない（ブラウザの枠なし）。
 // 秘話の本文とシークレットダイスの中身が画面（DOM）に無いことも確かめ、あれば失敗する。CI では実行しない。生成物をコミットする。
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -48,22 +49,46 @@ ${shelf(60, 120)}${shelf(1500, 120)}
 <rect x="900" y="560" width="120" height="40" rx="6" fill="#7d3b3b"/><rect x="1060" y="574" width="120" height="26" rx="4" fill="#e9d8a6"/>
 <circle cx="760" cy="520" r="200" fill="url(#l)"/><rect x="752" y="520" width="16" height="80" fill="#8a6a3a"/><path d="M720 520 H800 L784 468 H736Z" fill="#d9a441"/>
 <rect width="1920" height="1080" fill="#000" opacity=".18"/>`);
-// 顔画像（縦長のバストアップ。透過。status の小さなアイコンは上寄せで切り出される）
-const portrait = ({ hair, cloth, skin = '#f6d9bd', long = true }) => svg(480, 640, `
-${long ? `<path d="M110 250 Q110 60 240 60 Q370 60 370 250 L400 470 L80 470Z" fill="${hair}"/>` : ''}
-<path d="M30 640 Q40 430 170 400 L310 400 Q440 430 450 640Z" fill="${cloth}"/>
-<path d="M200 380 H280 V430 Q240 470 200 430Z" fill="${skin}"/>
-<ellipse cx="240" cy="235" rx="112" ry="132" fill="${skin}"/>
-<path d="M120 235 Q112 80 240 78 Q368 80 360 235 Q330 150 250 140 Q170 150 120 235Z" fill="${hair}"/>
-<ellipse cx="198" cy="250" rx="19" ry="25" fill="#fff"/><ellipse cx="282" cy="250" rx="19" ry="25" fill="#fff"/>
-<circle cx="200" cy="254" r="13" fill="#2b3a55"/><circle cx="284" cy="254" r="13" fill="#2b3a55"/>
-<circle cx="204" cy="248" r="4" fill="#fff"/><circle cx="288" cy="248" r="4" fill="#fff"/>
-<path d="M214 322 Q240 340 266 322" stroke="#8a4a4a" stroke-width="6" fill="none" stroke-linecap="round"/>
-<ellipse cx="170" cy="300" rx="20" ry="10" fill="#f2a6a0" opacity=".5"/><ellipse cx="310" cy="300" rx="20" ry="10" fill="#f2a6a0" opacity=".5"/>`);
+// キャラクターのイラスト: いらすとや（https://www.irasutoya.com/）の画像を撮影のたびに取得する。
+// 素材はリポジトリに入れず（再配布不可）、一時ディレクトリに置いて、終了時に消す。コミットするのは合成した写真だけ。
+// 画像 URL はそれぞれの掲載ページ（page）に載っているもの。
+const ILLUSTRATIONS = {
+  'ミナ': { page: 'https://www.irasutoya.com/2016/01/blog-post_47.html', image: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiuNVEdQJVsKEiZPcOaIa6pcT7UoS1sp6TwV07gXM19X9MtzVBJdw_6qCW58vpyOm7XMmm9tg6hxTW4SFHLEADBihfVhIhkQCYkzy0oJMU7HcGZ2nuwKn5kFwjZemYmqQvBtq57dvTP-HU/s800/job_tantei_woman.png' }, // 探偵のイラスト（女性）
+  'ケン': { page: 'https://www.irasutoya.com/2013/09/blog-post_9538.html', image: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiBzPAajTojPer_kbjz9Hk3egiKxUjqqD5QHaWCEVBv6vTsA1IA8P0nYNfEE_82hQQbA4iJHB5QoI4Od1UYSSEbmpxINZaL_-SxxpxBPm6NV8jZNGhEt0LP7X5en-XFgs-ShySkdejEOxKy/s800/job_tantei_man.png' }, // 探偵のイラスト
+  '執事': { page: 'https://www.irasutoya.com/2014/07/blog-post_9157.html', image: 'https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEj7rKQcG55_OVuK-LRmoV3X4N98lmRWM9cG3yAZkO7hannCTbp1bp8mIeCVRCcWaXumCNv4aDqXEhN5uHRh27jyz0dwXH-ROd8xnofFa3JbzH9rLzpO9FUC_wGHccCteKlrzSBKrv7vLtE/s800/job_shitsuji_oldman.png' }, // お爺さんの執事のイラスト
+};
+const cacheDir = await mkdtemp(join(tmpdir(), 'overlay-irasutoya-'));
+async function fetchIllustration(name) {
+  const file = join(cacheDir, `${Object.keys(ILLUSTRATIONS).indexOf(name)}.png`);
+  const res = await fetch(ILLUSTRATIONS[name].image, { headers: { 'user-agent': 'Mozilla/5.0' } });
+  if (!res.ok) throw new Error(`could not fetch the illustration for ${name} (${res.status}); check ${ILLUSTRATIONS[name].page} for the current image URL`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  await writeFile(file, buf);
+  return buf;
+}
+// 上半身（頭から腰まで）を切り抜く。元のイメージは保ち、透過の余白だけ詰める
+async function cropBust(browser, png) {
+  const page = await browser.newPage();
+  const b64 = await page.evaluate(async (data) => {
+    const img = new Image();
+    await new Promise((r, j) => { img.onload = r; img.onerror = j; img.src = `data:image/png;base64,${data}`; });
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const px = g.getImageData(0, 0, c.width, c.height).data;
+    let x0 = c.width, x1 = 0, y0 = c.height;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (px[(y * c.width + x) * 4 + 3] > 20) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); }
+    const h = Math.round((c.height - y0) * 0.5); // 全身の上から半分
+    const out = document.createElement('canvas'); out.width = x1 - x0 + 1; out.height = h;
+    out.getContext('2d').drawImage(c, x0, y0, out.width, h, 0, 0, out.width, h);
+    return out.toDataURL('image/png').split(',')[1];
+  }, png.toString('base64'));
+  await page.close();
+  return Buffer.from(b64, 'base64');
+}
 const CAST = [
-  { name: 'ミナ', color: '#e0566a', hp: [9, 11], san: [58, 65], img: portrait({ hair: '#5a2a2a', cloth: '#b83b4d' }) },
-  { name: 'ケン', color: '#5b8def', hp: [12, 14], san: [47, 50], img: portrait({ hair: '#26385e', cloth: '#2f4d86', long: false }) },
-  { name: '館の主', color: '#a77be0', hp: [30, 30], san: [80, 80], img: portrait({ hair: '#d8d8e6', cloth: '#5a3d8a', skin: '#e8d2c4' }) },
+  { name: 'ミナ', color: '#e0566a', hp: [9, 11], san: [58, 65] },
+  { name: 'ケン', color: '#5b8def', hp: [12, 14], san: [47, 50] },
+  { name: '執事', color: '#a77be0', hp: [30, 30], san: [80, 80] },
 ];
 
 // ---- ローカルサーバと部屋 ----
@@ -93,14 +118,14 @@ function client(roomId, token, name) {
   return c;
 }
 
-async function makeRoom() {
+async function makeRoom(images) {
   const created = await (await fetch(`${base}/api/rooms`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '洋館の書斎', system: 'Cthulhu7th' }) })).json();
   const { roomId, tokens } = created;
   const gm = client(roomId, tokens.gm, 'GM'), pl = client(roomId, tokens.pl, 'PL');
   await Promise.all([gm.ready, pl.ready]);
   const ids = {};
   for (const c of CAST) {
-    const up = await fetch(`${base}/api/rooms/${roomId}/images`, { method: 'POST', headers: { authorization: `Bearer ${tokens.gm}`, 'content-type': 'image/svg+xml' }, body: c.img });
+    const up = await fetch(`${base}/api/rooms/${roomId}/images`, { method: 'POST', headers: { authorization: `Bearer ${tokens.gm}`, 'content-type': 'image/png' }, body: images[c.name] });
     const { hash } = await up.json();
     ids[c.name] = (await gm.send({ type: 'character.add', character: { name: c.name, color: c.color, image: hash, status: [{ label: 'HP', value: c.hp[0], max: c.hp[1] }, { label: 'SAN', value: c.san[0], max: c.san[1] }] } })).id;
   }
@@ -131,12 +156,14 @@ try {
   }
   browser = await chromium.launch();
   await mkdir(outDir, { recursive: true });
+  const images = {};
+  for (const c of CAST) images[c.name] = await cropBust(browser, await fetchIllustration(c.name));
 
   for (const name of NAMES) {
     // ダイスの出目は乱数なので、見せたい結果（ミナ成功・ケン失敗）にならなければ部屋を作り直す
     for (let attempt = 1; ; attempt++) {
       if (attempt > 12) throw new Error(`${name}: could not get the intended dice outcomes`);
-      const r = await makeRoom();
+      const r = await makeRoom(images);
       const context = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
       const page = await context.newPage();
       const logs = [];
@@ -201,6 +228,7 @@ try {
     }
   }
 } finally {
+  await rm(cacheDir, { recursive: true, force: true });
   await browser?.close();
   web.close();
   if (server.exitCode === null) server.kill();
