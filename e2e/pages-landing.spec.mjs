@@ -8,7 +8,7 @@ import { root, PAGES_URL, buildPages, startApi, startPages, pngSize } from './pa
 const REPO = '/iyokan-royith/iyokan-trpg-session-platform';
 test.beforeAll(() => { buildPages(); });
 
-test('紹介ページ: 全リンクが届く（同一サイトは 200、GitHub はリポジトリに実在するパス）', async ({ page }) => {
+test('紹介ページ: 全リンクが届く（同一サイトは 200、GitHub はリポジトリに実在するパス）', async ({ page }, testInfo) => {
   const pages = await startPages();
   try {
     await page.goto(`${pages.url}/`);
@@ -52,7 +52,7 @@ test('紹介ページ: 全リンクが届く（同一サイトは 200、GitHub �
       await expect.poll(() => img.evaluate((i) => i.complete && i.naturalWidth)).toBe(1920);
     }
     await page.setViewportSize({ width: 1280, height: 900 });
-    const shots = 'C:/Users/user/AppData/Local/hermes/cache/scratch/pages-custom-ui';
+    const shots = testInfo.outputPath('pages-custom-ui');
     await mkdir(shots, { recursive: true });
     await page.screenshot({ path: `${shots}/desktop-1280.png`, fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
