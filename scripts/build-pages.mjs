@@ -56,14 +56,19 @@ let landing = await readFile(resolve(siteDir,'index.html'),'utf8');
 if (base) {
   landing = landing.replaceAll('__PAGES_URL__', base);
 } else {
-  landing = landing.replace(/^<meta property="og:url" content="__PAGES_URL__">\r?\n/m, '').replaceAll('__PAGES_URL__', '');
+  landing = landing.replace(/<meta property="og:url" content="__PAGES_URL__">\r?\n?/m, '').replaceAll('__PAGES_URL__', '');
 }
 if (landing.includes('__PAGES_URL__')) throw new Error('Unreplaced __PAGES_URL__ in the landing page');
 await rm(dist,{recursive:true,force:true}); await mkdir(resolve(dist,'app'),{recursive:true});
 await writeFile(resolve(dist,'index.html'),landing);
 await writeFile(resolve(dist,'app/index.html'),appHtml);
 await cp(resolve(siteDir,'assets'),resolve(dist,'assets'),{recursive:true});
-// 配信オーバーレイの見本: 接続先は URL の query（server / room / token）で受け取るので、そのまま配る。
+// 見本画像は clients/examples/images を唯一の原本として Pages に含める。
+await mkdir(resolve(dist,'assets'),{recursive:true});
+for(const name of ['overlay-subtitle.jpg','overlay-status.jpg','overlay-novel.jpg']) {
+  await cp(resolve(root,'clients/examples/images',name),resolve(dist,'assets',name));
+}
+// 配信オーバーレイの見本: 接続先は URL の query (server / room / token) で受け取る。
 const examplesDir=resolve(root,'clients/examples');
 const examples=(await readdir(examplesDir)).filter((f)=>/^overlay-[a-z]+\.html$/.test(f));
 if (examples.length === 0) throw new Error('No overlay examples found in clients/examples');

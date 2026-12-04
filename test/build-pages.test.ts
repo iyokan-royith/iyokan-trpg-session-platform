@@ -75,6 +75,18 @@ test('画面の複製は app/ に置かれ、規約リンクは ../ で届く', 
   assert.ok(!html.includes('iyokan-trpg-session-platform/blob/main/docs/'));
   assert.match(html, /<meta name="robots" content="noindex">/);
 });
+test('紹介ページの見本リンクと画像を生成物に含める', () => {
+  const r = build('https://api.example.com');
+  assert.equal(r.status, 0, r.stderr);
+  const html = readFileSync(landing, 'utf8');
+  for (const name of ['overlay-subtitle', 'overlay-status', 'overlay-novel']) {
+    assert.ok(html.includes(`src="assets/${name}.jpg"`), name);
+    assert.ok(html.includes(`href="examples/${name}.html"`), name);
+    assert.ok(readFileSync(resolve(root, `dist/pages/assets/${name}.jpg`)).equals(readFileSync(resolve(root, `clients/examples/images/${name}.jpg`))), name);
+  }
+  assert.ok(html.includes('すぐに部屋を作る'));
+  assert.ok(html.includes('MITライセンスの対象外'));
+});
 test('配信オーバーレイの見本が examples/ にそのまま配られる', () => {
   const r = build('https://api.example.com');
   assert.equal(r.status, 0, r.stderr);

@@ -1,20 +1,34 @@
 // Pages の紹介ページ（/）: リンクの到達、OGP と画像の実寸、旧 URL（招待リンク形式）の引き継ぎ。
 import { test, expect } from '@playwright/test';
 import { existsSync } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, mkdir, copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { root, PAGES_URL, buildPages, startApi, startPages, pngSize } from './pages-helpers.mjs';
 
 const REPO = '/iyokan-royith/iyokan-trpg-session-platform';
 test.beforeAll(() => { buildPages(); });
 
-test('紹介ページ: 全リンクが届く（同一サイトは 200、GitHub はリポジトリに実在するパス）', async ({ page }) => {
+test('紹介ページ: 全リンクが届く（同一サイトは 200、GitHub はリポジトリに実在するパス）', async ({ page }, testInfo) => {
   const pages = await startPages();
   try {
     await page.goto(`${pages.url}/`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('TRPG セッション基盤');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/配信画面を/);
+    await expect(page.getByRole('heading', { name: '公開サーバの試用条件' })).toBeVisible();
+    await expect(page.getByText(/誰もいない状態が10分/)).toBeVisible();
+    await expect(page.getByText(/作成から24時間/)).toBeVisible();
+    await expect(page.getByText(/終了の30分前/)).toBeVisible();
+    await expect(page.getByText(/同時に作れる部屋は20/)).toBeVisible();
+    await expect(page.getByText(/控えJSONを保存/)).toBeVisible();
+    await expect(page.getByText(/画像を選ぶと見本を開けます/)).toBeVisible();
+    await expect(page.getByRole('link', { name: '見本の使い方' }).first()).toHaveAttribute('href', /clients\/examples\/README\.md/);
     const hrefs = await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.href));
-    expect(hrefs.length).toBeGreaterThanOrEqual(8);
+    expect(hrefs.length).toBeGreaterThanOrEqual(10);
+    for (const name of ['subtitle', 'status', 'novel']) {
+      const link = `/examples/overlay-${name}.html`;
+      expect(hrefs.map((h) => new URL(h).pathname)).toContain(link);
+      expect((await page.request.get(`${pages.url}${link}`)).status()).toBe(200);
+      expect((await page.request.get(`${pages.url}/assets/overlay-${name}.jpg`)).status()).toBe(200);
+    }
     const same = hrefs.filter((h) => h.startsWith(pages.url));
     const github = hrefs.filter((h) => !h.startsWith(pages.url));
     expect(same.map((h) => new URL(h).pathname)).toEqual(expect.arrayContaining(['/app/', '/terms.html', '/privacy.html', '/contact.html']));
@@ -31,14 +45,21 @@ test('紹介ページ: 全リンクが届く（同一サイトは 200、GitHub �
         expect(existsSync(join(root, m[1])), h).toBe(true);
       }
     }
-    // 画像の読み込みと alt
-    const img = page.locator('main img');
-    await expect(img).toHaveAttribute('alt', /.+/);
-    await expect.poll(() => img.evaluate((i) => i.complete && i.naturalWidth)).toBe(1280);
-    // 360px 幅でも横スクロールが出ない
-    await page.setViewportSize({ width: 360, height: 800 });
+    const imgs = page.locator('main img');
+    await expect(imgs).toHaveCount(3);
+    for (const img of await imgs.all()) {
+      await expect(img).toHaveAttribute('alt', /.+/);
+      await expect.poll(() => img.evaluate((i) => i.complete && i.naturalWidth)).toBe(1920);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const shots = testInfo.outputPath('pages-custom-ui');
+    await mkdir(shots, { recursive: true });
+    await page.screenshot({ path: `${shots}/desktop-1280.png`, fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    // 外部のスクリプト・フォント・スタイルを読まない
+    await page.screenshot({ path: `${shots}/mobile-390.png`, fullPage: true });
+    await copyFile(join(root, 'dist/pages/assets/og.png'), `${shots}/og.png`);
+    // CDN / 外部依存を参照しない
     const html = await readFile(join(root, 'dist/pages/index.html'), 'utf8');
     expect(html).not.toMatch(/<(script|link)[^>]+(src|href)="https?:/);
   } finally { pages.server.close(); }
@@ -97,7 +118,7 @@ test('旧 URL: 招待リンク形式の query / hash 付きのトップは app/ 
     await expect.poll(() => new URL(page.url()).pathname).toBe('/app/');
     // query 無しのトップは紹介ページのまま
     await page.goto(`${pages.url}/`);
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('TRPG セッション基盤');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(/配信画面を/);
     expect(new URL(page.url()).pathname).toBe('/');
     // 無関係な query（広告用の印など）はそのまま紹介ページ
     await page.goto(`${pages.url}/?utm_source=x`);

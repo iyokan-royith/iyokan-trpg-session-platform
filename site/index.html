@@ -4,125 +4,230 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>TRPG セッション基盤 — 招待リンクで開くオンライン卓</title>
-<meta name="description" content="GM が部屋を作って招待リンクを配ると、PL と観戦者はアカウント登録なしでブラウザから卓に入れます。BCDice のダイス、キャラクター、マップと駒、控えの保存と再開に対応した公開ベータです。">
-<!-- OGP: __PAGES_URL__ は scripts/build-pages.mjs が Pages の公開 URL に置き換える。 -->
-<meta property="og:title" content="TRPG セッション基盤 — 招待リンクで開くオンライン卓">
-<meta property="og:description" content="招待リンクを配るだけで、ブラウザで TRPG の卓が開きます。アカウント登録なし、BCDice 対応、オープンソース。">
+<title>自分の配信画面を作れる TRPG セッション基盤</title>
+<meta name="description" content="配信に合わせたTRPG画面を自分で作れるオンライン卓。仕様ガイドと3つの画面見本を入口に、OBS用の表示を改造できます。">
+<meta property="og:title" content="自分の配信画面を作れる TRPG セッション基盤">
+<meta property="og:description" content="3つの配信画面見本と仕様ガイドから、卓に合わせた画面づくりを始められます。">
 <meta property="og:type" content="website">
-<meta property="og:locale" content="ja_JP">
+    <meta property="og:locale" content="ja_JP">
 <meta property="og:url" content="__PAGES_URL__">
-<meta property="og:image" content="__PAGES_URL__assets/og.png">
+    <meta property="og:image" content="__PAGES_URL__assets/og.png">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="マップに駒が並び、チャットにダイス結果が出ているオンライン卓の画面">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="字幕・ステータス・ノベル風の3つの配信用画面の見本">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="TRPG セッション基盤 — 招待リンクで開くオンライン卓">
-<meta name="twitter:description" content="招待リンクを配るだけで、ブラウザで TRPG の卓が開きます。アカウント登録なし、BCDice 対応、オープンソース。">
-<meta name="twitter:image" content="__PAGES_URL__assets/og.png">
-<meta name="twitter:image:alt" content="マップに駒が並び、チャットにダイス結果が出ているオンライン卓の画面">
-<script>
-// 以前の公開 URL（トップが画面だった頃）で作った招待リンクとブックマークを、画面（app/）へ引き継ぐ。
-// 接続先・部屋・トークンなどの query と、同じ形の hash はそのまま渡す。どこにも送信・記録しない。
-(function () {
-  var keys = ['server', 'room', 'token', 'restore', 'view'];
-  function hasClientParam(raw) {
-    var p = new URLSearchParams(raw.replace(/^[?#]/, ''));
-    return keys.some(function (k) { return p.has(k); });
-  }
-  if (hasClientParam(location.search) || hasClientParam(location.hash)) {
-    location.replace('app/' + location.search + location.hash);
-  }
-})();
-</script>
+    <meta name="twitter:title" content="自分の配信画面を作れる TRPG セッション基盤">
+<meta name="twitter:description" content="3つの配信画面見本と仕様ガイドから、卓に合わせた画面づくりを始められます。">
+    <meta name="twitter:image" content="__PAGES_URL__assets/og.png">
+<meta name="twitter:image:alt" content="字幕・ステータス・ノベル風の3つの配信用画面の見本">
+<script>(function(){var p=new URLSearchParams(location.search),h=new URLSearchParams(location.hash.replace(/^#/,''));
+      if(['server','room','token','restore','view'].some(function(k){return p.has(k)||h.has(k)}
+    ))location.replace('app/'+location.search+location.hash)}
+    )();
+      </script>
 <style>
-:root { --bg:#f6f6f4; --fg:#1d1d1f; --card:#fff; --line:#c9c9c4; --accent:#2457c5; --on-accent:#fff; --mute:#55554f; --soft:#eef1f8; }
-@media (prefers-color-scheme: dark) { :root { --bg:#17181b; --fg:#e8e8ea; --card:#202226; --line:#3a3d44; --accent:#8fb2ff; --on-accent:#101218; --mute:#a8a8b1; --soft:#262a33; } }
-* { box-sizing: border-box; }
-body { margin: 0; font: 16px/1.8 system-ui, "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK JP", sans-serif; background: var(--bg); color: var(--fg); }
-a { color: var(--accent); }
-a:focus-visible, .cta:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
-.wrap { max-width: 880px; margin: 0 auto; padding: 0 20px; }
-header.hero { padding-top: 56px; padding-bottom: 32px; text-align: center; }
-h1 { margin: 0; font-size: clamp(1.9rem, 6vw, 2.8rem); line-height: 1.3; }
-.lead { margin: 18px auto 0; max-width: 34em; font-size: clamp(1.05rem, 3.4vw, 1.25rem); }
-.cta { display: inline-block; margin-top: 28px; padding: 14px 36px; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 1.2rem; font-weight: 700; text-decoration: none; }
-.cta:hover { filter: brightness(1.1); }
-.cta-note { margin: 10px 0 0; color: var(--mute); font-size: .9rem; }
-figure { margin: 8px 0 24px; }
-figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
-section { padding: 24px 0; }
-h2 { margin: 0 0 14px; font-size: 1.5rem; line-height: 1.4; }
-ol.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; counter-reset: s; }
-ol.steps li { counter-increment: s; position: relative; padding: 14px 16px 14px 64px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
-ol.steps li::before { content: counter(s); position: absolute; left: 16px; top: 14px; width: 34px; height: 34px; border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 700; text-align: center; line-height: 34px; border: 1px solid var(--line); }
-ol.steps strong { display: block; }
-ul.terms { margin: 0; padding-left: 1.3em; }
-ul.terms li { margin: 8px 0; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 20px; }
-.card p { margin: 6px 0; }
-footer { margin-top: 24px; padding: 24px 0 48px; border-top: 1px solid var(--line); color: var(--mute); font-size: .92rem; }
-footer ul { list-style: none; padding: 0; margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
-footer p { margin: 6px 0; }
-@media (max-width: 480px) { header.hero { padding-top: 36px; } .cta { display: block; padding: 14px 12px; } ol.steps li { padding-left: 58px; } }
+:root{--bg:#101319;
+      --fg:#f4f5f8;
+      --card:#191e28;
+      --line:#343b49;
+      --accent:#a8c6ff;
+      --mute:#bdc3d0;
+      --soft:#242c3b}
+    *{box-sizing:border-box}
+    body{margin:0;
+      font:16px/1.7 system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif;
+      background:var(--bg);
+      color:var(--fg)}
+    a{color:var(--accent)}
+    a:focus-visible,.cta:focus-visible{outline:3px solid var(--accent);
+      outline-offset:3px}
+    .wrap{max-width:1120px;
+      margin:auto;
+      padding:0 22px}
+    header{padding:64px 0 42px;
+      text-align:center}
+    .eyebrow{color:var(--accent);
+      font-weight:700;
+      letter-spacing:.08em}
+    h1{font-size:clamp(2rem,6vw,4rem);
+      line-height:1.15;
+      max-width:900px;
+      margin:10px auto}
+    .lead{font-size:clamp(1rem,2.5vw,1.25rem);
+      max-width:760px;
+      margin:20px auto;
+      color:var(--mute)}
+    .actions{display:flex;
+      gap:12px;
+      justify-content:center;
+      flex-wrap:wrap;
+      margin-top:26px}
+    .cta{padding:12px 22px;
+      border:1px solid var(--line);
+      border-radius:9px;
+      font-weight:700;
+      text-decoration:none}
+    .primary{background:var(--accent);
+      color:#101319}
+    .note{font-size:.9rem;
+      color:var(--mute)}
+    section{padding:30px 0}
+    h2{font-size:1.8rem;
+      line-height:1.3}
+    .gallery{display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:18px}
+    .card{min-width:0;
+      background:var(--card);
+      border:1px solid var(--line);
+      border-radius:14px;
+      padding:14px}
+    .card img{display:block;
+      width:100%;
+      height:auto;
+      border-radius:8px}
+    .card h3{margin:12px 0 2px}
+    .card p{margin:4px 0 10px;
+      color:var(--mute)}
+    .card a{font-weight:700}
+    .steps{display:grid;
+      grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:16px}
+    .step{padding:18px;
+      border:1px solid var(--line);
+      border-radius:12px;
+      background:var(--card)}
+    .step strong{display:block;
+      font-size:1.1rem}
+    figure{margin:0}
+    .caution{padding:18px;
+      border-left:4px solid var(--accent);
+      background:var(--soft);
+      border-radius:8px}
+    footer{margin-top:30px;
+      padding:24px 0 42px;
+      border-top:1px solid var(--line);
+      color:var(--mute)}
+    footer ul{padding:0;
+      list-style:none;
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px 20px}
+    footer p{margin:8px 0}
+    @media(max-width:700px){header{padding-top:38px}
+    .gallery,.steps{grid-template-columns:1fr}
+    .card img{max-height:none}
+    .wrap{padding:0 16px}
+    }
+    @media(max-width:360px){.cta{width:100%;
+      text-align:center}
+    .wrap{padding:0 14px}
+    }
+    
 </style>
 </head>
 <body>
-<header class="hero wrap">
-  <h1>TRPG セッション基盤</h1>
-  <p class="lead">GM が部屋を作って招待リンクを配ると、PL と観戦者はブラウザからそのまま卓に入れます。</p>
-  <a class="cta" href="app/">部屋を作る</a>
-  <p class="cta-note">アカウント登録は要りません。</p>
-</header>
-
-<main class="wrap">
-  <figure>
-    <img src="assets/screenshot.png" width="1280" height="800" alt="オンライン卓の画面。洋館の書斎のマップに三つの駒が並び、右のチャットにダイスの結果が出ている。下にキャラクターの一覧がある。">
-  </figure>
-
-  <section aria-labelledby="h-flow">
-    <h2 id="h-flow">卓の流れ</h2>
-    <ol class="steps">
-      <li><strong>部屋を作る</strong>GM が部屋名と BCDice のシステムを選んで「部屋を作る」を押すと、GM・PL・観戦の招待リンクが 3 本できます。</li>
-      <li><strong>リンクを配る</strong>GM は自分のリンクで入室し、PL と観戦者にはそれぞれのリンクを渡します。表示名を入れれば全員が入れます。</li>
-      <li><strong>卓を進める</strong>チャットで発言し、BCDice のコマンドでダイスを振ります。キャラクターのステータスやチャットパレット、マップと駒も使えます。</li>
-      <li><strong>記録を残す</strong>「控え・OBS」から控えを JSON で保存すると、後日その JSON から新しい部屋を作って再開できます。配信する場合は、観戦リンクから OBS 用の URL を作れます。</li>
-    </ol>
-  </section>
-
-  <section aria-labelledby="h-beta">
-    <h2 id="h-beta">公開ベータの条件</h2>
-    <ul class="terms">
-      <li>部屋は、誰もいない状態が 10 分続くか、作成から 24 時間たつと消えます。24 時間の終了は 30 分前に画面でお知らせします。</li>
-      <li>サーバ全体で同時に開ける部屋は 20 までです。埋まっているときは、少し待ってからもう一度お試しください。</li>
-      <li>部屋が消えると中身はサーバから無くなります。残したい記録は、終了前に控えの JSON を保存してください。</li>
-      <li>招待リンクは、その人の権限（GM・PL・観戦）を持ちます。参加してほしい人にだけ配り、SNS やスクリーンショットには載せないでください。</li>
-      <li>画像は WebP と JPEG を使えます。PNG は画面が自動で変換してから送ります。GIF と SVG は、WebP か JPEG に変換してから追加してください。</li>
-      <li>秘話とシークレットダイスは、画面の表示を絞る機能です。内容は全員の端末に届くため、本当に隠したい情報は卓の外で共有してください。</li>
-    </ul>
-  </section>
-
-  <section aria-labelledby="h-dev">
-    <h2 id="h-dev">自分で動かす・作る</h2>
-    <div class="card">
-      <p>自分のサーバで運用するなら <a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/SELF-HOSTING.md">セルフホスティングの手引き</a>、専用の画面を作るなら <a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/CLIENT-GUIDE.md">クライアント実装ガイド</a> を読んでください。</p>
-      <p>ソースコードは <a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform">GitHub のリポジトリ</a>にあります。</p>
+    <header class="wrap">
+    <div class="eyebrow">TRPG SESSION PLATFORM</div>
+    <h1>配信画面を、<br>自分の卓に合わせて作ろう。</h1>
+    <p class="lead">仕様ガイドと3つの配信画面見本を公開しています。HTMLを出発点に、見せたい情報や配信の雰囲気に合わせて改造できます。遊ぶ人はすぐに部屋を作って始められます。</p>
+    <div class="actions">
+    <a class="cta primary" href="#examples">画面の見本を見る</a>
+    <a class="cta" href="app/">すぐに部屋を作る</a>
     </div>
-  </section>
-</main>
-
-<footer>
-  <div class="wrap">
+    <p class="note">アカウント登録不要。公開サーバは試用ベータです。</p>
+    </header>
+  <main class="wrap">
+    <section id="examples" aria-labelledby="examples-title">
+    <h2 id="examples-title">3つの配信画面から始める</h2>
+    <p>画像を選ぶと見本を開けます。見本の接続パネルに観戦用の招待リンクを貼って試せます。詳しい使い方は<a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/clients/examples/README.md">見本の使い方</a>をご覧ください。</p>
+    <div class="gallery">
+      <article class="card">
+    <a href="examples/overlay-subtitle.html">
+    <img src="assets/overlay-subtitle.jpg" width="1920" height="1080" alt="最新の発言とダイス結果を字幕のように表示した配信画面">
+    </a>
+    <h3>字幕風</h3>
+    <p>発言とダイス結果を大きく表示。</p>
+    <a href="examples/overlay-subtitle.html">見本を開く →</a>
+    </article>
+      <article class="card">
+    <a href="examples/overlay-status.html">
+    <img src="assets/overlay-status.jpg" width="1920" height="1080" alt="キャラクターの顔やステータスを一覧表示した配信画面">
+    </a>
+    <h3>ステータス風</h3>
+    <p>キャラクターと値の変化を一覧に。</p>
+    <a href="examples/overlay-status.html">見本を開く →</a>
+    </article>
+      <article class="card">
+    <a href="examples/overlay-novel.html">
+    <img src="assets/overlay-novel.jpg" width="1920" height="1080" alt="キャラクターの顔と台詞を大きく見せる配信画面">
+    </a>
+    <h3>ノベル風</h3>
+    <p>話者の顔と台詞を印象的に表示。</p>
+    <a href="examples/overlay-novel.html">見本を開く →</a>
+    </article>
+    </div>
+    <p class="note">見本画像のキャラクターイラストは いらすとや の素材で、MITライセンスの対象外です。</p>
+    </section>
+<section aria-labelledby="make-title">
+    <h2 id="make-title">自分の画面を作る</h2>
+    <div class="steps">
+    <div class="step">
+    <strong>1. ガイドと見本を読む</strong>
+    <a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/CLIENT-GUIDE.md">クライアント実装ガイド</a>と<a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/clients/examples/README.md">見本ソース</a>を開きます。</div>
+    <div class="step">
+    <strong>2. 表示を変える</strong>色や配置の変更から始め、仕様に沿って表示したい情報を組み立てます。<a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/llms.txt">llms.txt</a>と見本をAIに渡して改造案を頼む方法もあります。出力は仕様と実機で確認してください。</div>
+    <div class="step">
+    <strong>3. 卓に接続して使う</strong>OBSでは観戦用リンクを使います。表示する情報は参加者と事前に合意してください。</div>
+    </div>
+    <p>各見本の詳しい設定・注意点は<a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/clients/examples/README.md">見本の使い方</a>にあります。</p>
+    </section>
+<section aria-labelledby="play-title">
+    <h2 id="play-title">遊ぶだけなら、ここから</h2>
+    <p>GMが部屋を作り、PLと観戦者へ招待リンクを渡せます。チャット、BCDice、キャラクター、マップ、記録の保存に対応しています。</p>
+    <a class="cta primary" href="app/">部屋を作る</a>
+    </section>
+<section aria-labelledby="conditions-title">
+    <h2 id="conditions-title">公開サーバの試用条件</h2>
     <ul>
-      <li><a href="terms.html">利用規約・免責</a></li>
-      <li><a href="privacy.html">データ保持</a></li>
-      <li><a href="contact.html">連絡先</a></li>
-      <li><a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform">GitHub</a></li>
+    <li>誰もいない状態が10分続くと部屋は終了します。作成後に誰も入室しなかった部屋も対象です。</li>
+    <li>部屋は作成から24時間で終了し、終了の30分前に画面でお知らせします。</li>
+    <li>サーバ全体で同時に作れる部屋は20までです。</li>
+    <li>部屋が終了すると記録はサーバから消えます。残したい記録は、終了前に「控え・OBS」から控えJSONを保存してください。</li>
     </ul>
-    <p>ライセンス: MIT</p>
+    </section>
+<section aria-labelledby="privacy-title">
+    <h2 id="privacy-title">配信前に確認すること</h2>
+    <div class="caution">
+    <p>観戦リンクは書き込み操作を拒否しますが、接続すると表示名が参加者一覧に出て参加枠を使います。参加者の切断履歴も部屋の上限に含まれます。配信範囲は参加者と事前に合意してください。</p>
+    <p>秘話・シークレットダイスのデータは観戦者を含む全接続へ届きます。付属画面と見本は画面上で隠しますが、自作画面では表示もできます。既存画面に表示切替スイッチはありません。通信でも隠す必要がある内容は卓の外で扱ってください。</p>
+    </div>
+    <p>公開サーバはベータです。利用規約とデータ保持については、フッターのリンクをご確認ください。</p>
+    </section>
+    </main>
+<footer>
+    <div class="wrap">
+    <ul>
+    <li>
+    <a href="terms.html">利用規約・免責</a>
+    </li>
+    <li>
+    <a href="privacy.html">データ保持</a>
+    </li>
+    <li>
+    <a href="contact.html">連絡先</a>
+    </li>
+    <li>
+    <a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform">GitHub</a>
+    </li>
+    <li>
+    <a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/README.md">README</a>
+    </li>
+    </ul>
+    <p>ライセンス: MIT。見本画像のキャラクターイラストはMIT対象外です。</p>
     <p>公開ベータの試用サーバです。無保証で、予告なく停止・変更・削除されることがあります。</p>
-  </div>
-</footer>
-</body>
-</html>
+    </div>
+    </footer>
+    </body>
+    </html>
