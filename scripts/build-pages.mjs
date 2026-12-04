@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -63,6 +63,12 @@ await rm(dist,{recursive:true,force:true}); await mkdir(resolve(dist,'app'),{rec
 await writeFile(resolve(dist,'index.html'),landing);
 await writeFile(resolve(dist,'app/index.html'),appHtml);
 await cp(resolve(siteDir,'assets'),resolve(dist,'assets'),{recursive:true});
+// 配信オーバーレイの見本: 接続先は URL の query（server / room / token）で受け取るので、そのまま配る。
+const examplesDir=resolve(root,'clients/examples');
+const examples=(await readdir(examplesDir)).filter((f)=>/^overlay-[a-z]+\.html$/.test(f));
+if (examples.length === 0) throw new Error('No overlay examples found in clients/examples');
+await mkdir(resolve(dist,'examples'),{recursive:true});
+for(const name of examples) await cp(resolve(examplesDir,name),resolve(dist,'examples',name));
 for(const name of ['terms.html','privacy.html','contact.html']) await cp(resolve(root,'docs',name),resolve(dist,name));
 if (endpoint === placeholder) console.warn('PAGES_API_URL is not set; the Pages copy uses a placeholder API URL.');
 if (!base) console.warn('PAGES_URL is not set; the landing page has no og:url and its social card image URLs are relative.');

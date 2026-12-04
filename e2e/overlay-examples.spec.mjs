@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
-import { root, freePort } from './pages-helpers.mjs';
+import { root, freePort, buildPages, startPages } from './pages-helpers.mjs';
 
 const FILES = ['overlay-subtitle', 'overlay-status', 'overlay-novel'];
 const fileUrl = (name) => pathToFileURL(join(root, 'clients/examples', `${name}.html`)).href;
@@ -195,6 +195,22 @@ test('接続情報なし・資格エラー・GM/PL のトークン・存在し�
     }
   } finally {
     r.close();
+    await context.close();
+  }
+});
+
+test('Pages の配布物（別オリジン）から実サーバへ接続できる', async ({ browser }) => {
+  buildPages();
+  const pages = await startPages();
+  const r = await newRoom();
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(`${pages.url}/examples/overlay-subtitle.html?${new URLSearchParams({ server: base, room: r.roomId, token: r.tokens.spectator })}`);
+    await expect.poll(async () => { await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: 'FROM-PAGES' }); return page.locator('#app').textContent(); }).toContain('FROM-PAGES');
+  } finally {
+    r.close();
+    pages.server.close();
     await context.close();
   }
 });

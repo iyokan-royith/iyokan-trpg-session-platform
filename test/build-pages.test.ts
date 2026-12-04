@@ -75,3 +75,13 @@ test('画面の複製は app/ に置かれ、規約リンクは ../ で届く', 
   assert.ok(!html.includes('iyokan-trpg-session-platform/blob/main/docs/'));
   assert.match(html, /<meta name="robots" content="noindex">/);
 });
+test('配信オーバーレイの見本が examples/ にそのまま配られる', () => {
+  const r = build('https://api.example.com');
+  assert.equal(r.status, 0, r.stderr);
+  for (const name of ['overlay-subtitle', 'overlay-status', 'overlay-novel']) {
+    const copy = readFileSync(resolve(root, `dist/pages/examples/${name}.html`), 'utf8');
+    assert.equal(copy, readFileSync(resolve(root, `clients/examples/${name}.html`), 'utf8'), name);
+    assert.match(copy, /<meta name="robots" content="noindex">/);
+    assert.doesNotMatch(copy, /REPLACE-WITH-PUBLIC-API/);
+  }
+});
