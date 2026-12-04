@@ -23,7 +23,7 @@ body { margin: 0; height: 100vh; overflow: hidden; background: transparent; colo
 .line.out { opacity: 0; }
 .who { color: var(--c, #ffd866); margin-right: 1.2rem; font-size: 2.4rem; }  /* 発言者名。発言に色があればその色 */
 .cmd { font-size: 2rem; font-weight: 400; margin-right: 1rem; opacity: .85; }
-.dice .say { font-size: 4rem; }                                               /* ダイス結果は一回り大きく */
+.dice .say { font-size: 3.4rem; }                                             /* ダイス結果は一回り大きく */
 .badge { margin-left: 1.2rem; padding: 0 1.2rem; border-radius: .6rem; font-size: 3rem; background: var(--k); -webkit-text-stroke: 0; }
 [data-outcome=success] { --k: #1f9d55; } [data-outcome=critical] { --k: #d4a017; }  /* 成功・クリティカル */
 [data-outcome=failure] { --k: #c0392b; } [data-outcome=fumble] { --k: #7b1fa2; }    /* 失敗・ファンブル */
@@ -105,7 +105,7 @@ function start(onChange) {
 // ==== 共通部ここまで ====
 
 const SHOW_MS = 9000; // 1 件を出しておく時間（ミリ秒）。ここを変えると消えるまでの長さが変わる
-const MAX_LINES = 3;  // 同時に出す件数
+const MAX_LINES = 4;  // 同時に出す件数
 
 function addLine(m) {
   const v = visibility(m);
