@@ -16,21 +16,27 @@ OBS のブラウザソースに重ねて使う、配信画面の見本が 3 つ�
 
 推奨サイズは **幅 1920 × 高さ 1080** です。幅を変えても、長さを `rem` で書いてあるので比率は保たれます。
 
-1. GM から **観戦用の招待リンク**を受け取ります。形は次のとおりです（値は例です）。
+1. 使いたい見本の HTML を開きます（GitHub Pages の `examples/overlay-subtitle.html`・`overlay-status.html`・`overlay-novel.html` のどれか。ダウンロードした HTML をブラウザで開いてもかまいません）。接続情報が無いので、招待リンクを貼る欄が出ます。
+2. GM から受け取った **観戦用の招待リンク**を欄に貼り、「開く」を押す（または Enter）。貼れるのは次のどの形でも構いません（前後の空白・改行と `#` 以降は無視します。値は例です）。
 
    ```
    https://iyokan-royith.github.io/iyokan-trpg-session-platform/app/?server=https%3A%2F%2Fapi.example.com&room=AbCd1234&token=SPECTATOR-TOKEN
+   ?server=https%3A%2F%2Fapi.example.com&room=AbCd1234&token=SPECTATOR-TOKEN
+   server=https%3A%2F%2Fapi.example.com&room=AbCd1234&token=SPECTATOR-TOKEN
    ```
 
-2. 招待リンクの `?` より前を、使いたい見本の URL に付け替えます。`?` 以降はそのまま使います。
+   招待リンクから `server`・`room`・`token`（と、あれば `name`）だけを取り出し、見本自身の URL のクエリにして開き直します。接続できている間は、欄は画面に出ません。足りないものがあるときは、欄の中に何が足りないかを表示します。
+3. 開き直したあとのアドレス欄の URL を、そのまま OBS のブラウザソースの URL 欄に貼ります。幅を 1920、高さを 1080 にします。背景は透明なので、ゲーム画面やカメラの上に重ねられます。
 
-   ```
-   https://iyokan-royith.github.io/iyokan-trpg-session-platform/examples/overlay-subtitle.html?server=https%3A%2F%2Fapi.example.com&room=AbCd1234&token=SPECTATOR-TOKEN
-   ```
+### 欄を使わずに URL を作る
 
-   見本の名前は `overlay-subtitle.html`・`overlay-status.html`・`overlay-novel.html` のどれかです。
+招待リンクの `?` より前を、見本の URL に付け替えても同じ URL になります。`?` 以降はそのまま使います。
 
-3. OBS で「ソース」の「＋」から「ブラウザ」を追加し、URL 欄に貼ります。幅を 1920、高さを 1080 にします。背景は透明なので、ゲーム画面やカメラの上に重ねられます。
+```
+https://iyokan-royith.github.io/iyokan-trpg-session-platform/examples/overlay-subtitle.html?server=https%3A%2F%2Fapi.example.com&room=AbCd1234&token=SPECTATOR-TOKEN
+```
+
+### サーバの種類による制約
 
 `server=` に書かれたサーバが `http://` で、見本を `https://`（上の GitHub Pages の URL）で開いている場合は、ブラウザが接続を遮断するため、見本が理由と対処を画面に出します（`localhost`・`127.0.0.1`・`[::1]` はブラウザが接続を許すので、見本もそのまま接続します）。自分で立てた `http://` のサーバに接続するときは、見本の HTML をダウンロードして `file://` で開くか、サーバを `https://` にしてください。このリポジトリの HTML を OBS から開くには、URL 欄に `file:///` から始まるパスで指定します。「ローカルファイル」にチェックを入れると、`?` 以降が渡らないことがあります。
 
@@ -38,8 +44,8 @@ OBS のブラウザソースに重ねて使う、配信画面の見本が 3 つ�
 
 - URL には観戦トークンが含まれます。トークンを知っている人は誰でもこの部屋を観戦できるので、配信に URL を映したり、公開の場所に貼ったりしないでください。見本のコードはトークンを画面にもコンソールにも出さず、`<meta name="referrer" content="no-referrer">` で外部へ送らないようにしています。ただし WebSocket の接続や顔画像の取得に失敗すると、ブラウザ自身がトークン入りの URL をコンソールに出し、OBS のログにも残り得ます（トークンを query に付ける作りは仕様で決まっています）。サーバに存在しない顔画像を指定されると取得が 404 になり、その URL もコンソールに残ります。ログを共有するときは `token=` 以降を消してください。
 - 接続すると、観戦者として参加者一覧に `オーバーレイ` の名前で出ます（URL に `&name=名前` を足すと変えられます）。
-- 表示するのは観戦用リンクのときだけです。GM・PL のリンクで開くと、秘話が見える立場になるため、何も表示せず観戦用リンクを案内します。
-- 接続情報が足りないときは、使い方を画面に表示します。部屋が終了したとき、トークンが無効なとき、部屋が見つからないときも、画面に理由を表示します。
+- 表示するのは観戦用リンクのときだけです。GM・PL のリンクで開くと、秘話が見える立場になるため、何も表示せず、観戦用リンクを貼り直す欄を出します。トークンが無効なとき・部屋が見つからないときも、理由と一緒に同じ欄を出します。
+- 部屋が終了したときは、理由を画面に表示します。
 - 切断したときは、1 秒から 30 秒まで間隔を延ばしながら最大 10 回つなぎ直します。10 回で戻らなければ、ブラウザソースの更新を案内します。
 
 ## 見た目を変える
