@@ -48,6 +48,8 @@ npm start
 
 独自の画面を作る開発者向けの接続仕様と手順は [`docs/CLIENT-GUIDE.md`](docs/CLIENT-GUIDE.md) を参照してください。付属の画面はクライアント実装例として利用できます。
 
+配信画面の見本として、OBS のブラウザソースに重ねる 3 種類のオーバーレイ（字幕風・ステータス風・ノベルゲーム風）を [`clients/examples/`](clients/examples/README.md) に置いています。公開仕様だけで書いた HTML 1 ファイルずつで、観戦用の招待リンクの `?` 以降を付け替えるだけで使えます。
+
 ## 文書
 
 - [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md): 付属の画面の使い方（GM・PL 向け）

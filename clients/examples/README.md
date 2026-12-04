@@ -1,0 +1,96 @@
+# 配信用オーバーレイの見本
+
+OBS のブラウザソースに重ねて使う、配信画面の見本が 3 つあります。どれも HTML 1 ファイルで、ビルドも外部のライブラリもありません。公開仕様（[`spec/openapi.json`](../../spec/openapi.json)・[`spec/events.json`](../../spec/events.json)）と [`docs/CLIENT-GUIDE.md`](../../docs/CLIENT-GUIDE.md) だけを根拠に書いてあり、コピーして自分の配信に合わせて作り変えられます。
+
+| 見本 | 内容 | 画面 |
+|---|---|---|
+| [`overlay-subtitle.html`](overlay-subtitle.html) | 画面の下に、最新の発言とダイス結果を字幕のように大きく出します。成功・失敗・クリティカル・ファンブルが分かるダイスは色付きのラベルで強調し、一定時間たつと消えます。 | ![字幕風](images/overlay-subtitle.jpg) |
+| [`overlay-status.html`](overlay-status.html) | キャラクターの顔・名前・HP などのバーを一覧にし、右下に直近のダイス結果を出します。キャラクターの値が変わると、その行が光って即座に反映されます。 | ![ステータス風](images/overlay-status.jpg) |
+| [`overlay-novel.html`](overlay-novel.html) | 発言したキャラクターの顔を大きく出し、下の枠に名前と台詞を表示します。台詞は 1 文字ずつ表示されます。 | ![ノベルゲーム風](images/overlay-novel.jpg) |
+
+画像は、秘話とシークレットダイスを含むデモの部屋に観戦者として接続して撮ったものです。秘話は画面に出ず、シークレットダイスは「シークレットダイス」とだけ表示されます。背景とキャラクターの絵は撮影用に描いたもので、実際のオーバーレイは背景が透明です。
+
+## OBS で使う
+
+推奨サイズは **幅 1920 × 高さ 1080** です。幅を変えても、長さを `rem` で書いてあるので比率は保たれます。
+
+1. GM から **観戦用の招待リンク**を受け取ります。形は次のとおりです（値は例です）。
+
+   ```
+   https://iyokan-royith.github.io/iyokan-trpg-session-platform/app/?server=https%3A%2F%2Fapi.example.com&room=AbCd1234&token=SPECTATOR-TOKEN
+   ```
+
+2. 招待リンクの `?` より前を、使いたい見本の URL に付け替えます。`?` 以降はそのまま使います。
+
+   ```
+   https://iyokan-royith.github.io/iyokan-trpg-session-platform/examples/overlay-subtitle.html?server=https%3A%2F%2Fapi.example.com&room=AbCd1234&token=SPECTATOR-TOKEN
+   ```
+
+   見本の名前は `overlay-subtitle.html`・`overlay-status.html`・`overlay-novel.html` のどれかです。
+
+3. OBS で「ソース」の「＋」から「ブラウザ」を追加し、URL 欄に貼ります。幅を 1920、高さを 1080 にします。背景は透明なので、ゲーム画面やカメラの上に重ねられます。
+
+自分で立てたサーバに接続する場合も、招待リンクの `?` 以降をそのまま付ければ動きます。このリポジトリの HTML を OBS から開くには、URL 欄に `file:///` から始まるパスで指定します。「ローカルファイル」にチェックを入れると、`?` 以降が渡らないことがあります。
+
+### 使うときの注意
+
+- URL には観戦トークンが含まれます。トークンを知っている人は誰でもこの部屋を観戦できるので、配信に URL を映したり、公開の場所に貼ったりしないでください。見本はトークンを画面・コンソールに出さず、`<meta name="referrer" content="no-referrer">` で外部へ送らないようにしています。
+- 接続すると、観戦者として参加者一覧に `オーバーレイ` の名前で出ます（URL に `&name=名前` を足すと変えられます）。
+- 表示するのは観戦用リンクのときだけです。GM・PL のリンクで開くと、秘話が見える立場になるため、何も表示せず観戦用リンクを案内します。
+- 接続情報が足りないときは、使い方を画面に表示します。部屋が終了したとき、トークンが無効なとき、部屋が見つからないときも、画面に理由を表示します。
+- 切断したときは、1 秒から 30 秒まで間隔を延ばしながら最大 10 回つなぎ直します。10 回で戻らなければ、ブラウザソースの更新を案内します。
+
+## 見た目を変える
+
+各 HTML の先頭付近の `<style>` が見た目です。色・大きさ・位置・書体にコメントが付いています。長さは `rem`（幅 1920px のとき 1rem = 16px）です。振る舞いは `<script>` の末尾にある定数で変えられます。
+
+| 見本 | 定数 | 意味 |
+|---|---|---|
+| 字幕風 | `SHOW_MS`・`MAX_LINES` | 1 件を出しておく時間（ミリ秒）・同時に出す件数 |
+| ステータス風 | `MAX_CHARS`・`MAX_BARS`・`MAX_DICE` | 並べるキャラクター数・1 人あたりのステータス数・出すダイス結果の数 |
+| ノベルゲーム風 | `TYPE_MS` | 文字送りの間隔（ミリ秒）。0 で一度に表示 |
+
+## 改造の入口
+
+各 HTML は、前半の「共通部」と後半の「見た目の部分」に分かれています。共通部は 3 つで同じです。接続し、状態を更新し、秘話とシークレットダイスを隠したうえで、`start(onChange)` に変更を知らせます。
+
+```js
+start((state, ev) => { /* state: 部屋の状態、ev: 届いたイベント（接続直後は undefined） */ });
+```
+
+### 読んでいるもの
+
+| 種類 | 使う項目 | 用途 |
+|---|---|---|
+| WebSocket `snapshot` | `state`・`seq`・`self.role` | 初期状態。`self.role` が `spectator` のときだけ表示します |
+| イベント `chat.message` | `message.speaker`・`text`・`color`・`dice`・`to`・`secret` | 発言とダイス結果 |
+| イベント `character.added` / `character.updated` / `character.removed` | `character`（`name`・`image`・`color`・`status`） | キャラクターの表示と値の変化 |
+| イベント `state.replaced` | `state` | 状態の全置き換え |
+| 画像 `GET /api/rooms/{roomId}/images/{hash}?token=` | `character.image` | 顔画像。`img` タグから取得できます |
+| close コード | `4401`・`4404`・`4410`・`4429` | 再接続せず、理由を表示して終了 |
+
+駒・マップ・パネル・タブなど、ほかのイベントは `seq` の連番を確かめるだけで読み飛ばします。追加するときは `apply()` に `case` を足します。`seq` が飛んだときは、補修せずに再接続して `snapshot` から読み直します。
+
+### 仕様どおりに作るための要点
+
+- **秘話とシークレットダイスは全接続に届きます。** `to` を持つ発言は表示せず、`secret`（`dice.secret` も）が付いた発言は中身を隠します。共通部の `visibility()` が担当です。表示のマスクを自分で実装しないと、配信画面に中身が映ります（[CLIENT-GUIDE §1](../../docs/CLIENT-GUIDE.md)）。
+- **名前・発言・色・画像 ID は外から来る値です。** 文字は `textContent` で入れ、色は `CSS.supports('color', 値)` で確かめてから個別のプロパティに設定し、画像は 64 桁の 16 進だけを通します。`innerHTML` や style 文字列には入れません。
+- **観戦でも参加者になります**（[CLIENT-GUIDE の G35](../../docs/CLIENT-GUIDE.md)）。`pid` を `sessionStorage` に保存して、再読み込みで同じ参加者に戻ります。
+- **終了予告 `room.expiring` は表示していません。** 配信画面に常時出すかどうかは作る人が決める点です。使うときは `apply()` と同じ場所で読みます。
+
+### AI に改造してもらう
+
+[`llms.txt`](../../llms.txt) と、元にする見本の HTML を渡して頼みます。
+
+> この `llms.txt` と `overlay-status.html` を読んでください。HP が 30% 以下になったキャラクターの行を赤く点滅させるように改造してください。接続部分（「共通部」）と、秘話・シークレットダイスを隠す処理は変えないでください。
+
+## 関連文書
+
+- [`llms.txt`](../../llms.txt): AI に渡す入口
+- [`docs/CLIENT-GUIDE.md`](../../docs/CLIENT-GUIDE.md): 認証・ロール・WebSocket の流れ・表示規則・エラー処理
+- [`spec/openapi.json`](../../spec/openapi.json)・[`spec/events.json`](../../spec/events.json): REST と WebSocket の仕様
+- [`clients/standalone/index.html`](../standalone/index.html): 付属の画面。OBS 用の観戦表示（`?view=obs`）もあります
+
+## 画像の作り直し
+
+`node scripts/capture-overlay-images.mjs` が、ローカルサーバにデモの部屋を作り、3 つの見本に観戦者として接続して `clients/examples/images/` に書き出します。
