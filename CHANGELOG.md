@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 配信用オーバーレイの見本
+- OBS のブラウザソースに重ねる配信画面の見本を 3 つ追加しました（`clients/examples/`）: 字幕風（`overlay-subtitle.html`）、ステータス風（`overlay-status.html`）、ノベルゲーム風（`overlay-novel.html`）。公開仕様（OpenAPI・events・`docs/CLIENT-GUIDE.md`）だけで書いた HTML 1 ファイルずつで、背景は透明、推奨サイズは 1920×1080 です。接続先は URL の query（`server`・`room`・`token`）で受け取るため、観戦用の招待リンクの `?` 以降をそのまま付け替えて使えます。秘話とシークレットダイスは表示せず、観戦用以外のトークンでは何も表示しません。
+- `clients/examples/README.md` に、使い方・見た目の変え方・読んでいるイベント・AI に改造してもらう例を載せました。見本の写真は `node scripts/capture-overlay-images.mjs` で作ります。
+- GitHub Pages では `examples/overlay-*.html` として配ります（`scripts/build-pages.mjs`）。
+- E2E 試験（`e2e/overlay-examples.spec.mjs`）を追加しました。履歴（snapshot）に含まれる秘話・シークレットが、表示の移り変わりの途中を含めて画面に出ないことも確かめます。
+- 見本は、接続後に追加されたキャラクターの顔画像も表示します（`state.images` は接続中に更新されないため、64 桁の hex なら取得を試みます）。https のページから http のサーバを指定したときは、接続せずに理由と対処を表示します。
+
 ### 画面の配布（GitHub Pages）
 - Pages のトップを、公開サーバで試す人向けの紹介ページ（`site/index.html`）にしました。付属の画面は `/app/` に移りました。規約類（`terms.html`・`privacy.html`・`contact.html`）はトップと同じ階層のままで、`/app/` の画面からは `../terms.html` などで届きます。ソースの画面（`clients/standalone/index.html`）を `file://` や `npm start` で開く場合の動作は変わりません。
 - 以前の公開 URL（トップが画面だった頃）で作った招待リンクは、トップを開くと query と hash を保ったまま `/app/` へ移ります。対象は `server`・`room`・`token`・`restore`・`view` のいずれかを含む場合です。これらを含まないトップは紹介ページを表示します。新しく作る招待リンクは `/app/` を指します。

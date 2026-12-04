@@ -48,6 +48,8 @@ npm start
 
 独自の画面を作る開発者向けの接続仕様と手順は [`docs/CLIENT-GUIDE.md`](docs/CLIENT-GUIDE.md) を参照してください。付属の画面はクライアント実装例として利用できます。
 
+配信画面の見本として、OBS のブラウザソースに重ねる 3 種類のオーバーレイ（字幕風・ステータス風・ノベルゲーム風）を [`clients/examples/`](clients/examples/README.md) に置いています。公開仕様だけで書いた HTML 1 ファイルずつで、観戦用の招待リンクの `?` 以降を付け替えるだけで使えます。
+
 ## 文書
 
 - [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md): 付属の画面の使い方（GM・PL 向け）
@@ -60,6 +62,8 @@ npm start
 ## ライセンス
 
 MIT
+
+`clients/examples/images/` のスクリーンショットに写っているキャラクターのイラストは いらすとや（https://www.irasutoya.com/）のもので、MIT ライセンスの対象外です。
 
 > 注: spec 1.0.0-beta.20261202（公開ベータ）。互換性が壊れる変更ではメジャーバージョンを上げます。
 > 試用の公開サーバは無保証で、予告なく停止・変更・削除されます。利用条件は [`docs/terms.html`](docs/terms.html)、サーバに残るデータは [`docs/privacy.html`](docs/privacy.html)、連絡先は [`docs/contact.html`](docs/contact.html) を参照してください。

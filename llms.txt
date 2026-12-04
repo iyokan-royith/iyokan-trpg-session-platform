@@ -7,5 +7,6 @@ API version 1.0.0-beta.20261202 (WebSocket protocol 1). Breaking API changes rai
 - [README](README.md) — setup, capabilities and operational caveats.
 - [CHANGELOG](CHANGELOG.md) — version history and spec changes.
 - [Bundled browser client](clients/standalone/index.html) — single-file UI, no build or external dependencies.
+- [Stream overlay examples](clients/examples/README.md) — three single-file OBS browser-source overlays (subtitle, status, novel) built only from the specs; copy and adapt them. Connection details come from the spectator invite link's query (`server`, `room`, `token`).
 
 Use the specs as protocol authority. Do not treat `secret` or `to` as transport confidentiality. Never invent a public endpoint, server URL, size limit or unsupported API operation. `ADMIN_KEY` is an operator-only credential, distinct from room invitation tokens.
