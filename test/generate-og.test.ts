@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 // @ts-ignore The generator's exported JS API is exercised directly by tsx.
 import { generateOg } from '../scripts/generate-og.mjs';
 
-const scratchDir = process.env.TMPDIR ?? 'C:/Users/user/AppData/Local/hermes/cache/scratch';
+const scratchDir = tmpdir();
 
 function png1200x630() {
   const png = Buffer.alloc(24);
