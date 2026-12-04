@@ -45,9 +45,10 @@ const note = (t) => { const n = $('#note'); n.textContent = t; n.hidden = !t; };
 // 名前・発言・色・画像 ID は信用しない: 文字は textContent だけ、色は CSS.supports で確かめて個別のプロパティだけ、画像は 64 桁 hex だけ通す
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const paint = (e, prop, v) => { if (typeof v === 'string' && CSS.supports('color', v)) e.style.setProperty(prop, v); };
-// 画像は GET の ?token= で img タグから読める。state.images に載っていないものは取りに行かない（404 の URL がコンソールに残るのを避ける）
-const imageUrl = (state, hash) => state.images.some((i) => i.hash === hash) && /^[0-9a-f]{64}$/.test(hash)
-  ? `${server}/api/rooms/${encodeURIComponent(room)}/images/${hash}?token=${encodeURIComponent(token)}` : '';
+// 画像は GET の ?token= で img タグから読める。state.images は snapshot と state.replaced でしか更新されない（接続後に足した画像の
+// イベントは無い）ので、64 桁の hex なら載っていなくても取りに行く。読めなかった img は各見本の onerror で隠す（404 の URL がブラウザのコンソールに残る）
+const imageUrl = (hash) => (/^[0-9a-f]{64}$/.test(hash || '')
+  ? `${server}/api/rooms/${encodeURIComponent(room)}/images/${hash}?token=${encodeURIComponent(token)}` : '');
 // 秘話（to あり）は誰にも出さない。シークレット（message.secret / dice.secret）は中身を隠す。観戦者向けの規則（docs/CLIENT-GUIDE.md §1）
 const visibility = (m) => (m.to && m.to.length ? 'hidden' : m.secret || (m.dice && m.dice.secret) ? 'masked' : 'full');
 const outcome = (d) => (d.critical ? 'critical' : d.fumble ? 'fumble' : d.success ? 'success' : d.failure ? 'failure' : '');
@@ -66,11 +67,14 @@ function apply(s, ev) {
 
 // 接続して onChange(state, event) を呼ぶ。snapshot のときは event が undefined。close コードは docs/CLIENT-GUIDE.md §3
 const USAGE = '接続情報がありません。観戦の招待リンクの「?」から後ろ（server=…&room=…&token=…）を、この HTML の URL の後ろに付けてください。';
+const MIXED = 'https のページから http のサーバへは接続できません（ブラウザが遮断します）。この見本を自分で http:// か file:// で開くか、サーバを https にしてください。';
 const ENDED = { 4401: '招待リンクのトークンが無効です', 4404: '部屋が見つかりません', 4410: 'セッションは終了しました', 4429: '参加者の上限に達しました' };
 function start(onChange) {
-  let ok = false;
-  try { ok = room && token && ['http:', 'https:'].includes(new URL(server).protocol); } catch { /* 下の使い方表示へ */ }
-  if (!ok) return note(USAGE);
+  let url;
+  try { url = new URL(server); } catch { /* 下の使い方表示へ */ }
+  if (!room || !token || !url || !['http:', 'https:'].includes(url.protocol)) return note(USAGE);
+  // https のページから http / ws のサーバへは、ブラウザが混在コンテンツとして遮断する（localhost 系は除く）
+  if (location.protocol === 'https:' && url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return note(MIXED);
   let ws, seq, state, tries = 0, done = false;
   const end = (msg) => { done = true; $('#app').replaceChildren(); note(msg); };
   const open = () => {
@@ -78,18 +82,22 @@ function start(onChange) {
     const p = new URLSearchParams({ token, name: q.get('name') || 'オーバーレイ' }); // 観戦でも参加者一覧に出る（G35）
     const pid = store.get('overlay-pid-' + room);
     if (pid) p.set('pid', pid);
-    ws = new WebSocket(`${server.replace(/^http/, 'ws')}/api/rooms/${encodeURIComponent(room)}/ws?${p}`);
+    try { ws = new WebSocket(`${server.replace(/^http/, 'ws')}/api/rooms/${encodeURIComponent(room)}/ws?${p}`); } catch (err) { return end(`接続できません: ${err.message}`); }
     ws.onmessage = (e) => {
       let m;
       try { m = JSON.parse(e.data); } catch { return ws.close(); }
+      const obj = (x) => x !== null && typeof x === 'object';
+      if (!obj(m)) return ws.close(); // 未知の形式は補修せず、再接続して snapshot からやり直す（CLIENT-GUIDE §3）
       if (m.type === 'snapshot') {
+        if (!obj(m.self) || !obj(m.state) || !Array.isArray(m.state.messages) || !Array.isArray(m.state.characters)) return ws.close();
         if (m.self.role !== 'spectator') { done = true; ws.close(); return end('観戦用の招待リンクで開いてください'); } // GM・PL のリンクは秘話が見える立場になる
         store.set('overlay-pid-' + room, m.self.id);
         state = { ...m.state, messages: m.state.messages.slice(-100) }; seq = m.seq; tries = 0; note('');
         onChange(state);
       } else if (m.type === 'event') {
-        if (!state || m.seq !== seq + 1) return ws.close(); // 欠番: 補修せず再接続して snapshot からやり直す
-        seq = m.seq; state = apply(state, m.event);
+        if (!state || !obj(m.event) || m.seq !== seq + 1) return ws.close(); // 欠番: 補修せず再接続して snapshot からやり直す
+        try { state = apply(state, m.event); } catch { return ws.close(); } // イベントの形が崩れているとき
+        seq = m.seq;
         onChange(state, m.event);
       } // reply は使わない（このクライアントはコマンドを送らない）
     };

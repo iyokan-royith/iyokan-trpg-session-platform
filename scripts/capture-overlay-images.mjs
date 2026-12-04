@@ -177,7 +177,7 @@ try {
         await page.waitForTimeout(500);
 
         // 見せたい出目か（status / novel は履歴の最後のダイスで確かめる）
-        const dice = [...r.gm.events, ...[]].filter((e) => e.type === 'chat.message' && e.message.dice && !e.message.secret).map((e) => e.message);
+        const dice = r.gm.events.filter((e) => e.type === 'chat.message' && e.message.dice && !e.message.secret).map((e) => e.message);
         const rolled = dice.length >= 2 ? dice.slice(-2) : [];
         const intended = name === 'overlay-novel' || (rolled.length === 2 && rolled[0].dice.success && !rolled[0].dice.fumble && rolled[1].dice.failure);
         if (!intended) { console.log(`${name}: retry (${attempt})`); continue; }

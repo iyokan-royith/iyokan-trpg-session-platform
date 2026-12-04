@@ -66,12 +66,30 @@ async function newRoom() {
 }
 
 const overlayUrl = (name, r, token = r.tokens.spectator) => `${fileUrl(name)}?${new URLSearchParams({ server: base, room: r.roomId, token })}`;
+// 画面（title・属性・文字を含む HTML 全体）に出た内容を、変化のたびにすべて記録する。表示が移り変わる途中の秘密も拾うため
+const RECORD = () => {
+  window.__seen = [];
+  const rec = () => window.__seen.push(document.title + '\n' + document.documentElement.outerHTML + '\n' + document.documentElement.textContent);
+  new MutationObserver(rec).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
+  document.addEventListener('DOMContentLoaded', rec);
+};
 async function open(context, url, logs) {
   const page = await context.newPage();
+  await page.addInitScript(RECORD);
   page.on('console', (m) => logs.push(m.text()));
   page.on('pageerror', (e) => logs.push(String(e)));
   await page.goto(url);
   return page;
+}
+
+// 接続後に画像を上げ、その画像つきのキャラを足す（state.images は更新されない）。顔が表示されることを確かめる
+async function lateImage(r, page, selector, speak = false) {
+  const body = Buffer.concat([PNG, Buffer.from('late-' + Date.now())]);
+  const up = await fetch(`${base}/api/rooms/${r.roomId}/images`, { method: 'POST', headers: { authorization: `Bearer ${r.tokens.gm}`, 'content-type': 'image/png' }, body });
+  const { hash } = await up.json();
+  const c = await r.gm.send({ type: 'character.add', character: { name: 'LateA', image: hash, status: [{ label: 'HP', value: 1, max: 2 }] } });
+  if (speak) await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'LateA', characterId: c.id }, text: '遅れて来た顔' });
+  await expect.poll(() => page.locator(selector).evaluate((i) => i.complete && i.naturalWidth > 0, undefined, { timeout: 1000 }).catch(() => false)).toBe(true);
 }
 
 for (const name of FILES) {
@@ -83,18 +101,31 @@ for (const name of FILES) {
       // キャラクター（顔画像つき・HP つき）。名前と色に注入文字列を含むキャラも置く
       const mina = await r.gm.send({ type: 'character.add', character: { name: 'ミナ', color: '#cc3333', image: r.hash, status: [{ label: 'HP', value: 9, max: 11 }] } });
       await r.gm.send({ type: 'character.add', character: { name: '<img src=x onerror="window.__pwn=1">', color: 'red;background:url(http://127.0.0.1:9/leak)', status: [{ label: 'HP', value: 3, max: 10 }] } });
+      // 履歴（snapshot 経由）: 秘話・message.secret・dice.secret のみ・秘話つきシークレットを、オーバーレイを開く前に入れる。最後は秘話にする
+      await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=100 【HIST-SECRET-LABEL】', secret: true });
+      const histSecret = (await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.text.includes('HIST-SECRET-LABEL'))).message.dice.result;
+      const cur = await (await fetch(`${base}/api/rooms/${r.roomId}/state?token=${r.tokens.gm}`)).json();
+      const hist = (id, extra) => ({ id, tabId: r.gm.tab, speaker: { kind: 'player', name: 'HIST-NAME-' + id }, text: 'HIST-TEXT-' + id, createdAt: Date.now(), authorId: r.gm.self.id, ...extra });
+      cur.messages.push(
+        hist('dsecret', { dice: { system: 'Cthulhu7th', command: 'HIST-DSECRET-CMD', result: 'HIST-DSECRET-RESULT', secret: true, success: true } }),
+        hist('both', { to: [r.gm.self.id], secret: true, dice: { system: 'Cthulhu7th', command: 'HIST-BOTH-CMD', result: 'HIST-BOTH-RESULT', secret: true } }),
+        hist('whisper', { to: [r.gm.self.id] }),
+      );
+      const put = await fetch(`${base}/api/rooms/${r.roomId}/state?token=${r.tokens.gm}`, { method: 'PUT', headers: { authorization: `Bearer ${r.tokens.gm}`, 'content-type': 'application/json' }, body: JSON.stringify(cur) });
+      expect(put.ok).toBe(true);
+      const HIST_SECRETS = ['HIST-', histSecret];
       const page = await open(context, overlayUrl(name, r), logs);
-      await page.waitForFunction(() => document.querySelector('#app')?.children.length > 0 || document.body.innerText.length > 0, null, { timeout: 15000 }).catch(() => {});
+      await r.gm.waitEvent((e) => e.type === 'participant.joined' && e.participant.role === 'spectator'); // 接続済み（字幕は接続後のイベントだけ出す）
 
       // GM・PL の発言とダイス
       await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: 'GM-LINE 扉が開きます' });
       await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: 'PL-LINE 調べます' });
       await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=100 【図書館】' });
-      const diceEv = await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.dice);
+      const diceEv = await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.text.includes('図書館'));
       // 秘話（GM 宛）とシークレットダイス
       await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'player', name: 'PL' }, text: 'SECRET-WHISPER-BODY', to: [r.gm.self.id] });
       await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: 'GM' }, text: '1d100<=100 【SECRET-DICE-LABEL】', secret: true });
-      const secretEv = await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.secret);
+      const secretEv = await r.gm.waitEvent((e) => e.type === 'chat.message' && e.message.text.includes('SECRET-DICE-LABEL'));
       const secretResult = secretEv.message.dice.result;
       // 注入: 発言者名・本文・色
       await r.gm.send({ type: 'chat.send', tabId: r.gm.tab, speaker: { kind: 'player', name: '<b id="evil-name">GM</b>' }, text: '<script>window.__pwn=1</script><i id="evil-text">x</i> INJECT-LINE', color: 'red;background:url(http://127.0.0.1:9/leak)' });
@@ -119,14 +150,17 @@ for (const name of FILES) {
         await expect(page.locator('.card').first().locator('.val')).toHaveText('9/11');
         await expect(page.locator('.card img.face').first()).toBeVisible();
         expect(await page.locator('.card img.face').first().evaluate((i) => i.complete && i.naturalWidth > 0)).toBe(true);
-        await expect(page.locator('#dice .roll').first()).toContainText(diceEv.message.dice.result);
+        await expect(page.locator('#dice .roll', { hasText: diceEv.message.dice.result })).toHaveCount(1);
         await expect(page.locator('#dice')).toContainText('シークレットダイス');
         // 値の変更が即座に反映される（character.update の patch は status 全体を置き換える）
         await r.gm.send({ type: 'character.update', id: mina.id, patch: { status: [{ label: 'HP', value: 2, max: 11 }] } });
         await expect(page.locator('.card').first().locator('.val')).toHaveText('2/11');
         await expect(page.locator('.card').first().locator('.fill')).toHaveAttribute('data-level', 'low');
         await expect(page.locator('.card').first().locator('.bar')).toHaveAttribute('data-changed', '');
-        await expect(page.locator('.card').nth(1).locator('.fill')).toHaveCSS('width', /.+/);
+        // 2 人目（HP 3/10）のバーは幅の 30%
+        const ratio = await page.locator('.card').nth(1).locator('.fill').evaluate((f) => f.offsetWidth / f.parentElement.offsetWidth);
+        expect(ratio).toBeCloseTo(0.3, 1);
+        await lateImage(r, page, '.card:has(.name:text-is("LateA")) img.face');
       } else {
         await expect(page.locator('#text')).toHaveText('LAST-LINE おしまい', { timeout: 15000 });
         await expect(page.locator('#who')).toHaveText('GM');
@@ -139,13 +173,15 @@ for (const name of FILES) {
         await r.pl.send({ type: 'chat.send', tabId: r.pl.tab, speaker: { kind: 'character', name: 'ミナ', characterId: mina.id }, text: '1d100<=100 【目星】' });
         await expect(page.locator('#text')).toContainText(/成功|クリティカル/, { timeout: 15000 });
         await expect(page.locator('#box')).toHaveAttribute('data-outcome', /success|critical/);
+        await lateImage(r, page, '#face', true);
       }
 
-      // マスク: 秘話の本文・シークレットの中身は DOM のどこにも無い
-      const dom = await page.evaluate(() => ({ text: document.documentElement.textContent, html: document.documentElement.outerHTML }));
-      for (const secret of ['SECRET-WHISPER-BODY', 'SECRET-DICE-LABEL', secretResult]) {
-        expect(dom.text, secret).not.toContain(secret);
-        expect(dom.html, secret).not.toContain(secret);
+      // マスク: 秘話の本文・シークレットの中身（履歴・接続後の両方）は、表示の移り変わりの途中を含め、DOM のどこにも一度も出ていない
+      const seen = await page.evaluate(() => window.__seen);
+      const dom = { text: await page.evaluate(() => document.documentElement.textContent) };
+      expect(seen.length).toBeGreaterThan(3);
+      for (const secret of ['SECRET-WHISPER-BODY', 'SECRET-DICE-LABEL', secretResult, ...HIST_SECRETS]) {
+        for (const snapshot of seen) expect(snapshot.includes(secret), secret).toBe(false);
       }
       // 注入が効かない: スクリプトは動かず、タグは要素にならず、色は style に入らない
       expect(await page.evaluate(() => window.__pwn)).toBeUndefined();
