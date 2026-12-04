@@ -14,6 +14,9 @@ body { margin: 0; height: 100vh; overflow: hidden; background: transparent; colo
   font-family: "Yu Gothic UI", "Hiragino Sans", "Noto Sans CJK JP", system-ui, sans-serif; } /* 書体はここ */
 /* OBS の外（普通のブラウザ）で開いたときだけ敷く確認用の背景。OBS では透明のまま */
 body.preview { background: #2b2f3a repeating-conic-gradient(#363b49 0 25%, #2b2f3a 0 50%) 0 0 / 4rem 4rem; }
+/* &map=1 のときの、部屋のマップの画像（最背面） */
+#map { position: fixed; inset: 0; overflow: hidden; }
+#map img { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* 使い方・接続状態の表示 */
 #note { position: fixed; left: 50%; top: 2rem; transform: translateX(-50%); max-width: 70rem; padding: .8rem 1.6rem;
   background: rgba(0, 0, 0, .75); border-radius: .6rem; font-size: 1.6rem; line-height: 1.5; }
@@ -74,12 +77,13 @@ const outcome = (d) => (d.critical ? 'critical' : d.fumble ? 'fumble' : d.succes
 const OUTCOME = { critical: 'クリティカル', fumble: 'ファンブル', success: '成功', failure: '失敗' }; // 表示ラベル
 const store = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { sessionStorage.setItem(k, v); } catch { /* 使えなくても動く */ } } };
 
-// 読むイベント: chat.message / character.added|updated|removed / state.replaced。他のイベントは seq の連番確認だけして無視する
+// 読むイベント: chat.message / character.added|updated|removed / map.updated / state.replaced。他のイベントは seq の連番確認だけして無視する
 function apply(s, ev) {
   const put = (list, x) => (list.some((i) => i.id === x.id) ? list.map((i) => (i.id === x.id ? x : i)) : [...list, x]);
   if (ev.type === 'chat.message') return { ...s, messages: [...s.messages, ev.message].slice(-100) };
   if (ev.type === 'character.added' || ev.type === 'character.updated') return { ...s, characters: put(s.characters, ev.character) };
   if (ev.type === 'character.removed') return { ...s, characters: s.characters.filter((c) => c.id !== ev.id) };
+  if (ev.type === 'map.updated') return { ...s, map: ev.map };
   if (ev.type === 'state.replaced') return ev.state;
   return s;
 }
@@ -88,6 +92,29 @@ function apply(s, ev) {
 const USAGE = '接続情報がありません。GM から受け取った観戦用の招待リンクを貼ってください。';
 const MIXED = 'https のページから http のサーバへは接続できません（ブラウザが遮断します）。この見本を自分で http:// か file:// で開くか、サーバを https にしてください。';
 const ENDED = { 4401: '招待リンクのトークンが無効です', 4404: '部屋が見つかりません', 4410: 'セッションは終了しました', 4429: '参加者の上限に達しました' };
+// &map=1: 部屋のマップの background（画面全体に cover・中央）と foreground（画面全体を盤面とみなし、foregroundFit / foregroundAnchor で配置）を敷く。
+// 付属画面の OBS 表示と同じ重ね順（背景 → 前景）で、グリッド・駒・パネルは描かない。読めない画像は出さない。画像が 1 枚も無ければ従来の背景
+const FITS = ['contain', 'cover'], ANCHORS = ['center', 'top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'];
+function drawMap(m) {
+  let box = $('#map');
+  if (!box) { box = el('div'); box.id = 'map'; document.body.prepend(box); }
+  const sync = () => document.body.classList.toggle('preview', !box.children.length && !window.obsstudio && q.get('transparent') !== '1');
+  const layer = (hash, fit, pos) => {
+    const src = imageUrl(hash);
+    if (!src) return;
+    const img = el('img'); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.src = src;
+    img.style.objectFit = fit; img.style.objectPosition = pos;
+    img.onerror = () => { img.remove(); sync(); };
+    box.append(img);
+  };
+  box.replaceChildren();
+  if (m && typeof m === 'object') {
+    layer(m.background, 'cover', 'center');
+    layer(m.foreground, FITS.includes(m.foregroundFit) ? m.foregroundFit : 'contain', ANCHORS.includes(m.foregroundAnchor) ? m.foregroundAnchor.replace('-', ' ') : 'center');
+  }
+  sync();
+}
+
 // 接続情報が無い・使えないとき: 招待リンクを貼る欄を出す。貼られたものから server / room / token（と name）だけを取り出し、このページ自身の URL のクエリにして開き直す
 // 受け付ける形: 招待リンク全体 / ? 以降 / 先頭の ? が無いもの（# 以降は無視）
 function showForm(msg) {
@@ -100,6 +127,7 @@ function showForm(msg) {
     for (const k of ['server', 'room', 'token', 'name']) if ((p.get(k) || '').trim()) out.set(k, p.get(k).trim());
     const lacking = ['server', 'room', 'token'].filter((k) => !out.has(k));
     if (lacking.length) { err.textContent = `貼り付けたものから ${lacking.join('・')} を取り出せません。観戦用の招待リンク全体を貼ってください。`; return; }
+    for (const k of ['map', 'transparent']) if (q.get(k) === '1') out.set(k, '1'); // 見本のオプションは、いまのページのものを引き継ぐ
     location.search = `?${out}`;
   };
   btn.onclick = go;
@@ -115,7 +143,11 @@ function start(onChange) {
   // https のページから http / ws のサーバへは、ブラウザが混在コンテンツとして遮断する（localhost 系は除く）
   if (location.protocol === 'https:' && url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return note(MIXED);
   let ws, seq, state, tries = 0, done = false;
-  const end = (msg, again) => { done = true; $('#app').replaceChildren(); if (again) showForm(msg); else note(msg); }; // again: 招待リンクを貼り直せるようにする
+  const emit = (ev) => { // マップの画像は、snapshot・map.updated・state.replaced のたびに描き直す
+    if (q.get('map') === '1' && (!ev || ev.type === 'map.updated' || ev.type === 'state.replaced')) drawMap(state.map);
+    onChange(state, ev);
+  };
+  const end = (msg, again) => { done = true; $('#app').replaceChildren(); if (q.get('map') === '1') drawMap(null); if (again) showForm(msg); else note(msg); }; // again: 招待リンクを貼り直せるようにする
   const open = () => {
     seq = state = undefined;
     const p = new URLSearchParams({ token, name: q.get('name') || 'オーバーレイ' }); // 観戦でも参加者一覧に出る（G35）
@@ -132,12 +164,12 @@ function start(onChange) {
         if (m.self.role !== 'spectator') { done = true; ws.close(); return end('観戦用の招待リンクで開いてください', true); } // GM・PL のリンクは秘話が見える立場になる
         store.set('overlay-pid-' + room, m.self.id);
         state = { ...m.state, messages: m.state.messages.slice(-100) }; seq = m.seq; tries = 0; note('');
-        onChange(state);
+        emit();
       } else if (m.type === 'event') {
         if (!state || !obj(m.event) || m.seq !== seq + 1) return ws.close(); // 欠番: 補修せず再接続して snapshot からやり直す
         try { state = apply(state, m.event); } catch { return ws.close(); } // イベントの形が崩れているとき
         seq = m.seq;
-        onChange(state, m.event);
+        emit(m.event);
       } // reply は使わない（このクライアントはコマンドを送らない）
     };
     ws.onclose = (e) => {
