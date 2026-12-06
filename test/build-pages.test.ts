@@ -84,8 +84,14 @@ test('紹介ページの見本リンクと画像を生成物に含める', () =>
     assert.ok(html.includes(`href="examples/${name}.html"`), name);
     assert.ok(readFileSync(resolve(root, `dist/pages/assets/${name}.jpg`)).equals(readFileSync(resolve(root, `clients/examples/images/${name}.jpg`))), name);
   }
-  assert.ok(html.includes('すぐに部屋を作る'));
+  assert.ok(html.includes('部屋を作って配信画面を試す'));
   assert.ok(html.includes('MITライセンスの対象外'));
+});
+test('配信画面リンクの土台は、生成物では同じサイトの ../examples/、元の HTML では公開ページの絶対 URL', () => {
+  const r = build('https://api.example.com');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(readFileSync(built, 'utf8'), /^const OVERLAY_BASE = '\.\.\/examples\/';$/m);
+  assert.match(readFileSync(source, 'utf8'), /^const OVERLAY_BASE = 'https:\/\/[^']+\/examples\/';$/m);
 });
 test('配信オーバーレイの見本が examples/ にそのまま配られる', () => {
   const r = build('https://api.example.com');
