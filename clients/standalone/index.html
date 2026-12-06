@@ -396,6 +396,9 @@ if (conversionToggle) conversionToggle.addEventListener('change', () => { imageC
 const servedOverHttp = location.protocol === 'http:' || location.protocol === 'https:';
 // file:// には origin が無いので入力してもらう。初期値は README の既定ポート
 const DEFAULT_SERVER = servedOverHttp ? location.origin : 'http://localhost:8787';
+// 配信画面（字幕風・ステータス風・ノベル風）の置き場所。ソースのままでは公開ページの絶対 URL を指す。
+// Pages 用の生成物（scripts/build-pages.mjs）では、同じサイトの ../examples/ に置き換わる
+const OVERLAY_BASE = 'https://iyokan-royith.github.io/iyokan-trpg-session-platform/examples/';
 
 function normalizeServer(raw) {
   let s = (raw ?? '').trim();
@@ -1112,7 +1115,42 @@ function mountEntrance() {
       return h('div', { class: 'invite', 'data-role': role },
         h('strong', {}, label), ' ', h('span', { class: 'hint' }, hint),
         h('div', { class: 'row' }, h('span', { class: 'grow' }, input), copy, h('a', { href: url, 'data-open': role }, `${ROLE_LABEL[role]}で入る`), fb));
-    }), obsUrlRow(srv, id, tokens.spectator)];
+    }), overlayRow(srv, id, tokens.spectator), obsUrlRow(srv, id, tokens.spectator)].filter(Boolean);
+  }
+  /** 配信画面リンク。観戦トークンだけを使う（GM・PL のトークンは入れない）。https の画面から http のサーバへは、
+   *  localhost・127.0.0.1・[::1] 以外ではブラウザが接続を遮断するので、その組み合わせではリンクを出さず理由を書く */
+  const OVERLAY_SCREENS = [['subtitle', '字幕風'], ['status', 'ステータス風'], ['novel', 'ノベル風']];
+  const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+  /** 'blocked': 接続できない組み合わせ／'ask': 自分の PC のサーバで、ブラウザが許可を求めることがある／'ok' */
+  function overlayReach(srv) {
+    try {
+      const target = new URL(srv), page = new URL(OVERLAY_BASE, location.href);
+      if (page.protocol !== 'https:' || target.protocol !== 'http:') return 'ok';
+      return LOOPBACK_HOSTS.includes(target.hostname) ? 'ask' : 'blocked';
+    } catch { return 'blocked'; }
+  }
+  function overlayRow(srv, id, spectatorToken) {
+    if (!spectatorToken) return null;
+    const head = h('div', {}, h('strong', {}, '配信画面'), ' ', h('span', { class: 'hint' }, '観戦の招待リンクで接続する、配信用の表示です。'));
+    const reach = overlayReach(srv);
+    if (reach === 'blocked') {
+      return h('div', { class: 'overlay-links stack', 'data-role': 'overlay', 'data-blocked': '' }, head,
+        h('p', { class: 'hint' }, 'このサーバは http:// なので、https:// で開く配信画面からは、ブラウザが接続を遮断します。配信画面のリンクは出していません。'
+          + 'clients/examples の HTML をダウンロードして、自分の PC で開いてください（観戦の招待リンクを貼る欄が出ます）。サーバを https:// にしても使えます。'));
+    }
+    const links = OVERLAY_SCREENS.map(([key, label]) => {
+      const url = `${new URL(`overlay-${key}.html`, new URL(OVERLAY_BASE, location.href))}?${new URLSearchParams({ server: srv, room: id, token: spectatorToken })}`;
+      const fb = h('span', { class: 'hint' });
+      return h('div', { class: 'row' },
+        h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', 'data-overlay': key }, `${label}を開く`),
+        h('button', { type: 'button', 'data-overlay-copy': key, onclick: async () => { try { await navigator.clipboard.writeText(url); fb.textContent = 'コピーしました'; } catch { fb.textContent = 'コピーできませんでした。リンクを右クリックしてコピーしてください'; } } }, 'URLをコピー'), fb);
+    });
+    return h('div', { class: 'overlay-links stack', 'data-role': 'overlay' }, head, ...links,
+      h('p', { class: 'hint' }, '新しいタブで開きます。別のタブで GM として入って発言・ダイスをすると、配信画面に反映されます。開くと観戦者（名前は「オーバーレイ」）として参加者一覧に出ます。'
+        + '普通のブラウザでは確認用の市松模様の背景、OBS のブラウザソースでは透明です。URL の末尾に &map=1 を足すと、部屋のマップ画像が背景になります。'),
+      h('p', { class: 'hint' }, 'この URL には観戦トークンが入っています。OBS のブラウザソースに貼れます。配信に映したり、公開の場所に貼ったりしないでください。'
+        + '観戦者は部屋を書き換えられませんが、接続すると参加者の枠を使い、秘話・シークレットダイスのデータも手元に届きます。これらの配信画面は、秘話を表示せず、シークレットダイスの中身も隠します。'),
+      reach === 'ask' ? h('p', { class: 'hint', 'data-overlay-permission': '' }, 'このサーバは自分の PC（localhost）にあります。配信画面を開いたときに、ブラウザが「ローカルネットワーク上のアプリへのアクセス」の許可を求めたら、許可してください。許可できないときは、clients/examples の HTML をダウンロードして自分の PC で開いてください。') : null);
   }
   function showInvites(res, name) {
     $('#invites').replaceChildren(h('p', {}, `「${name || '（名前なし）'}」を作りました。`), ...inviteRows(server, res.roomId, res.tokens));

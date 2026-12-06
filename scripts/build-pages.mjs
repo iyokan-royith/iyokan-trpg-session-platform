@@ -44,12 +44,16 @@ const bundled = html.replace(defaultPattern, () => `const DEFAULT_SERVER = ${JSO
 // generated links reach them as ../. The source keeps repository URLs for HTTP and file:// use.
 const docsPrefix='https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/docs/';
 const pageLinks = bundled.replaceAll(docsPrefix, '../');
+// 配信画面の見本も同じサイト（/examples/）にあるので、生成物では相対 URL にする。ソースは公開ページの絶対 URL のまま。
+const overlayPattern = /^const OVERLAY_BASE = [^\r\n]+;$/gm;
+if ([...pageLinks.matchAll(overlayPattern)].length !== 1) throw new Error('Expected exactly one OVERLAY_BASE declaration; review Pages integration');
+const pageLinksWithOverlay = pageLinks.replace(overlayPattern, () => `const OVERLAY_BASE = '../examples/';`);
 if (pageLinks.includes(docsPrefix)) throw new Error('Unreplaced documentation URL in the client copy');
 // The client URL carries invitation tokens, so it gets a description but no
 // social card, and is kept out of search indexes.
 const appDescription='<meta name="description" content="TRPG セッション基盤の画面。部屋を作る、または招待リンクで入室します。">\n<meta name="robots" content="noindex">\n';
-const appHtml = pageLinks.replace(/(<title>[^<]*<\/title>\r?\n)/, (m) => m + appDescription);
-if (appHtml === pageLinks) throw new Error('Could not add the description to the client copy');
+const appHtml = pageLinksWithOverlay.replace(/(<title>[^<]*<\/title>\r?\n)/, (m) => m + appDescription);
+if (appHtml === pageLinksWithOverlay) throw new Error('Could not add the description to the client copy');
 // Landing page: absolute OGP URLs when PAGES_URL is known. Without it og:url is
 // dropped and the image URLs stay relative (social cards need absolute URLs).
 let landing = await readFile(resolve(siteDir,'index.html'),'utf8');

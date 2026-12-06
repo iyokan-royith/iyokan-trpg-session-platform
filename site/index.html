@@ -133,41 +133,59 @@
     <header class="wrap">
     <div class="eyebrow">TRPG SESSION PLATFORM</div>
     <h1>配信画面を、<br>自分の卓に合わせて作ろう。</h1>
-    <p class="lead">仕様ガイドと3つの配信画面見本を公開しています。HTMLを出発点に、見せたい情報や配信の雰囲気に合わせて改造できます。遊ぶ人はすぐに部屋を作って始められます。</p>
+    <p class="lead">仕様ガイドと3つの配信画面見本を公開しています。HTMLを出発点に、見せたい情報や配信の雰囲気に合わせて改造できます。まず部屋を作ると、その場で3つの配信画面を開いて試せます。</p>
     <div class="actions">
-    <a class="cta primary" href="#examples">画面の見本を見る</a>
-    <a class="cta" href="app/">すぐに部屋を作る</a>
+    <a class="cta primary" href="app/">部屋を作って配信画面を試す</a>
+    <a class="cta" href="#examples">画面の見本を見る</a>
     </div>
     <p class="note">アカウント登録不要。公開サーバは試用ベータです。</p>
     </header>
   <main class="wrap">
+    <section id="flow" aria-labelledby="flow-title">
+    <h2 id="flow-title">部屋を作って、配信画面を試す</h2>
+    <div class="steps">
+    <div class="step">
+    <strong>1. 部屋を作る</strong>
+    <a href="app/">部屋作成の画面</a>で「部屋を作る」を押します。アカウント登録は要りません。作った直後に、GM・PL・観戦の招待リンクと、字幕風・ステータス風・ノベル風の配信画面リンクが出ます。</div>
+    <div class="step">
+    <strong>2. 配信画面を開く</strong>
+    配信画面のリンクを選ぶと、新しいタブで配信画面が開き、観戦者として自動で接続します。OBSのブラウザソースにも同じURLを貼れます。</div>
+    <div class="step">
+    <strong>3. GMの画面で発言すると同期</strong>
+    GMのリンクで別のタブから入り、発言やダイスを振ると、配信画面にすぐ反映されます。</div>
+    </div>
+    <p class="note">配信画面のURLには観戦トークンが入っています。配信に映したり、公開の場所に貼ったりしないでください。詳しくは<a href="#privacy-title">配信前に確認すること</a>をご覧ください。</p>
+    </section>
     <section id="examples" aria-labelledby="examples-title">
     <h2 id="examples-title">3つの配信画面から始める</h2>
-    <p>画像を選ぶと見本を開けます。見本の接続パネルに観戦用の招待リンクを貼って試せます。詳しい使い方は<a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/clients/examples/README.md">見本の使い方</a>をご覧ください。</p>
+    <p>画像を選ぶと、部屋を作る画面へ進みます。部屋を作ると、この3つを観戦用の招待リンクで接続した状態で開けます。観戦用の招待リンクをすでに持っている人は、各カードの「招待リンクを貼って開く」から見本を直接開けます。詳しい使い方は<a href="https://github.com/iyokan-royith/iyokan-trpg-session-platform/blob/main/clients/examples/README.md">見本の使い方</a>をご覧ください。</p>
     <div class="gallery">
       <article class="card">
-    <a href="examples/overlay-subtitle.html">
+    <a href="app/">
     <img src="assets/overlay-subtitle.jpg" width="1920" height="1080" alt="最新の発言とダイス結果を字幕のように表示した配信画面">
     </a>
     <h3>字幕風</h3>
     <p>発言とダイス結果を大きく表示。</p>
-    <a href="examples/overlay-subtitle.html">見本を開く →</a>
+    <a href="app/">部屋を作って試す →</a><br>
+    <a class="note" href="examples/overlay-subtitle.html">招待リンクを貼って開く</a>
     </article>
       <article class="card">
-    <a href="examples/overlay-status.html">
+    <a href="app/">
     <img src="assets/overlay-status.jpg" width="1920" height="1080" alt="キャラクターの顔やステータスを一覧表示した配信画面">
     </a>
     <h3>ステータス風</h3>
     <p>キャラクターと値の変化を一覧に。</p>
-    <a href="examples/overlay-status.html">見本を開く →</a>
+    <a href="app/">部屋を作って試す →</a><br>
+    <a class="note" href="examples/overlay-status.html">招待リンクを貼って開く</a>
     </article>
       <article class="card">
-    <a href="examples/overlay-novel.html">
+    <a href="app/">
     <img src="assets/overlay-novel.jpg" width="1920" height="1080" alt="キャラクターの顔と台詞を大きく見せる配信画面">
     </a>
     <h3>ノベル風</h3>
     <p>話者の顔と台詞を印象的に表示。</p>
-    <a href="examples/overlay-novel.html">見本を開く →</a>
+    <a href="app/">部屋を作って試す →</a><br>
+    <a class="note" href="examples/overlay-novel.html">招待リンクを貼って開く</a>
     </article>
     </div>
     <p class="note">見本画像のキャラクターイラストは いらすとや の素材で、MITライセンスの対象外です。</p>

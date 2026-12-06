@@ -2,6 +2,8 @@
 
 TRPGのオンライン卓を開き、配信画面を自分で作れるオープンソースの基盤です。公開仕様とHTMLの画面見本をもとに、配信で見せる情報や見た目を自分の卓に合わせて組み立てられます。
 
+**配信画面を試す:** [紹介ページ](https://iyokan-royith.github.io/iyokan-trpg-session-platform/)から部屋を作ると、作った直後に字幕風・ステータス風・ノベル風の配信画面を観戦者として開けます。GM の画面で発言すると、配信画面に反映されます。
+
 **配信画面を作る:** [紹介ページ](https://iyokan-royith.github.io/iyokan-trpg-session-platform/#examples)で3つの見本を見て、[クライアント実装ガイド](docs/CLIENT-GUIDE.md)と[見本ソース](clients/examples/)を使ってください。[llms.txt](llms.txt)と見本をAIに渡して改造案を頼むこともできます。生成されたコードは仕様と実機で確認してください。
 
 **すぐ遊ぶ:** [紹介ページ](https://iyokan-royith.github.io/iyokan-trpg-session-platform/)の「すぐに部屋を作る」から公開サーバを試せます。GMが部屋を作り、PL・観戦者へ別々の招待リンクを配ります。公開サーバは試用ベータです。
