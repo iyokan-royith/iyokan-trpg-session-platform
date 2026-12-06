@@ -19,7 +19,20 @@ test('紹介ページ: 全リンクが届く（同一サイトは 200、GitHub �
     await expect(page.getByText(/終了の30分前/)).toBeVisible();
     await expect(page.getByText(/同時に作れる部屋は20/)).toBeVisible();
     await expect(page.getByText(/控えJSONを保存/)).toBeVisible();
-    await expect(page.getByText(/画像を選ぶと見本を開けます/)).toBeVisible();
+    // 主導線は「部屋を作って配信画面を試す」。3 ステップの流れと、見本の画像・主リンクは部屋作成（/app/）へ、見本の直リンクは副次
+    await expect(page.getByRole('link', { name: '部屋を作って配信画面を試す' })).toHaveAttribute('href', 'app/');
+    const flow = page.locator('#flow .step');
+    await expect(flow).toHaveCount(3);
+    await expect(flow.nth(0)).toContainText('部屋を作る');
+    await expect(flow.nth(1)).toContainText('配信画面を開く');
+    await expect(flow.nth(2)).toContainText('GMの画面で発言すると同期');
+    await expect(page.getByText(/画像を選ぶと、部屋を作る画面へ進みます/)).toBeVisible();
+    for (const card of await page.locator('#examples .card').all()) {
+      await expect(card.locator('a:has(img)')).toHaveAttribute('href', 'app/');
+      await expect(card.getByRole('link', { name: /部屋を作って試す/ })).toHaveAttribute('href', 'app/');
+      await expect(card.getByRole('link', { name: '招待リンクを貼って開く' })).toHaveAttribute('href', /^examples\/overlay-[a-z]+\.html$/);
+    }
+    await expect(page.getByText('配信に映したり、公開の場所に貼ったりしないでください')).toBeVisible();
     await expect(page.getByRole('link', { name: '見本の使い方' }).first()).toHaveAttribute('href', /clients\/examples\/README\.md/);
     const hrefs = await page.locator('a[href]').evaluateAll((as) => as.map((a) => a.href));
     expect(hrefs.length).toBeGreaterThanOrEqual(10);
