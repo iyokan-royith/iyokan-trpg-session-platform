@@ -72,6 +72,8 @@ test('紹介ページ: OGP メタが揃い、画像は 1200x630 で 1MB 以下�
     const meta = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('meta[property], meta[name]')].map((m) => [m.getAttribute('property') ?? m.getAttribute('name'), m.content])));
     for (const k of ['description', 'og:title', 'og:description', 'og:type', 'og:url', 'og:image', 'og:image:width', 'og:image:height', 'og:image:alt', 'twitter:card']) expect(meta[k], k).toBeTruthy();
     expect(meta['twitter:card']).toBe('summary_large_image');
+    expect(meta['twitter:site']).toBe('@RoYith_Iyokan');
+    expect(meta['twitter:creator']).toBe('@RoYith_Iyokan');
     expect(meta['og:url']).toBe(PAGES_URL);
     expect(meta['og:image']).toBe(`${PAGES_URL}assets/og.png`);
     const file = join(root, 'dist/pages', new URL(meta['og:image']).pathname.slice(new URL(PAGES_URL).pathname.length));
