@@ -230,6 +230,10 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
   const clientIpHeader = headerNameEnv(env, 'CLIENT_IP_HEADER');
   const unlimited = (n: number) => (n === 0 ? Number.POSITIVE_INFINITY : n);
 
+  const wsMessagesPerSecond = intEnv(env, 'RATE_LIMIT_WS_MESSAGES_PER_SECOND', profile === 'public' ? 30 : 0);
+  const wsMessageBurst = intEnv(env, 'RATE_LIMIT_WS_BURST', profile === 'public' ? 60 : 0);
+  if (wsMessagesPerSecond > 0 && wsMessageBurst < 1) throw new Error('RATE_LIMIT_WS_BURST must be >= 1 when RATE_LIMIT_WS_MESSAGES_PER_SECOND > 0');
+
   return {
     profile,
     port: intEnv(env, 'PORT', 8787, 65535),
@@ -258,8 +262,8 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
     clientFile: raw(env, 'CLIENT_FILE') ?? resolve(ROOT, 'clients', 'standalone', 'index.html'),
     selfHostUrl: urlEnv(env, 'SELF_HOST_URL', DEFAULT_SELF_HOST_URL),
     wsMaxMessageBytes: intEnv(env, 'WS_MAX_MESSAGE_BYTES', 1 * MiB),
-    wsMessagesPerSecond: intEnv(env, 'RATE_LIMIT_WS_MESSAGES_PER_SECOND', profile === 'public' ? 30 : 0),
-    wsMessageBurst: intEnv(env, 'RATE_LIMIT_WS_BURST', profile === 'public' ? 60 : 0),
+    wsMessagesPerSecond,
+    wsMessageBurst,
     maxRoomStateBytes: intEnv(env, 'MAX_ROOM_STATE_BYTES', profile === 'public' ? 16 * MiB : 64 * MiB),
     maxRoomCharacters: intEnv(env, 'MAX_ROOM_CHARACTERS', ROOM_STATE_LIMITS.characters, ROOM_STATE_LIMITS.characters),
     maxRoomPieces: intEnv(env, 'MAX_ROOM_PIECES', ROOM_STATE_LIMITS.pieces, ROOM_STATE_LIMITS.pieces),
