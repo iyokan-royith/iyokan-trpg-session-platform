@@ -1,6 +1,7 @@
 [Unit]
 Description=TRPG Session Platform (single-process, in-memory)
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
@@ -10,7 +11,7 @@ WorkingDirectory=/opt/trpg-session-platform
 Environment=NODE_ENV=production
 Environment=SERVER_PROFILE=public
 Environment=HOST=127.0.0.1
-Environment=PORT=18787
+Environment=PORT=8787
 # Prefer a root-readable EnvironmentFile with mode 0600; never commit it.
 EnvironmentFile=/etc/trpg-session-platform/trpg.env
 ExecStart=/usr/local/bin/npm start
@@ -22,6 +23,9 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+# メモリ上限の目安。VPS のメモリに合わせて調整する。超えるとプロセスが終了して再起動され、メモリ上の部屋は消える。
+MemoryMax=1G
+ReadWritePaths=/opt/trpg-session-platform
 
 [Install]
 WantedBy=multi-user.target

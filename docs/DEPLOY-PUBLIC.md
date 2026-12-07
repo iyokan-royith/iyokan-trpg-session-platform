@@ -181,7 +181,7 @@ Nodeは`127.0.0.1:8787`だけで待ち受けます。Caddyのみが外部HTTP(S)
 
 ### Node.js 26 LTSの導入（公式配布物を固定し、shell scriptをpipe実行しない）
 
-Node.js 26 LTS「Lithium」のLinux x64/arm64の圧縮バイナリを使います。以下の例は26.13.1 LTS（2026-11-11公開）です。実際に使う版は導入当日にNode公式のRelease/Archiveと公式SHA-256一覧で確認してください。バージョン、Linuxアーキテクチャ、SHA-256を保守記録へ記録します。[Node.js 26.13.1 LTS release](https://nodejs.org/en/blog/release/v26.13.1)・[公式配布一覧](https://nodejs.org/en/download/archive/v26.13.1)・[公式SHA-256一覧](https://nodejs.org/dist/v26.13.1/SHASUMS256.txt)。
+Node.js 26 LTS「Lithium」のLinux x64/arm64の圧縮バイナリを使います。以下は例示です。実際に使う版は導入当日にNode公式のRelease/Archiveと公式SHA-256一覧で確認してください。例では26.13.1 LTS（2026-11-11公開）を使います。バージョン、Linuxアーキテクチャ、SHA-256を保守記録へ記録します。[Node.js 26.13.1 LTS release](https://nodejs.org/en/blog/release/v26.13.1)・[公式配布一覧](https://nodejs.org/en/download/archive/v26.13.1)・[公式SHA-256一覧](https://nodejs.org/dist/v26.13.1/SHASUMS256.txt)。
 
 以下は公式Node配布物を個別に取得し、同じ公式リリースディレクトリのSHA-256ファイルで検査してから展開する手順です。`curl | sh`、`curl | bash`は使いません。SSH接続したCPUアーキテクチャがamd64/x64またはarm64か確認し、対応する公式資材がない場合は中断します。
 
@@ -364,6 +364,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/srv/trpg
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target
@@ -373,6 +374,8 @@ sudo systemctl enable --now trpg-public
 sudo systemctl status trpg-public --no-pager
 sudo ss -ltnp | grep -E ':(8787|443|80)\b'
 ```
+
+`MemoryMax=1G`は目安です。VPSのメモリと負荷試験の結果に合わせて調整してください。
 
 Nodeが`127.0.0.1:8787`でのみlistenし、外部インターフェースの8787が開いていないことを確認します。Nodeを`/usr/local/bin`へ導入する手順のため、`ExecStart=/usr/local/bin/npm start`を使用します。別の場所へ導入した場合は`command -v npm`の結果に合わせてunitを変更してください。
 
