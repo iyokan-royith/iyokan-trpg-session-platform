@@ -68,7 +68,8 @@ npm start
 - [`docs/SELF-HOSTING.md`](docs/SELF-HOSTING.md): セルフデプロイ、`SERVER_PROFILE`、環境変数
 - [`docs/CLIENT-GUIDE.md`](docs/CLIENT-GUIDE.md): 画面を作る人向けの実装ガイド
 - [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md): 開発とテストの手順
-- [`docs/DEPLOY-PUBLIC.md`](docs/DEPLOY-PUBLIC.md) / [`docs/OWNER-CHECKLIST.md`](docs/OWNER-CHECKLIST.md): 公開サーバを運営する人向けの手順書
+- [`docs/DEPLOY-PUBLIC.md`](docs/DEPLOY-PUBLIC.md): 公開サーバを運営する人向けの手順書
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) / [`SECURITY.md`](SECURITY.md): 開発に参加する方法、脆弱性の報告方法
 - [`CHANGELOG.md`](CHANGELOG.md): 変更履歴
 
 ## ライセンス
