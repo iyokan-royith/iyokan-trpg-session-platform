@@ -28,7 +28,11 @@ openssl rand -base64 48
 
 出力をシークレット管理ツールか権限を制限した `.env` に `ADMIN_KEY=<generated-value>` として保存します。32 文字以上が必要です。未設定なら削除 API は無効になり 404 を返します。公開向け設定で未設定の場合、サーバは警告を出します。
 
-Compose はホスト側の `127.0.0.1:8787` に接続します。必要なら `PUBLISH_PORT` を変更してください。セルフホスト設定で起動:
+Compose はホスト側の `127.0.0.1:8787` に接続します。ホスト側の公開先は `BIND_ADDRESS`（既定 `127.0.0.1`）と `PUBLISH_PORT`（既定 `8787`）で変更できます。既定のままでは同じマシンからしか届かないため、ほかの PC から参加してもらうときは `BIND_ADDRESS=0.0.0.0` などを指定してください（コンテナ内の待ち受けは常に `0.0.0.0:8787` 固定）。
+
+コンテナへ渡る環境変数は、`compose.yaml` の `environment:` に書かれた `SERVER_PROFILE`・`ADMIN_KEY`・`CLIENT_IP_HEADER`・`SELF_HOST_URL`（と固定の `NODE_ENV`・`HOST`・`PORT`）だけです。`env_file` は指定していないため、`.env` はこれらの `${...}` 展開用です。下の環境変数表のそのほかの変数（`MAX_ROOMS`、`RATE_LIMIT_*` など）を Docker で変えるには、`compose.yaml` の `environment:` に追記してください。追記しない場合は、選んだプロファイルの既定値になります。
+
+セルフホスト設定で起動:
 
 ```sh
 docker compose up -d --build
@@ -92,7 +96,7 @@ PowerShell では先に `$env:SERVER_PROFILE='public'` を設定します。`ADM
 
 不正な値では起動に失敗します。公開向け設定では画像内容の検査を無効にできず、SVG も許可されません。レート制限を有効にするときは対応する時間幅を正の値にしてください。`MAX_ROOM_TABS` は 32 以下です。プロトコル上限と `MAX_CHARACTER_EXT_BYTES` は上限値であり、環境変数で引き上げられません。同時アップロード数は正の値が必要です。
 
-バイト数・件数・同時処理数は別々の上限です。`MAX_ROOM_IMAGES` 超過は `STATE_LIMIT` (HTTP 413)、`MAX_TOTAL_IMAGES` や合計画像容量の超過は `STORAGE_FULL` (HTTP 503)、部屋数超過は `SERVER_FULL` (HTTP 503) です。同時アップロード上限は `RATE_LIMITED` (HTTP 429、`Retry-After: 1`) になります。部屋状態やコレクションの上限超過は `STATE_LIMIT` (HTTP 413) です。
+バイト数・件数・同時処理数は別々の上限です。`MAX_IMAGE_BYTES`（1 枚）や `MAX_ROOM_IMAGE_BYTES`（1 部屋の合計）の超過は `PAYLOAD_TOO_LARGE` (HTTP 413)、`MAX_ROOM_IMAGES` 超過は `STATE_LIMIT` (HTTP 413)、`MAX_TOTAL_IMAGES` や合計画像容量の超過は `STORAGE_FULL` (HTTP 503)、部屋数超過は `SERVER_FULL` (HTTP 503) です。同時アップロード上限は `RATE_LIMITED` (HTTP 429、`Retry-After: 1`) になります。部屋状態やコレクションの上限超過は `STATE_LIMIT` (HTTP 413) です。
 
 画像容量はリクエスト本文を読み込む前に確認・確保されます。そのため、保存済みハッシュと同じ画像を再送する場合でも、該当する容量が不足していれば本文を読む前に `STORAGE_FULL` で拒否されることがあります。重複ハッシュでも受け入れ前の容量確認は省略されません。
 
@@ -107,6 +111,22 @@ PowerShell では先に `$env:SERVER_PROFILE='public'` を設定します。`ADM
 ## systemd の例
 
 サンプルユニットは `systemd/trpg-session.service.example` にあります。専用の `trpg` ユーザーと `/opt/trpg-session-platform` のチェックアウトを想定し、npm は `/usr/local/bin/npm` にある前提です。異なる場所にインストールした場合は `command -v npm` で確認したパスに `ExecStart` を合わせてください。そこで `npm ci --omit=dev` を実行し、実行時に必要な依存関係が残ることを確認します。ユニットは `package.json` と同じ `npm start` を使います。導入前にパス、所有者、環境変数を確認してください。
+
+例ユニットは公開サーバ向けの固定値を含みます。そのまま使うと `SERVER_PROFILE=public`（`GET /` は 404、画像は WebP/JPEG のみ）、`HOST=127.0.0.1`（同じマシンからしか届かない。リバースプロキシ前提）、`PORT=18787`（既定の 8787 ではない）で起動します。[`DEPLOY-PUBLIC.md`](DEPLOY-PUBLIC.md) の Caddy 設定は `127.0.0.1:8787` へ中継するため、組み合わせる場合は `PORT` かプロキシの転送先をそろえてください。付属画面を使うセルフホスト用途では、`SERVER_PROFILE`・`HOST`・`PORT` の行を目的に合わせて書き換えます。
+
+`EnvironmentFile=/etc/trpg-session-platform/trpg.env` は `-` 接頭辞がないため、ファイルが無いとサービスは起動しません。`ADMIN_KEY` や `CLIENT_IP_HEADER` などをここへ書きます。最小の手順は次のとおりです（パスは例ユニットのままの場合）。
+
+```sh
+sudo useradd --system --home /opt/trpg-session-platform --shell /usr/sbin/nologin trpg
+# /opt/trpg-session-platform にチェックアウトし、trpg が読める所有者で npm ci --omit=dev を実行
+sudo install -d -m 0750 /etc/trpg-session-platform
+sudo install -m 0600 /dev/null /etc/trpg-session-platform/trpg.env
+sudo cp systemd/trpg-session.service.example /etc/systemd/system/trpg-session.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now trpg-session
+```
+
+例ユニットは `ProtectSystem=strict` で `ReadWritePaths` を持たず、`After=network.target` です。DEPLOY-PUBLIC のユニットとは別物なので、公開サーバでは DEPLOY-PUBLIC のユニットを使ってください。
 
 ## エンドポイントの確認
 

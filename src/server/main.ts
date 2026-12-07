@@ -1,11 +1,13 @@
 /**
  * エントリ。`npm start`。設定の解決は config.ts（SERVER_PROFILE で既定値を選び、個別の環境変数で上書き。不正値は起動時にエラー）。
  *
+ * 環境変数の正本（全変数・既定値・検証）は config.ts。以下は主な変数の抜粋で、全部は載せていない。
+ *
  * 環境変数                    意味                                         selfhost 既定                    public 既定
  * SERVER_PROFILE             既定値の組（selfhost | public）               selfhost                         -
  * PORT                       待ち受けポート                                8787                             8787
  * HOST                       待ち受けアドレス                              0.0.0.0                          0.0.0.0
- * ROOM_IDLE_TTL_MS           誰も居ない部屋を消すまで（ms）                1800000（30 分）                 1800000
+ * ROOM_IDLE_TTL_MS           誰も居ない部屋を消すまで（ms）                1800000（30 分）                 600000（10 分）
  * MAX_IMAGE_BYTES            画像 1 枚の上限（バイト）                     20 MiB                           10 MiB
  * MAX_ROOM_IMAGE_BYTES       1 部屋の画像合計の上限（バイト）              200 MiB                          100 MiB
  * MAX_TOTAL_IMAGE_BYTES      全部屋の画像合計の上限（バイト。0=無制限）    0（無制限）                      1073741824（1 GiB）
