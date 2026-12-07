@@ -74,6 +74,8 @@ export interface RoomDeps {
   clock: Clock;
   ids: IdGenerator;
   dice: DiceRoller;
+  /** RoomError 以外の想定外の例外を受け取る（利用者へは固定文言を返し、詳細はここでログへ） */
+  onInternalError?: (e: unknown) => void;
   /** チャット保持上限（既定 5000。超えたら古い順に落とす。落としたことは配らない） */
   maxMessages?: number;
   /** PUT /state と constructor state の UTF-8 JSON バイト上限 */
@@ -538,7 +540,14 @@ export class Room {
   }
 
   private fail(reqId: string | undefined, e: unknown): Reply {
-    const error = e instanceof RoomError ? { code: e.code, message: e.message } : { code: 'INTERNAL' as const, message: e instanceof Error ? e.message : String(e) };
+    let error: { code: ErrorCode; message: string };
+    if (e instanceof RoomError) {
+      error = { code: e.code, message: e.message };
+    } else {
+      // 想定外の例外の文言は利用者へ返さない（詳細はサーバ側のログへ）
+      this.deps.onInternalError?.(e);
+      error = { code: 'INTERNAL', message: 'internal error' };
+    }
     return { type: 'reply', ...(reqId !== undefined ? { reqId } : {}), ok: false, error };
   }
 

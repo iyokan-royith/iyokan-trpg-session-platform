@@ -106,6 +106,8 @@ class HttpError extends Error {
 }
 
 const CORS: Record<string, string> = {
+  // 全応答に付ける（token 入りの URL を Referer で外へ漏らさない）。CORS の組と一緒に展開されるのでここに置く
+  'Referrer-Policy': 'no-referrer',
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Authorization, Content-Type, If-None-Match',
@@ -348,7 +350,8 @@ export function createApp(opts: AppOptions = {}): App {
       const headers = {
         ...CORS,
         ETag: etag,
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        // 認可つき応答なので共有キャッシュには載せない（ブラウザ・OBS の private キャッシュは効く）
+        'Cache-Control': 'private, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
         // SVG 内のスクリプトを、直接開かれたときに動かさない
         'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
@@ -494,6 +497,7 @@ export function createApp(opts: AppOptions = {}): App {
       'Content-Length': size,
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
     });
     if (method === 'HEAD') {
       res.end();
@@ -524,6 +528,7 @@ export function createApp(opts: AppOptions = {}): App {
 
   // ---- WebSocket ----
   const wss = new WebSocketServer({ noServer: true, maxPayload: wsMax });
+  wss.on('headers', (headers) => headers.push('Referrer-Policy: no-referrer'));
   const wsRe = compilePath('/api/rooms/{roomId}/ws').re;
   const sockets = new Set<WebSocket>();
   const aliveness = new WeakMap<WebSocket, boolean>();
@@ -533,7 +538,7 @@ export function createApp(opts: AppOptions = {}): App {
       const url = parseRequestUrl(req.url ?? '/');
       const m = wsRe.exec(url.pathname);
       if (!m) {
-        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+        socket.end('HTTP/1.1 404 Not Found\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n');
         return;
       }
       rateCheck('connectWebSocket', req); // upgrade の前に断る（429 を普通の HTTP 応答で返す）
@@ -546,7 +551,7 @@ export function createApp(opts: AppOptions = {}): App {
         const body = JSON.stringify({ error: { code: error.code, message: error.message } });
         const headers = Object.entries(error.headers).map(([key, value]) => `${key}: ${value}\r\n`).join('');
         const expose = error.headers['Retry-After'] ? 'Access-Control-Expose-Headers: Retry-After\r\n' : '';
-        socket.end(`HTTP/1.1 ${status} ${reason}\r\n${headers}${expose}Access-Control-Allow-Origin: *\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n${body}`);
+        socket.end(`HTTP/1.1 ${status} ${reason}\r\n${headers}${expose}Access-Control-Allow-Origin: *\r\nReferrer-Policy: no-referrer\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${Buffer.byteLength(body)}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n${body}`);
         return;
       }
       log('unhandled upgrade error', error);

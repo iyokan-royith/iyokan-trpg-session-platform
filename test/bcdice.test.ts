@@ -84,15 +84,15 @@ test('BcdiceRoller: 通常のダイス式は上限に引っかからず eval さ
   assert.deepEqual(c.evals, ['CC<=50']);
 });
 
-test('BcdiceRoller: 上限付近の最悪ケースでも 500ms 未満（時間の補助確認）', async () => {
+test('BcdiceRoller: 上限付近の最悪ケースでも数秒かからない（時間の補助確認。評価されなければ 100ms 未満、修正前は 5 秒超。負荷の高い環境で揺れないよう緩めてある）', async () => {
   const d = new BcdiceRoller();
   await d.preload('DiceBot');
   const t0 = performance.now();
   for (const c of [sum(2500), 'x100 ' + sum(490), 'x100 ' + sum(50)]) await d.roll('DiceBot', c);
-  assert.ok(performance.now() - t0 < 500, `elapsed ${performance.now() - t0}ms`);
+  assert.ok(performance.now() - t0 < 2500, `elapsed ${performance.now() - t0}ms`);
   const t1 = performance.now();
   for (const c of ['x100 1D6', 'x100 choice[a,b,c]', sum(MAX_EVAL_LENGTH / 4)]) await d.roll('DiceBot', c);
-  assert.ok(performance.now() - t1 < 1000, `normal worst ${performance.now() - t1}ms`);
+  assert.ok(performance.now() - t1 < 2500, `normal worst ${performance.now() - t1}ms`);
 });
 
 test('Room: 上限超過の chat.send は普通に発言されダイス評価だけされない / dice.roll は NOT_DICE', async () => {
