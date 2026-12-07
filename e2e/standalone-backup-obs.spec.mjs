@@ -40,6 +40,7 @@ test('standalone client S4: 控えの書き出し・ファイル復元・Indexed
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
     await page.goto(url);
+    if (await page.locator('#server-confirm').isVisible()) await page.locator('[data-server-confirm="ok"]').click(); // ?server= の確認（B-03）
     return page;
   };
   const join_ = async (page, name) => {

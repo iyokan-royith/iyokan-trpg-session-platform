@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
 <title>TRPG セッション基盤</title>
 <!--
   TRPG セッション基盤の付属クライアント。1 ファイル・ビルド不要・外部依存なし。
@@ -179,6 +180,11 @@ html.obs, html.obs body { background: transparent !important; color-scheme: norm
       <button id="server-check" type="button">システム一覧を取得</button>
     </div>
     <p id="server-status" class="hint" role="status"></p>
+    <div id="server-confirm" class="stack" role="alertdialog" aria-labelledby="server-confirm-text" hidden>
+      <p id="server-confirm-text"></p>
+      <p class="hint">リンクで指定された接続先です。心当たりがないときは「やめる」を選んでください。「接続する」を選ぶまで、このサーバへは何も送らず、接続先も保存しません。</p>
+      <div class="row"><button id="server-confirm-ok" type="button" class="primary" data-server-confirm="ok">接続する</button><button id="server-confirm-cancel" type="button" data-server-confirm="cancel">やめる</button></div>
+    </div>
   </section>
   <form id="create-form" class="card stack" aria-labelledby="h-create">
     <h2 id="h-create">2. 部屋を作る</h2>
@@ -406,7 +412,15 @@ function normalizeServer(raw) {
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `http://${s}`;
   return s.replace(/\/+$/, '');
 }
-let server = normalizeServer(params.get('server')) || normalizeServer(local.get('standalone.server')) || DEFAULT_SERVER;
+// ?server= の値は、確認なしで使ってよいもの（このページを配信したサーバ・保存済みの接続先・既定値）と同じときだけそのまま採る。
+// それ以外は入口画面で確認する（pendingServer）。承認前は通信も保存もしない。入室・OBS 表示は、URL の接続先をそのまま使う（入室画面が接続先を見せる）
+const savedServer = normalizeServer(local.get('standalone.server'));
+const queryServer = normalizeServer(params.get('server'));
+const sameOriginAsPage = (s) => { try { return servedOverHttp && new URL(s).origin === location.origin; } catch { return false; } };
+const queryServerTrusted = !queryServer || sameOriginAsPage(queryServer) || queryServer === savedServer || queryServer === DEFAULT_SERVER;
+const isEntrance = params.get('view') !== 'obs' && !(params.get('room') && params.get('token'));
+const pendingServer = isEntrance && !queryServerTrusted ? queryServer : '';
+let server = (pendingServer ? '' : queryServer) || savedServer || DEFAULT_SERVER;
 const roomId = params.get('room') ?? '';
 const roomToken = params.get('token') ?? '';
 
@@ -592,7 +606,8 @@ const errText = (res, body) => (body?.error ? `${body.error.code}: ${body.error.
 /** 画像 1 枚の実体を取得（imageUrl は ?token= 付き）。mime は Content-Type（許可 5 種のとき）か先頭バイトから決める */
 async function fetchImageBytes(hsh) {
   let res;
-  try { res = await fetch(imageUrl(hsh)); } catch (e) { throw new Error(`画像 ${shortHash(hsh)} を取得できません（${e.message}）`); }
+  // imageUrl は ?token= 付き。fetch の例外の文言に URL が入り得るので、トークン部分を伏せてから出す
+  try { res = await fetch(imageUrl(hsh)); } catch (e) { throw new Error(`画像 ${shortHash(hsh)} を取得できません（${String(e.message).replace(/([?&]token=)[^&\s'")）]*/gi, '$1***')}）`); }
   if (!res.ok) throw new Error(`画像 ${shortHash(hsh)} を取得できません（HTTP ${res.status}）。サーバから失われた可能性があります`);
   const bytes = new Uint8Array(await res.arrayBuffer());
   let mime = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
@@ -869,14 +884,21 @@ function tokenFromPaste(text) {
   try { const t = new URL(s).searchParams.get('token'); if (t) return t; } catch { /* URL でなければトークンそのもの */ }
   return s;
 }
-function obsUrlRow(srv, id, spectatorToken) {
+/** 観戦以外（GM・PL）のものと分かっているトークン: このブラウザに保存した部屋の gm・pl と、呼び出し側が渡す（今開いている GM 画面の）トークン */
+function knownPrivilegedTokens(extra = []) {
+  return new Set([...extra, ...loadRooms().flatMap((r) => [r.tokens.gm, r.tokens.pl])].filter((t) => typeof t === 'string' && t));
+}
+/** spectatorToken: 分かっている観戦トークン。privilegedTokens: 観戦以外と分かっているトークン（警告するだけで、拒否はしない） */
+function obsUrlRow(srv, id, spectatorToken, privilegedTokens = []) {
   const off = new Set();
   let token = spectatorToken ?? '';
   const url = h('input', { type: 'text', readOnly: true, 'data-obs': 'url', 'aria-label': 'OBS 用 URL', onfocus: (e) => e.target.select() });
   const fb = h('span', { class: 'hint' });
   const tokIn = spectatorToken ? null : h('input', { type: 'text', 'data-obs': 'token', class: 'grow', autocomplete: 'off', placeholder: '観戦の招待リンク（または観戦トークン）を貼り付け', 'aria-label': '観戦トークン' });
+  const warn = h('p', { class: 'error', role: 'alert', 'data-obs': 'warning', hidden: true }, '警告: これは観戦トークンではありません。配信画面に GM/PL の権限を入れると、画面が映った人にその権限が渡ります。観戦の招待リンクのトークンを使ってください。');
   const refresh = () => {
     if (tokIn) token = tokenFromPaste(tokIn.value);
+    warn.hidden = !(token && token !== spectatorToken && knownPrivilegedTokens(privilegedTokens).has(token));
     const q = new URLSearchParams({ view: 'obs', server: srv, room: id, token });
     for (const k of off) q.set(k, '0');
     url.value = token ? `${selfBase}?${q}` : '';
@@ -888,6 +910,7 @@ function obsUrlRow(srv, id, spectatorToken) {
   return h('div', { class: 'obs-url stack', 'data-role': 'obs' },
     h('div', {}, h('strong', {}, 'OBS 用 URL'), ' ', h('span', { class: 'hint' }, '背景が透過する観戦表示。OBS のブラウザソースに貼ります。観戦トークンで開きます（秘話・シークレットは出ません）。')),
     tokIn ? h('div', { class: 'row' }, tokIn) : null,
+    warn,
     h('div', { class: 'row' }, h('span', { class: 'grow' }, url),
       h('button', { type: 'button', 'data-obs': 'copy', onclick: async () => { if (!url.value) { fb.textContent = '観戦トークンがありません'; return; } try { await navigator.clipboard.writeText(url.value); fb.textContent = 'コピーしました'; } catch { url.select(); fb.textContent = 'コピーできませんでした。選択したので Ctrl+C してください'; } } }, 'コピー'), fb),
     h('div', { class: 'row' }, h('span', { class: 'hint' }, '表示する:'), ...boxes));
@@ -963,7 +986,8 @@ function createConnection({ roomId, token, name, pid, onChange }) {
     lastError = undefined;
     emit();
     let sock;
-    try { sock = new WebSocket(url()); } catch (e) { lastError = `接続を開始できません: ${e.message}`; scheduleRetry(); return; }
+    // 例外の文言には接続先 URL（?token= 入り）が含まれ得るので、画面（通常画面・OBS 表示）には出さない
+    try { sock = new WebSocket(url()); } catch { lastError = '接続を開始できません。サーバのアドレスを確認してください。'; scheduleRetry(); return; }
     ws = sock;
     sock.onmessage = (ev) => { if (ws === sock) onMessage(ev.data); };
     sock.onerror = () => { /* ブラウザの error は情報を持たない。詳細は close で扱う */ };
@@ -1213,7 +1237,19 @@ function mountEntrance() {
       if (e.created) showInvites(e.created, pending.state.room.name);
     } finally { btn.disabled = false; }
   });
-  void loadSystems();
+  if (pendingServer) { // ?server= が信頼済みの値でない: 承認されるまで通信も保存もしない
+    const box = $('#server-confirm');
+    let host = pendingServer;
+    try { host = new URL(pendingServer).host || pendingServer; } catch { /* 解釈できない値はそのまま見せる */ }
+    $('#server-confirm-text').replaceChildren('このサーバに接続します: ', h('strong', { 'data-server-host': '' }, host), ` （${pendingServer}）`);
+    box.hidden = false;
+    $('#server-confirm-ok').addEventListener('click', () => { box.hidden = true; serverInput.value = pendingServer; void loadSystems(); });
+    $('#server-confirm-cancel').addEventListener('click', () => { box.hidden = true; $('#server-status').textContent = `接続先は変わっていません（${server}）。変えるときは上の欄に入力してください。`; });
+    $('#create-btn').disabled = true; // 確認の間は、どのサーバにも部屋を作らせない
+    const unlock = () => { $('#create-btn').disabled = false; };
+    $('#server-confirm-ok').addEventListener('click', unlock);
+    $('#server-confirm-cancel').addEventListener('click', unlock);
+  } else void loadSystems();
 }
 
 // ============================================================
@@ -2388,7 +2424,7 @@ function startRoom(name, pid) {
       info, err,
       isGm ? h('div', { class: 'stack', 'data-bk': 'restore' }, h('h3', { style: 'font-size:14px' }, 'この部屋を控えで置き換える（GM）'), picker.el, ready,
         h('p', { class: 'hint' }, '新しい部屋に復元したいときは、入口の「控えから復元」を使います。')) : h('p', { class: 'hint' }, '復元は GM だけができます。'),
-      isGm ? obsUrlRow(server, roomId, savedSpectatorToken(server, roomId)) : null,
+      isGm ? obsUrlRow(server, roomId, savedSpectatorToken(server, roomId), [roomToken]) : null, // この画面は GM のトークンで開いている
       h('div', { class: 'row' }, h('button', { type: 'button', onclick: () => dialog.close() }, '閉じる'))));
     document.body.append(dialog);
     dialog.addEventListener('close', () => dialog.remove());

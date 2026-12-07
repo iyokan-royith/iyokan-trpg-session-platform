@@ -67,6 +67,7 @@ test('旧形式の控え（version 1）: 背景/前景の入れ替え・駒の�
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
     await page.goto(url);
+    if (await page.locator('#server-confirm').isVisible()) await page.locator('[data-server-confirm="ok"]').click(); // ?server= の確認（B-03）
     return page;
   };
   const join = async (page, name) => {

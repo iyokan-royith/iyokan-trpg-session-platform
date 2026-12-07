@@ -17,6 +17,7 @@ test('standalone client S1: 部屋作成・招待入室・チャット一式・�
     page.on('console', (m) => { if (m.type() === 'error') errors.push(`console.error: ${m.text()}`); });
     if (routeWs) await routeWs(page);
     await page.goto(url);
+    if (await page.locator('#server-confirm').isVisible()) await page.locator('[data-server-confirm="ok"]').click(); // ?server= の確認（B-03）
     return page;
   };
   const log = (page) => page.locator('#chat-log');
