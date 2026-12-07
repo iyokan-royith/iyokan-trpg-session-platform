@@ -65,6 +65,8 @@ export interface ServerConfig {
   maxWsConnectionsPerIp: number;
   /** 部屋ごとの同時 WS 数。0 = 無制限 */
   maxWsConnectionsPerRoom: number;
+  /** WS の初期 snapshot の送信待ちバイト予算（全体）。0 = 無制限 */
+  wsSnapshotBufferBudgetBytes: number;
   /** GET /state の同時送出数（全体）。0 = 無制限 */
   maxConcurrentStateResponses: number;
   /** GET /state の同時送出数（IP ごと）。0 = 無制限 */
@@ -105,6 +107,8 @@ interface ProfileDefaults {
   /** 0 = 無制限 */
   maxWsConnectionsPerRoom: number;
   /** 0 = 無制限 */
+  wsSnapshotBufferBudgetBytes: number;
+  /** 0 = 無制限 */
   maxConcurrentStateResponses: number;
   /** 0 = 無制限 */
   maxConcurrentStateResponsesPerIp: number;
@@ -134,6 +138,8 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
     wsStallBufferedBytes: 0,
     maxWsConnectionsPerIp: 0,
     maxWsConnectionsPerRoom: 0,
+    // 初期 snapshot は待たせずに送る（従来どおり）
+    wsSnapshotBufferBudgetBytes: 0,
     // GET /state の同時数・送出期限も無制限（従来どおり）
     maxConcurrentStateResponses: 0,
     maxConcurrentStateResponsesPerIp: 0,
@@ -161,6 +167,9 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
     wsStallBufferedBytes: MiB,
     maxWsConnectionsPerIp: 10,
     maxWsConnectionsPerRoom: 200,
+    // 送り終えていない初期 snapshot の合計。IP を分けた読まない WS 20 本で RSS +1.4 GiB（A2 S-02 実測、1 本約 50 MiB）だったため、
+    // 状態上限 16 MiB の snapshot 8 本分（RSS で約 400 MiB）までにする。約 10 KB の普通の卓なら 1 万本分以上
+    wsSnapshotBufferBudgetBytes: 128 * MiB,
     // 読まない GET /state 1 本は、16 MiB の部屋で RSS 約 +47 MiB（同時 50 本で約 +1.9 GiB）を保持した（A2 S-02 実測）。
     // 同時送出は全体 4・1 IP 2 まで、30 秒で書き終わらない応答は socket を破棄する
     maxConcurrentStateResponses: 4,
@@ -326,6 +335,7 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
     wsStallChecks,
     maxWsConnectionsPerIp: intEnv(env, 'MAX_WS_CONNECTIONS_PER_IP', d.maxWsConnectionsPerIp),
     maxWsConnectionsPerRoom: intEnv(env, 'MAX_WS_CONNECTIONS_PER_ROOM', d.maxWsConnectionsPerRoom),
+    wsSnapshotBufferBudgetBytes: intEnv(env, 'WS_SNAPSHOT_BUFFER_BUDGET_BYTES', d.wsSnapshotBufferBudgetBytes),
     maxConcurrentStateResponses: intEnv(env, 'MAX_CONCURRENT_STATE_RESPONSES', d.maxConcurrentStateResponses),
     maxConcurrentStateResponsesPerIp: intEnv(env, 'MAX_CONCURRENT_STATE_RESPONSES_PER_IP', d.maxConcurrentStateResponsesPerIp),
     stateResponseTimeoutMs: intEnv(env, 'STATE_RESPONSE_TIMEOUT_MS', d.stateResponseTimeoutMs, MAX_TIMER_MS),
@@ -360,6 +370,7 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
     wsStallChecks: cfg.wsStallChecks,
     maxWsConnectionsPerIp: cfg.maxWsConnectionsPerIp,
     maxWsConnectionsPerRoom: cfg.maxWsConnectionsPerRoom,
+    wsSnapshotBufferBudgetBytes: cfg.wsSnapshotBufferBudgetBytes,
     maxConcurrentStateResponses: cfg.maxConcurrentStateResponses,
     maxConcurrentStateResponsesPerIp: cfg.maxConcurrentStateResponsesPerIp,
     stateResponseTimeoutMs: cfg.stateResponseTimeoutMs,

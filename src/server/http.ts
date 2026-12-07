@@ -79,6 +79,11 @@ export interface AppOptions {
   maxWsConnectionsPerIp?: number;
   /** 部屋ごとの同時 WS 接続数（参加者上限とは別）。超過は Upgrade 前に 429 RATE_LIMITED。0 または省略 = 無制限 */
   maxWsConnectionsPerRoom?: number;
+  /**
+   * WS の初期 snapshot の送信待ちバイト予算（プロセス全体）。送り終えていない snapshot の合計がこれを超えるなら、
+   * 新しい接続の snapshot を待たせる（SNAPSHOT_BUDGET_WAIT_MS 超で close 1013）。0 または省略 = 無制限
+   */
+  wsSnapshotBufferBudgetBytes?: number;
   /** GET /state（全状態の応答）を同時に送れる数（プロセス全体）。超過は 503 SERVER_FULL。0 または省略 = 無制限 */
   maxConcurrentStateResponses?: number;
   /** GET /state を同時に送れる数（クライアント IP ごと）。超過は 503 SERVER_FULL。0 または省略 = 無制限 */
@@ -334,6 +339,7 @@ export function createApp(opts: AppOptions = {}): App {
     ...(opts.maxRoomMessages !== undefined ? { maxRoomMessages: opts.maxRoomMessages } : {}),
     ...(opts.maxCharacterExtBytes !== undefined ? { maxCharacterExtBytes: opts.maxCharacterExtBytes } : {}),
     ...(opts.maxRoomParticipants !== undefined ? { maxRoomParticipants: opts.maxRoomParticipants } : {}),
+    ...(opts.wsSnapshotBufferBudgetBytes !== undefined ? { snapshotBufferBudgetBytes: opts.wsSnapshotBufferBudgetBytes } : {}),
     ...(opts.log ? { log: opts.log } : {}),
   });
   const log = opts.log ?? ((m: string, e?: unknown) => console.error(`[server] ${m}`, e));
@@ -661,14 +667,15 @@ export function createApp(opts: AppOptions = {}): App {
     const stall: StallState = { last: undefined, queued: 0, count: 0 };
     stalls.set(ws, stall);
     const conn: Connection = {
-      send: (text) => {
-        if (ws.readyState !== ws.OPEN) return;
+      send: (text, onFlushed) => {
+        if (ws.readyState !== ws.OPEN) return void onFlushed?.();
         if (ws.bufferedAmount > MAX_WS_BUFFERED) {
-          ws.close(1013, 'slow consumer');
-          return;
+          ws.close(CLOSE.TRY_AGAIN_LATER, 'slow consumer');
+          return void onFlushed?.();
         }
         const before = ws.bufferedAmount;
-        ws.send(text);
+        // ws の callback は socket への書き込みが終わった（OS に渡した）か、失敗・破棄で捨てられたときに呼ばれる
+        ws.send(text, onFlushed ? () => onFlushed() : undefined);
         // OS に渡せず送信待ちに残った分。停滞判定で「積んだ分を差し引いても減っていない」を見るのに使う
         stall.queued += Math.max(0, ws.bufferedAmount - before);
       },

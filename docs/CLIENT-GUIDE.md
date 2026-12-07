@@ -51,6 +51,7 @@ HTTP応答コードは各OpenAPI operationの `responses` が基準です。GET 
 - `1001`: サーバ停止。close後の扱いはユーザーに説明し、無条件の再接続ループにしない。
 - `1009`: メッセージ過大。ペイロードを小さくします。
 - `1013`（reason `slow consumer`）/ `1006`（closeフレームなし）: 受信が追いつかない接続の切断。サーバは送信待ちが溜まりすぎた接続を1013で閉じ、さらに設定（public既定: 送信待ち1 MiB超が死活確認2周期=約60〜90秒減らない）では、pongを返していても予告なしに切ります（クライアントからは1006）。受信を止めずに処理していれば起きません。再接続して新snapshotから置き換えます。
+- `1013`（reason `snapshot send budget exhausted`）: 接続直後のsnapshotを、サーバ全体の送信待ちが混んでいて一定時間内に送り出せなかった（設定は SELF-HOSTING.md の `WS_SNAPSHOT_BUFFER_BUDGET_BYTES`）。snapshotの前なので参加者にはなっておらず、`participant.joined` も配られていません。指数バックオフで再接続してください。待っている間は接続が開いたままsnapshotが届かないので、snapshot待ちのタイムアウトはこの待ちより長くしてください。
 - WS接続の `429 RATE_LIMITED` はUpgrade前HTTP応答でRetry-Afterあり。接続頻度（IP単位）のほか、同時接続数の上限（IPごと・部屋ごと。`Retry-After: 5`）でも返ります。ブラウザWebSocket APIから本文/ヘッダが読めない場合があり、その場合は単なる接続失敗としてバックオフします。使わない接続（タブ）は閉じてください。
 
 ## 4. REST/WS payload の読み方

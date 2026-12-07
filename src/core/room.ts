@@ -243,6 +243,10 @@ export class Room {
   get imageMetadataCount(): number {
     return this.images.size;
   }
+  /** 完全状態（exportState）の UTF-8 JSON のバイト数。文字列化せずに snapshot の大きさを見積もるのに使う */
+  get stateByteLength(): number {
+    return this.stateBytes;
+  }
   hasImageMetadata(hash: string): boolean {
     return this.images.has(hash);
   }

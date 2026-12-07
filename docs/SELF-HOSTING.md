@@ -95,6 +95,7 @@ PowerShell では先に `$env:SERVER_PROFILE='public'` を設定します。`ADM
 | `WS_STALL_CHECKS` | `2` | `2` | 停滞とみなす連続周期数（閾値超えを初めて見た周期は数えない）。`WS_STALL_BUFFERED_BYTES` が 1 以上のときは 1 以上が必須 |
 | `MAX_WS_CONNECTIONS_PER_IP` | `0` (無制限) | `10` | クライアント IP ごとの同時 WS 接続数。超過は Upgrade 前に `RATE_LIMITED` (HTTP 429)。プロキシの後ろで `CLIENT_IP_HEADER` が未設定だと全員が同じ IP として数えられる |
 | `MAX_WS_CONNECTIONS_PER_ROOM` | `0` (無制限) | `200` | 部屋ごとの同時 WS 接続数（`MAX_ROOM_PARTICIPANTS` とは別）。超過は Upgrade 前に `RATE_LIMITED` (HTTP 429) |
+| `WS_SNAPSHOT_BUFFER_BUDGET_BYTES` | `0` (無制限) | `134217728` | WS 接続直後に送る snapshot（全状態）のうち、まだ送り終えていない（OS に渡していない）分の、プロセス全体の合計の上限（バイト。大きさは部屋状態の JSON で見積もる）。超えるときは新しい接続を参加させずに先着順で待たせ、10 秒以内に空かなければ close `1013`（reason `snapshot send budget exhausted`）で閉じる。ほかに送信待ちが無ければ予算より大きい snapshot も送る。送り終えた分と、送り終える前に切れた接続の分はその時点で戻る。公開値は 16 MiB の状態 8 本分（実測では読まない WS 1 本が RSS を約 50 MiB 押し上げたので、約 400 MiB） |
 | `MAX_ROOM_IMAGES` | `1000` | `1000` | 1 部屋あたりの画像メタデータ数 |
 | `MAX_TOTAL_IMAGES` | `20000` | `20000` | 全部屋の画像メタデータ数 |
 

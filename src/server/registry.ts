@@ -16,7 +16,11 @@ export interface Scheduler {
 }
 /** 1 本の接続（ws の WebSocket など）への出口 */
 export interface Connection {
-  send(text: string): void;
+  /**
+   * onFlushed を渡されたら、text が送信待ちから出たとき（OS に渡し終えた・送れずに捨てた）に 1 回呼ぶ。
+   * 呼ばない実装でも、接続が切れた（disconnect）時点で snapshot の予算は返る
+   */
+  send(text: string, onFlushed?: () => void): void;
   close(code: number, reason: string): void;
 }
 export interface DiceService extends DiceRoller {
@@ -29,6 +33,11 @@ export const CLOSE = {
   GOING_AWAY: 1001,
   /** 1 メッセージが WS_MAX_MESSAGE_BYTES 超（ws ライブラリが自動で使う） */
   TOO_BIG: 1009,
+  /**
+   * 後でやり直してほしい（Try Again Later）。reason で区別する:
+   * "slow consumer" = 送信待ちが溜まりすぎた / "snapshot send budget exhausted" = 初期 snapshot の送信待ち予算が SNAPSHOT_BUDGET_WAIT_MS 空かなかった
+   */
+  TRY_AGAIN_LATER: 1013,
   /** トークンが無効 */
   UNAUTHORIZED: 4401,
   /** 部屋が存在しない */
@@ -92,6 +101,8 @@ export interface RegistryDeps {
   maxRoomMessages?: number;
   maxCharacterExtBytes?: number;
   maxRoomParticipants?: number;
+  /** 初期 snapshot の送信待ちバイト予算（プロセス全体）。0 または省略 = 無制限（待たせない） */
+  snapshotBufferBudgetBytes?: number;
   /** ID（room id / participant id / message id…）と招待トークンの生成。テストで差し替え可 */
   randomId?: () => string;
   randomToken?: () => string;
@@ -99,6 +110,96 @@ export interface RegistryDeps {
 }
 
 export const imageTooLargeMessage = (max: number) => `画像が大きすぎます（1 枚 ${mib(max)} まで）。`;
+
+/** 初期 snapshot を送り出す順番を待てる時間の上限（ms）。超えたら close 1013（TRY_AGAIN_LATER） */
+export const SNAPSHOT_BUDGET_WAIT_MS = 10_000;
+
+interface BudgetWaiter {
+  bytes: number;
+  grant: (release: () => void) => void;
+  timer: unknown;
+}
+
+/**
+ * 初期 snapshot の「送信待ちバイト数」のプロセス全体の予算。snapshot は全状態（public で最大 16 MiB）を文字列化して送るため、
+ * 読まない受信者が多いと文字列・Buffer・送信待ちがそのまま積み上がる。予約した分は送り終えたとき・接続が切れたときに返す。
+ * 収まらない要求は先着順に待たせ、待ちが SNAPSHOT_BUDGET_WAIT_MS を超えたら諦めさせる。
+ * ほかに送信待ちが無ければ、予算より大きい 1 件も通す（永久に待たせない）
+ */
+export class SnapshotSendBudget {
+  readonly budgetBytes: number;
+  private readonly scheduler: Scheduler;
+  private used = 0;
+  private holders = 0;
+  private readonly queue: BudgetWaiter[] = [];
+
+  constructor(budgetBytes: number, scheduler: Scheduler) {
+    this.budgetBytes = budgetBytes;
+    this.scheduler = scheduler;
+  }
+
+  /** 予約中（送信待ち）のバイト数 */
+  get pendingBytes(): number {
+    return this.used;
+  }
+  /** 待っている要求の数 */
+  get waiting(): number {
+    return this.queue.length;
+  }
+
+  /**
+   * bytes を予約する。収まれば（その場で、または空いた時に）grant(release) を呼ぶ。release は何度呼んでも 1 回分だけ返す。
+   * 待ちが SNAPSHOT_BUDGET_WAIT_MS を超えたら timedOut() を呼ぶ。戻り値は待ちの取り消し（許可・期限切れの後は何もしない）
+   */
+  acquire(bytes: number, grant: (release: () => void) => void, timedOut: () => void): () => void {
+    if (this.queue.length === 0 && this.fits(bytes)) {
+      this.grantNow(bytes, grant);
+      return () => undefined;
+    }
+    const w: BudgetWaiter = { bytes, grant, timer: undefined };
+    w.timer = this.scheduler.setTimeout(() => {
+      if (!this.remove(w)) return;
+      timedOut();
+      this.pump();
+    }, SNAPSHOT_BUDGET_WAIT_MS);
+    this.queue.push(w);
+    return () => {
+      if (!this.remove(w)) return;
+      this.scheduler.clearTimeout(w.timer);
+      this.pump();
+    };
+  }
+
+  private fits(bytes: number): boolean {
+    return this.holders === 0 || this.used + bytes <= this.budgetBytes;
+  }
+  private grantNow(bytes: number, grant: (release: () => void) => void): void {
+    this.used += bytes;
+    this.holders++;
+    let released = false;
+    grant(() => {
+      if (released) return;
+      released = true;
+      this.used -= bytes;
+      this.holders--;
+      this.pump();
+    });
+  }
+  private remove(w: BudgetWaiter): boolean {
+    const i = this.queue.indexOf(w);
+    if (i < 0) return false;
+    this.queue.splice(i, 1);
+    return true;
+  }
+  /** 先頭から、収まる限り許可する（先着順。先頭が収まらなければ後ろも待つ） */
+  private pump(): void {
+    while (this.queue.length > 0 && this.fits(this.queue[0]!.bytes)) {
+      const w = this.queue.shift()!;
+      this.scheduler.clearTimeout(w.timer);
+      this.grantNow(w.bytes, w.grant);
+    }
+  }
+}
 
 const b64 = (n: number) => randomBytes(n).toString('base64url');
 
@@ -117,6 +218,10 @@ export class ServerRoom {
   readonly room: Room;
   readonly tokens: Tokens;
   private readonly conns = new Map<Connection, string>(); // 接続 → participant id
+  /** snapshot の予算を待っている（まだ参加者でない）接続 → 待ちの取り消し */
+  private readonly admitting = new Map<Connection, () => void>();
+  /** snapshot を送り終えていない接続 → 予算の返却 */
+  private readonly unflushed = new Map<Connection, () => void>();
   private readonly images = new Map<string, { mime: string; bytes: Buffer }>();
   private imageBytes = 0;
   reservedImageBytes = 0;
@@ -168,12 +273,45 @@ export class ServerRoom {
   }
 
   // ---- 接続 ----
-  /** 認証済みの接続を登録し、本人に snapshot、他の接続に participant.joined を送る */
+  /**
+   * 認証済みの接続を登録し、本人に snapshot、他の接続に participant.joined を送る。
+   * snapshot の予算（registry.snapshotBudget）があれば、収まるまで参加させずに待たせ、待ちきれなければ close 1013
+   */
   connect(conn: Connection, role: Role, opts: { name?: string; participantId?: string } = {}): void {
     if (this.destroyed) {
       conn.close(CLOSE.ROOM_DESTROYED, 'room destroyed');
       return;
     }
+    const budget = this.reg.snapshotBudget;
+    if (!budget) {
+      this.join(conn, role, opts);
+      return;
+    }
+    let settled = false;
+    const cancel = budget.acquire(
+      this.room.stateByteLength,
+      (release) => {
+        settled = true;
+        this.admitting.delete(conn);
+        // 破棄の途中（ほかの待ちの取り消しで順番が来た）なら参加させない。接続は destroy が閉じる
+        if (this.destroyed) return void release();
+        this.unflushed.set(conn, release);
+        this.join(conn, role, opts, () => {
+          if (this.unflushed.get(conn) === release) this.unflushed.delete(conn);
+          release();
+        });
+      },
+      () => {
+        settled = true;
+        this.admitting.delete(conn);
+        conn.close(CLOSE.TRY_AGAIN_LATER, 'snapshot send budget exhausted');
+      },
+    );
+    if (!settled) this.admitting.set(conn, cancel);
+  }
+
+  /** 参加させて snapshot を送る。onFlushed は snapshot が送信待ちから出たとき（送らなかったときはその場で）呼ぶ */
+  private join(conn: Connection, role: Role, opts: { name?: string; participantId?: string }, onFlushed?: () => void): void {
     // 再接続: 既存の participant かつロールが同じときだけ id を引き継ぐ（別ロールの id は使わせない）
     const prev = opts.participantId ? this.room.getParticipant(opts.participantId) : undefined;
     const id = prev && prev.role === role ? prev.id : undefined;
@@ -182,6 +320,7 @@ export class ServerRoom {
     try {
       joined = this.room.join({ role, name, ...(id ? { id } : {}) });
     } catch (error) {
+      onFlushed?.(); // snapshot は送らない
       if (error instanceof RoomError && error.code === 'STATE_LIMIT') {
         this.sendTo(conn, { type: 'reply', ok: false, error: { code: error.code, message: error.message } });
         conn.close(CLOSE.PARTICIPANT_LIMIT, 'participant history limit reached');
@@ -192,11 +331,22 @@ export class ServerRoom {
     this.cancelIdle();
     const { participant, events, snapshot } = joined;
     this.conns.set(conn, participant.id);
-    this.sendTo(conn, this.expiresAt !== undefined ? { ...snapshot, expiresAt: this.expiresAt } : snapshot);
+    this.sendTo(conn, this.expiresAt !== undefined ? { ...snapshot, expiresAt: this.expiresAt } : snapshot, onFlushed);
     for (const e of events) this.broadcast(e, conn);
   }
 
   disconnect(conn: Connection): void {
+    // snapshot の予算: 待っている接続は待ち列から外し、送り終えていない接続の分は返す（切れた接続の分を持ち続けない）
+    const cancel = this.admitting.get(conn);
+    if (cancel) {
+      this.admitting.delete(conn);
+      cancel();
+    }
+    const release = this.unflushed.get(conn);
+    if (release) {
+      this.unflushed.delete(conn);
+      release();
+    }
     const pid = this.conns.get(conn);
     if (pid === undefined) return;
     this.conns.delete(conn);
@@ -397,7 +547,10 @@ export class ServerRoom {
     if (this.warningTimer !== undefined) this.reg.scheduler.clearTimeout(this.warningTimer);
     this.lifetimeTimer = undefined;
     this.warningTimer = undefined;
-    const conns = [...this.conns.keys()];
+    // snapshot の予算を待っている接続は待ちを取り消して同じコードで閉じる（送信待ちの分は、送り終えるか切れたときに返す）
+    const conns = [...this.conns.keys(), ...this.admitting.keys()];
+    for (const cancel of this.admitting.values()) cancel();
+    this.admitting.clear();
     this.conns.clear();
     for (const c of conns) {
       try {
@@ -413,10 +566,11 @@ export class ServerRoom {
   }
 
   // ---- 送信 ----
-  private sendTo(conn: Connection, msg: ServerMessage): void {
+  private sendTo(conn: Connection, msg: ServerMessage, onFlushed?: () => void): void {
     try {
-      conn.send(JSON.stringify(msg));
+      conn.send(JSON.stringify(msg), onFlushed);
     } catch (e) {
+      onFlushed?.();
       this.reg.log('send failed', e);
     }
   }
@@ -448,6 +602,8 @@ export class RoomRegistry {
   readonly maxRoomMessages: number;
   readonly maxCharacterExtBytes: number;
   readonly maxRoomParticipants: number;
+  /** 初期 snapshot の送信待ちバイト予算。無制限なら undefined（従来どおりその場で送る） */
+  readonly snapshotBudget: SnapshotSendBudget | undefined;
   private readonly clock: Clock;
   private readonly randomId: () => string;
   private readonly randomToken: () => string;
@@ -477,6 +633,7 @@ export class RoomRegistry {
     this.maxRoomMessages = deps.maxRoomMessages ?? ROOM_STATE_LIMITS.messages;
     this.maxCharacterExtBytes = deps.maxCharacterExtBytes ?? ROOM_STATE_LIMITS.extBytes;
     this.maxRoomParticipants = deps.maxRoomParticipants ?? 500;
+    this.snapshotBudget = deps.snapshotBufferBudgetBytes ? new SnapshotSendBudget(deps.snapshotBufferBudgetBytes, deps.scheduler) : undefined;
     this.limits = { ...DEFAULT_LIMITS, ...deps.limits };
     this.randomId = deps.randomId ?? (() => b64(9));
     this.randomToken = deps.randomToken ?? (() => b64(24));
