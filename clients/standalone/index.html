@@ -703,6 +703,10 @@ async function validateBackup(raw) {
   if (!isObj(st.map) || !(st.map.width > 0) || !(st.map.height > 0)) throw new Error('state.map（マップ）が壊れています');
   for (const k of ['characters', 'pieces', 'panels', 'tabs', 'messages', 'images']) if (!Array.isArray(st[k])) throw new Error(`state.${k} が配列ではありません`);
   if (st.tabs.length < 1) throw new Error('state.tabs が空です（チャットのタブが 1 枚以上要ります）');
+  if (st.messages.length > MAX_MESSAGES) throw new Error(`発言が ${st.messages.length} 件あります（復元できるのは ${MAX_MESSAGES} 件までです）`);
+  const tabIds = new Set(st.tabs.map((t) => (isObj(t) ? t.id : undefined)));
+  const orphans = st.messages.filter((m) => !isObj(m) || !tabIds.has(m.tabId));
+  if (orphans.length > 0) throw new Error(`存在しないタブを指す発言が ${orphans.length} 件あります（タブを削除したあとの控えが壊れている可能性があります）`);
   if (!isObj(raw.images)) throw new Error('images（画像の実体）がありません');
   // 旧形式（version 1）は入れ替えてから先へ進む（画像の参照・件数表示は新形式の state で数える）
   const migrated = raw.version === 1 ? migrateLegacyState(st0) : undefined;
@@ -894,13 +898,15 @@ function obsUrlRow(srv, id, spectatorToken) {
 // ============================================================
 const upsert = (list, item) => (list.some((x) => x.id === item.id) ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item]);
 const without = (list, id) => list.filter((x) => x.id !== id);
+/** 発言の保持上限（スキーマ ROOM_STATE_LIMITS.messages と同じ。PUT /state はこれを超える控えを拒否する） */
+const MAX_MESSAGES = 5000;
 
 /** cs = { state, self, participants, seq }。新しいオブジェクトを返す */
 function reduceEvent(cs, ev) {
   const st = cs.state;
   const set = (patch) => ({ ...cs, state: { ...st, ...patch } });
   switch (ev.type) {
-    case 'chat.message': return set({ messages: [...st.messages, ev.message] });
+    case 'chat.message': return set({ messages: [...st.messages, ev.message].slice(-MAX_MESSAGES) }); // サーバと同じく、上限を超えたら古い発言から落とす
     case 'character.added': case 'character.updated': return set({ characters: upsert(st.characters, ev.character) });
     case 'character.removed': return set({ characters: without(st.characters, ev.id) });
     case 'piece.added': case 'piece.updated': return set({ pieces: upsert(st.pieces, ev.piece) });
@@ -909,7 +915,7 @@ function reduceEvent(cs, ev) {
     case 'panel.removed': return set({ panels: without(st.panels, ev.id) });
     case 'map.updated': return set({ map: ev.map });
     case 'tab.added': case 'tab.updated': return set({ tabs: upsert(st.tabs, ev.tab) });
-    case 'tab.removed': return set({ tabs: without(st.tabs, ev.id) }); // 発言は消さない（G5）
+    case 'tab.removed': return set({ tabs: without(st.tabs, ev.id), messages: st.messages.filter((m) => m.tabId !== ev.id) }); // サーバ（room.ts）と同じく、そのタブの発言も消す（G5）
     case 'room.updated': return set({ room: ev.room });
     case 'participant.joined': case 'participant.updated': {
       const p = ev.participant;
