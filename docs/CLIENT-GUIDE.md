@@ -92,7 +92,7 @@ ErrorCode enum（全13）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUN
 - 415 UNSUPPORTED_IMAGE: `Content-Type` は対応する5種のいずれかだが、そのサーバで許可されていない形式、画像として判別できない、または申告と中身が一致しない場合。5種以外の `Content-Type` は 400 です。
 - 429 RATE_LIMITED: Retry-Afterを待って再試行（同時upload上限時は `Retry-After: 1`）。
 - 503 `SERVER_FULL`: 部屋数上限。`STORAGE_FULL`: サーバ全体の画像bytesまたは画像metadata件数上限。自動再試行の頻度を抑える。
-- `NOT_DICE`: dice.rollで不正または非ダイスのときに返る可能性はありますが、厳密な対応はspecで定めていません。messageを表示してください。
+- `NOT_DICE`: dice.rollで不正または非ダイスのときに返る可能性はありますが、厳密な対応はspecで定めていません。messageを表示してください。サーバはイベントループ保護のため、500文字を超える式、および繰り返し接頭辞（`x3`/`repeat3`/`rep3`）の「回数×式の長さ」が2000を超える式を評価しません（実装上の上限でspecの値ではありません）。dice.rollでは `NOT_DICE`、chat.sendでは通常発言のままダイス結果なし（`dice` 無し）になります。
 
 ## 7. 実装チェックリスト
 

@@ -47,6 +47,21 @@ interface LoadedSystem {
 const MAX_RESULT_TEXT = 10_000; // DiceResultSchema.result の上限
 const MAX_RANDS = 1_000; // 同 rands の上限
 
+/**
+ * eval に渡す式の上限（イベントループ占有の対策）。超えた式はダイスとして評価せず null（= 非ダイス）。
+ * 実測（bcdice 4.10.0 / DiceBot）: `1D6+…` は 799 字で約 60ms、1999 字で約 170ms、9999 字で約 0.7〜0.9 秒。
+ * 通常のダイス式は長くても数十〜200 字程度なので 500 字（約 50ms）で足りる。
+ */
+export const MAX_EVAL_LENGTH = 500;
+/**
+ * 繰り返し接頭辞（`x3 …` / `repeat3 …` / `rep3 …`、先頭に `s` 可）付きの式の「繰り返し回数 × 式の長さ」の上限。
+ * 繰り返しは回数ぶん式を評価し直すので、短い式でも重い（実測: `x100 1D6` 8 字≒150ms、`x100 ` + `1D6+`×50 の 204 字≒1.7 秒、
+ * `x100` + 490 項の 1964 字≒3.1 秒）。2000 なら `x100 choice[a,b,c]`（18 字≒160ms）は通り、
+ * 約 350ms かかる 24 字（`x100 ` + 5 項）あたりから落ちる。
+ */
+export const MAX_REPEAT_COST = 2_000;
+const REPEAT_PREFIX = /^s?(?:x|rep(?:eat)?)(\d+)/i;
+
 export class BcdiceRoller implements DiceRoller {
   private readonly loader = new DynamicLoader();
   private readonly infos: SystemInfo[];
@@ -110,7 +125,10 @@ export class BcdiceRoller implements DiceRoller {
 
   private run(sys: LoadedSystem, command: string): DiceOutcome | null {
     const text = command.trim();
+    if (text.length > MAX_EVAL_LENGTH) return null; // 長すぎる式は評価しない（chat.send の長文を含む）
     if (!sys.COMMAND_PATTERN.test(text)) return null; // 軽い前置判定。ここで落ちる発言は eval しない
+    const repeat = REPEAT_PREFIX.exec(text);
+    if (repeat && Number(repeat[1]) * text.length > MAX_REPEAT_COST) return null; // 繰り返し × 長さが大きい式も評価しない
     const r = sys.eval(text);
     if (!r) return null;
     return {
