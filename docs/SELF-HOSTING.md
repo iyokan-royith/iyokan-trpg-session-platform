@@ -88,7 +88,7 @@ PowerShell では先に `$env:SERVER_PROFILE='public'` を設定します。`ADM
 | `MAX_CHARACTER_EXT_BYTES` | `16384` | `16384` | キャラクターごとのシリアライズ済み `ext` のサイズ |
 | `MAX_ROOM_PARTICIPANTS` | `500` | `500` | 接続中の参加者と切断済み参加者履歴の合計 |
 | `RATE_LIMIT_WS_MESSAGES_PER_SECOND` | `0` | `30` | 接続ごとの受信 WS メッセージ数/秒。0 は無効 |
-| `RATE_LIMIT_WS_BURST` | `0` | `60` | 接続ごとの受信 WS バースト許容量。0 は無効 |
+| `RATE_LIMIT_WS_BURST` | `0` | `60` | 接続ごとの受信 WS バースト許容量。`RATE_LIMIT_WS_MESSAGES_PER_SECOND` が 1 以上のときは 1 以上が必須（0 だと起動時エラー）。超過が 3 回続くと接続を切るが、10 秒超過が無ければ回数は戻る |
 | `MAX_CONCURRENT_IMAGE_UPLOADS` | `8` | `8` | プロセス全体で同時に読み込むアップロード本文数 |
 | `MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP` | `2` | `2` | クライアント IP ごとに同時に読み込むアップロード本文数 |
 | `MAX_ROOM_IMAGES` | `1000` | `1000` | 1 部屋あたりの画像メタデータ数 |
