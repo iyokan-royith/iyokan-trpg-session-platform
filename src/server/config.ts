@@ -6,7 +6,7 @@
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENDPOINTS, ROOM_STATE_LIMITS } from '../protocol/index.ts';
-import { MIN_ADMIN_KEY_LENGTH } from './http.ts';
+import { DEFAULT_WS_STALL_CHECKS, MIN_ADMIN_KEY_LENGTH } from './http.ts';
 import type { AppOptions } from './http.ts';
 import type { RateLimitSpec } from './rate-limit.ts';
 import { DEFAULT_SELF_HOST_URL } from './registry.ts';
@@ -57,6 +57,20 @@ export interface ServerConfig {
   maxJsonBytes: number;
   maxConcurrentImageUploads: number;
   maxConcurrentImageUploadsPerIp: number;
+  /** WS の停滞切断の閾値（バイト）。0 = 無効 */
+  wsStallBufferedBytes: number;
+  /** 停滞とみなす連続周期数（死活確認の周期） */
+  wsStallChecks: number;
+  /** IP ごとの同時 WS 数。0 = 無制限 */
+  maxWsConnectionsPerIp: number;
+  /** 部屋ごとの同時 WS 数。0 = 無制限 */
+  maxWsConnectionsPerRoom: number;
+  /** GET /state の同時送出数（全体）。0 = 無制限 */
+  maxConcurrentStateResponses: number;
+  /** GET /state の同時送出数（IP ごと）。0 = 無制限 */
+  maxConcurrentStateResponsesPerIp: number;
+  /** GET /state の送出期限（ms）。0 = 期限なし */
+  stateResponseTimeoutMs: number;
 }
 
 const MiB = 1024 * 1024;
@@ -84,6 +98,18 @@ interface ProfileDefaults {
   allowedImageTypes: string[];
   verifyImageContent: boolean;
   serveClient: boolean;
+  /** 0 = 無効 */
+  wsStallBufferedBytes: number;
+  /** 0 = 無制限 */
+  maxWsConnectionsPerIp: number;
+  /** 0 = 無制限 */
+  maxWsConnectionsPerRoom: number;
+  /** 0 = 無制限 */
+  maxConcurrentStateResponses: number;
+  /** 0 = 無制限 */
+  maxConcurrentStateResponsesPerIp: number;
+  /** 0 = 期限なし */
+  stateResponseTimeoutMs: number;
 }
 
 export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
@@ -104,6 +130,14 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
     allowedImageTypes: [...KNOWN_IMAGE_TYPES],
     verifyImageContent: false,
     serveClient: true,
+    // WS の停滞切断・同時接続数の上限は無効（従来どおり）
+    wsStallBufferedBytes: 0,
+    maxWsConnectionsPerIp: 0,
+    maxWsConnectionsPerRoom: 0,
+    // GET /state の同時数・送出期限も無制限（従来どおり）
+    maxConcurrentStateResponses: 0,
+    maxConcurrentStateResponsesPerIp: 0,
+    stateResponseTimeoutMs: 0,
   },
   // 試用の公開サーバ（VPS 2GB 1 台）
   public: {
@@ -122,6 +156,16 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
     allowedImageTypes: ['image/webp', 'image/jpeg'],
     verifyImageContent: true,
     serveClient: false,
+    // 読まない WS 1 本は、16 MiB の部屋で RSS 約 +48 MiB を保持した（A2 S-02 実測）。
+    // 送信待ち 1 MiB 超が 2 周期（既定 30 秒 × 2）減らなければ切る。同時数は 1 IP 10 本・1 部屋 200 本まで
+    wsStallBufferedBytes: MiB,
+    maxWsConnectionsPerIp: 10,
+    maxWsConnectionsPerRoom: 200,
+    // 読まない GET /state 1 本は、16 MiB の部屋で RSS 約 +47 MiB（同時 50 本で約 +1.9 GiB）を保持した（A2 S-02 実測）。
+    // 同時送出は全体 4・1 IP 2 まで、30 秒で書き終わらない応答は socket を破棄する
+    maxConcurrentStateResponses: 4,
+    maxConcurrentStateResponsesPerIp: 2,
+    stateResponseTimeoutMs: 30 * 1000,
   },
 };
 
@@ -233,6 +277,9 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
   const wsMessagesPerSecond = intEnv(env, 'RATE_LIMIT_WS_MESSAGES_PER_SECOND', profile === 'public' ? 30 : 0);
   const wsMessageBurst = intEnv(env, 'RATE_LIMIT_WS_BURST', profile === 'public' ? 60 : 0);
   if (wsMessagesPerSecond > 0 && wsMessageBurst < 1) throw new Error('RATE_LIMIT_WS_BURST must be >= 1 when RATE_LIMIT_WS_MESSAGES_PER_SECOND > 0');
+  const wsStallBufferedBytes = intEnv(env, 'WS_STALL_BUFFERED_BYTES', d.wsStallBufferedBytes);
+  const wsStallChecks = intEnv(env, 'WS_STALL_CHECKS', DEFAULT_WS_STALL_CHECKS);
+  if (wsStallBufferedBytes > 0 && wsStallChecks < 1) throw new Error('WS_STALL_CHECKS must be >= 1 when WS_STALL_BUFFERED_BYTES > 0');
 
   return {
     profile,
@@ -275,6 +322,13 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
     maxJsonBytes: intEnv(env, 'MAX_JSON_BYTES', 16 * MiB),
     maxConcurrentImageUploads,
     maxConcurrentImageUploadsPerIp,
+    wsStallBufferedBytes,
+    wsStallChecks,
+    maxWsConnectionsPerIp: intEnv(env, 'MAX_WS_CONNECTIONS_PER_IP', d.maxWsConnectionsPerIp),
+    maxWsConnectionsPerRoom: intEnv(env, 'MAX_WS_CONNECTIONS_PER_ROOM', d.maxWsConnectionsPerRoom),
+    maxConcurrentStateResponses: intEnv(env, 'MAX_CONCURRENT_STATE_RESPONSES', d.maxConcurrentStateResponses),
+    maxConcurrentStateResponsesPerIp: intEnv(env, 'MAX_CONCURRENT_STATE_RESPONSES_PER_IP', d.maxConcurrentStateResponsesPerIp),
+    stateResponseTimeoutMs: intEnv(env, 'STATE_RESPONSE_TIMEOUT_MS', d.stateResponseTimeoutMs, MAX_TIMER_MS),
   };
 }
 
@@ -302,6 +356,13 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
     maxJsonBytes: cfg.maxJsonBytes,
     maxConcurrentImageUploads: cfg.maxConcurrentImageUploads,
     maxConcurrentImageUploadsPerIp: cfg.maxConcurrentImageUploadsPerIp,
+    wsStallBufferedBytes: cfg.wsStallBufferedBytes,
+    wsStallChecks: cfg.wsStallChecks,
+    maxWsConnectionsPerIp: cfg.maxWsConnectionsPerIp,
+    maxWsConnectionsPerRoom: cfg.maxWsConnectionsPerRoom,
+    maxConcurrentStateResponses: cfg.maxConcurrentStateResponses,
+    maxConcurrentStateResponsesPerIp: cfg.maxConcurrentStateResponsesPerIp,
+    stateResponseTimeoutMs: cfg.stateResponseTimeoutMs,
     clientFile: cfg.clientFile,
     serveClient: cfg.serveClient,
     allowedImageTypes: cfg.allowedImageTypes,
@@ -314,7 +375,7 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
 export function configWarnings(cfg: ServerConfig): string[] {
   const w: string[] = [];
   if (cfg.profile === 'public' && cfg.adminKey === undefined) w.push('警告: ADMIN_KEY が未設定です。管理削除（DELETE /api/admin/rooms/{roomId}）は無効です。');
-  const limited = cfg.rateLimits.roomCreate.max > 0 || cfg.rateLimits.wsConnect.max > 0 || cfg.rateLimits.imageUpload.max > 0;
+  const limited = cfg.rateLimits.roomCreate.max > 0 || cfg.rateLimits.wsConnect.max > 0 || cfg.rateLimits.imageUpload.max > 0 || cfg.maxWsConnectionsPerIp > 0 || cfg.maxConcurrentStateResponsesPerIp > 0;
   if (cfg.profile === 'public' && limited && cfg.clientIpHeader === undefined) {
     w.push('警告: CLIENT_IP_HEADER が未設定です。リバースプロキシや CDN の後ろでは全員が同じ IP として数えられます（例: CLIENT_IP_HEADER=x-real-ip）。');
   }

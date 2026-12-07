@@ -81,7 +81,9 @@ export const ENDPOINTS: Endpoint[] = [
     operationId: 'getState',
     method: 'get',
     path: '/api/rooms/{roomId}/state',
-    summary: '全状態（エクスポート・初回同期用）',
+    summary:
+      '全状態（エクスポート・初回同期用）。同時に送れる数（全体・IP ごと）の上限を超えると 503（SERVER_FULL, Retry-After 付き）。' +
+      '送出期限までに書き終わらない応答は接続ごと切られる（上限・期限はサーバ設定）',
     auth: ALL,
     pathParams: ['roomId'],
     response: RoomStateSchema,
@@ -124,7 +126,7 @@ export const ENDPOINTS: Endpoint[] = [
       '認証失敗・部屋なしは Upgrade 後に close コードで通知する（ブラウザから見えるように）: 4401=トークン無効 / 4404=部屋なし / ' +
       '4410=部屋が破棄された（reason が "room destroyed (expired)"=作成からの最大寿命 / "(admin)"=運営者による削除 / "(idle)"・無印=その他）/ ' +
       '4429=参加者履歴上限（connection close 前に STATE_LIMIT reply を送る）/ 1001=サーバ停止 / 1009=メッセージが大きすぎる。' +
-      '429（RATE_LIMITED, Retry-After 付き）は Upgrade 前の HTTP 応答として返る（ブラウザの WebSocket API からは本文が見えず、接続失敗になる）',
+      '429（RATE_LIMITED, Retry-After 付き）は接続頻度の上限（IP ごと）または同時接続数の上限（IP ごと・部屋ごと）で、Upgrade 前の HTTP 応答として返る（ブラウザの WebSocket API からは本文が見えず、接続失敗になる）',
     auth: ALL,
     pathParams: ['roomId'],
     upgrade: true,

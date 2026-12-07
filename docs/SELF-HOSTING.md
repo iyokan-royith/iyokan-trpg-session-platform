@@ -91,12 +91,16 @@ PowerShell では先に `$env:SERVER_PROFILE='public'` を設定します。`ADM
 | `RATE_LIMIT_WS_BURST` | `0` | `60` | 接続ごとの受信 WS バースト許容量。`RATE_LIMIT_WS_MESSAGES_PER_SECOND` が 1 以上のときは 1 以上が必須（0 だと起動時エラー）。超過が 3 回続くと接続を切るが、10 秒超過が無ければ回数は戻る |
 | `MAX_CONCURRENT_IMAGE_UPLOADS` | `8` | `8` | プロセス全体で同時に読み込むアップロード本文数 |
 | `MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP` | `2` | `2` | クライアント IP ごとに同時に読み込むアップロード本文数 |
+| `WS_STALL_BUFFERED_BYTES` | `0` (無効) | `1048576` | WS の停滞切断の閾値（バイト）。送信待ちがこれを超えたまま `WS_STALL_CHECKS` 周期（死活確認は 30 秒ごと）減らない接続は、pong を返していても切る。実測では、読まない WS 1 本が 16 MiB の部屋で RSS を約 48 MiB 押し上げ、120 秒切られなかった |
+| `WS_STALL_CHECKS` | `2` | `2` | 停滞とみなす連続周期数（閾値超えを初めて見た周期は数えない）。`WS_STALL_BUFFERED_BYTES` が 1 以上のときは 1 以上が必須 |
+| `MAX_WS_CONNECTIONS_PER_IP` | `0` (無制限) | `10` | クライアント IP ごとの同時 WS 接続数。超過は Upgrade 前に `RATE_LIMITED` (HTTP 429)。プロキシの後ろで `CLIENT_IP_HEADER` が未設定だと全員が同じ IP として数えられる |
+| `MAX_WS_CONNECTIONS_PER_ROOM` | `0` (無制限) | `200` | 部屋ごとの同時 WS 接続数（`MAX_ROOM_PARTICIPANTS` とは別）。超過は Upgrade 前に `RATE_LIMITED` (HTTP 429) |
 | `MAX_ROOM_IMAGES` | `1000` | `1000` | 1 部屋あたりの画像メタデータ数 |
 | `MAX_TOTAL_IMAGES` | `20000` | `20000` | 全部屋の画像メタデータ数 |
 
 不正な値では起動に失敗します。公開向け設定では画像内容の検査を無効にできず、SVG も許可されません。レート制限を有効にするときは対応する時間幅を正の値にしてください。`MAX_ROOM_TABS` は 32 以下です。プロトコル上限と `MAX_CHARACTER_EXT_BYTES` は上限値であり、環境変数で引き上げられません。同時アップロード数は正の値が必要です。
 
-バイト数・件数・同時処理数は別々の上限です。`MAX_IMAGE_BYTES`（1 枚）や `MAX_ROOM_IMAGE_BYTES`（1 部屋の合計）の超過は `PAYLOAD_TOO_LARGE` (HTTP 413)、`MAX_ROOM_IMAGES` 超過は `STATE_LIMIT` (HTTP 413)、`MAX_TOTAL_IMAGES` や合計画像容量の超過は `STORAGE_FULL` (HTTP 503)、部屋数超過は `SERVER_FULL` (HTTP 503) です。同時アップロード上限は `RATE_LIMITED` (HTTP 429、`Retry-After: 1`) になります。部屋状態やコレクションの上限超過は `STATE_LIMIT` (HTTP 413) です。
+バイト数・件数・同時処理数は別々の上限です。`MAX_IMAGE_BYTES`（1 枚）や `MAX_ROOM_IMAGE_BYTES`（1 部屋の合計）の超過は `PAYLOAD_TOO_LARGE` (HTTP 413)、`MAX_ROOM_IMAGES` 超過は `STATE_LIMIT` (HTTP 413)、`MAX_TOTAL_IMAGES` や合計画像容量の超過は `STORAGE_FULL` (HTTP 503)、部屋数超過は `SERVER_FULL` (HTTP 503) です。同時アップロード上限は `RATE_LIMITED` (HTTP 429、`Retry-After: 1`) になります。WS の同時接続数の上限は Upgrade 前の `RATE_LIMITED` (HTTP 429、`Retry-After: 5`)、停滞切断は close フレームを送らずに接続を切ります（クライアントからは 1006）。部屋状態やコレクションの上限超過は `STATE_LIMIT` (HTTP 413) です。
 
 画像容量はリクエスト本文を読み込む前に確認・確保されます。そのため、保存済みハッシュと同じ画像を再送する場合でも、該当する容量が不足していれば本文を読む前に `STORAGE_FULL` で拒否されることがあります。重複ハッシュでも受け入れ前の容量確認は省略されません。
 

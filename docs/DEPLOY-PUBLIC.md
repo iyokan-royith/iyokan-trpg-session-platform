@@ -280,6 +280,8 @@ SERVE_CLIENT=false
 | WebSocketメッセージ上限 | 1 MiB = 1,048,576 bytes | `WS_MAX_MESSAGE_BYTES` |
 | WebSocket送信頻度 / burst | 30 messages/s / 60 | `RATE_LIMIT_WS_MESSAGES_PER_SECOND` / `RATE_LIMIT_WS_BURST` |
 | 読込中画像upload上限（全体 / IPごと） | 8 / 2 | `MAX_CONCURRENT_IMAGE_UPLOADS` / `MAX_CONCURRENT_IMAGE_UPLOADS_PER_IP` |
+| WebSocket停滞切断（送信待ちの閾値 / 減らない周期数） | 1 MiB = 1,048,576 bytes / 2周期（死活確認30秒ごと） | `WS_STALL_BUFFERED_BYTES` / `WS_STALL_CHECKS` |
+| WebSocket同時接続数（IPごと / 部屋ごと） | 10 / 200 | `MAX_WS_CONNECTIONS_PER_IP` / `MAX_WS_CONNECTIONS_PER_ROOM` |
 | IPレート制限（部屋作成 / WS接続 / 画像upload） | 10/時 / 120/10分 / 120/10分 | `RATE_LIMIT_ROOM_CREATE_MAX`+`RATE_LIMIT_ROOM_CREATE_WINDOW_MS` / `RATE_LIMIT_WS_CONNECT_MAX`+`RATE_LIMIT_WS_CONNECT_WINDOW_MS` / `RATE_LIMIT_IMAGE_UPLOAD_MAX`+`RATE_LIMIT_IMAGE_UPLOAD_WINDOW_MS` |
 
 設定確認時に`env`全体、`systemctl show ... Environment`、設定ファイル全文、ADMIN_KEYを含む出力を表示/記録しないでください。次の検査はEnvironmentFileを読み込んで、許可した非秘密の解決値だけを出します。鍵値は出力しません。**環境変数すべてを表示するコマンドは実行しないでください。**
@@ -316,6 +318,10 @@ const safe = {
   wsMessageBurst: c.wsMessageBurst,
   maxConcurrentImageUploads: c.maxConcurrentImageUploads,
   maxConcurrentImageUploadsPerIp: c.maxConcurrentImageUploadsPerIp,
+  wsStallBufferedBytes: c.wsStallBufferedBytes,
+  wsStallChecks: c.wsStallChecks,
+  maxWsConnectionsPerIp: c.maxWsConnectionsPerIp,
+  maxWsConnectionsPerRoom: c.maxWsConnectionsPerRoom,
   rateLimits: c.rateLimits
 };
 console.log(JSON.stringify(safe, null, 2));
@@ -331,6 +337,8 @@ if (c.profile !== "public" || c.limits.maxRooms !== 20 ||
     c.maxRoomTabs !== 32 || c.maxRoomMessages !== 5000 || c.maxCharacterExtBytes !== 16384 ||
     c.wsMaxMessageBytes !== 1048576 || c.wsMessagesPerSecond !== 30 || c.wsMessageBurst !== 60 ||
     c.maxConcurrentImageUploads !== 8 || c.maxConcurrentImageUploadsPerIp !== 2 ||
+    c.wsStallBufferedBytes !== 1048576 || c.wsStallChecks !== 2 ||
+    c.maxWsConnectionsPerIp !== 10 || c.maxWsConnectionsPerRoom !== 200 ||
     JSON.stringify(c.rateLimits) !== JSON.stringify({
       roomCreate: { max: 10, windowMs: 3600000 },
       wsConnect: { max: 120, windowMs: 600000 },

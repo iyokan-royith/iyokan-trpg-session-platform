@@ -50,7 +50,8 @@ HTTP応答コードは各OpenAPI operationの `responses` が基準です。GET 
 - `4429`: 参加者履歴上限。サーバはclose前に `STATE_LIMIT` replyを送ります。再接続を繰り返さず、参加履歴上限として扱ってください。
 - `1001`: サーバ停止。close後の扱いはユーザーに説明し、無条件の再接続ループにしない。
 - `1009`: メッセージ過大。ペイロードを小さくします。
-- WS接続のIP rate limit `429 RATE_LIMITED` はUpgrade前HTTP応答でRetry-Afterあり。ブラウザWebSocket APIから本文/ヘッダが読めない場合があり、その場合は単なる接続失敗としてバックオフします。
+- `1013`（reason `slow consumer`）/ `1006`（closeフレームなし）: 受信が追いつかない接続の切断。サーバは送信待ちが溜まりすぎた接続を1013で閉じ、さらに設定（public既定: 送信待ち1 MiB超が死活確認2周期=約60〜90秒減らない）では、pongを返していても予告なしに切ります（クライアントからは1006）。受信を止めずに処理していれば起きません。再接続して新snapshotから置き換えます。
+- WS接続の `429 RATE_LIMITED` はUpgrade前HTTP応答でRetry-Afterあり。接続頻度（IP単位）のほか、同時接続数の上限（IPごと・部屋ごと。`Retry-After: 5`）でも返ります。ブラウザWebSocket APIから本文/ヘッダが読めない場合があり、その場合は単なる接続失敗としてバックオフします。使わない接続（タブ）は閉じてください。
 
 ## 4. REST/WS payload の読み方
 
@@ -90,7 +91,7 @@ ErrorCode enum（全13）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUN
 - 413 PAYLOAD_TOO_LARGE: アップロードのbyte limitまたは他のpayload size超過。profileごとのbyte値は `docs/SELF-HOSTING.md` にあり、protocol specの数値保証ではなく実装設定です。
 - 413 STATE_LIMIT: room-state/collection limit（部屋の画像metadata件数を含む）。WSの参加者履歴上限はclose 4429の前に `STATE_LIMIT` replyとして返されます。
 - 415 UNSUPPORTED_IMAGE: `Content-Type` は対応する5種のいずれかだが、そのサーバで許可されていない形式、画像として判別できない、または申告と中身が一致しない場合。5種以外の `Content-Type` は 400 です。
-- 429 RATE_LIMITED: Retry-Afterを待って再試行（同時upload上限時は `Retry-After: 1`）。
+- 429 RATE_LIMITED: Retry-Afterを待って再試行（同時upload上限時は `Retry-After: 1`、WS同時接続数の上限時は `Retry-After: 5`）。
 - 503 `SERVER_FULL`: 部屋数上限。`STORAGE_FULL`: サーバ全体の画像bytesまたは画像metadata件数上限。自動再試行の頻度を抑える。
 - `NOT_DICE`: dice.rollで不正または非ダイスのときに返る可能性はありますが、厳密な対応はspecで定めていません。messageを表示してください。サーバはイベントループ保護のため、500文字を超える式、および繰り返し接頭辞（`x3`/`repeat3`/`rep3`）の「回数×式の長さ」が2000を超える式を評価しません（実装上の上限でspecの値ではありません）。dice.rollでは `NOT_DICE`、chat.sendでは通常発言のままダイス結果なし（`dice` 無し）になります。
 
@@ -190,6 +191,8 @@ Content-Type: application/json
 | WS message頻度 / burst | 無効（0 / 0） | 30/秒 / 60 |
 | 画像metadata件数（room / total） | 1000 / 20000 | 1000 / 20000 |
 | upload同時body read（process / IP） | 8 / 2 | 8 / 2 |
+| WS同時接続数（IP / room） | 無制限 / 無制限 | 10 / 200 |
+| WS停滞切断（送信待ち閾値 / 減らない周期数） | 無効 | 1 MiB / 2周期（30秒ごと） |
 
 `src/server/config.ts` の `PROFILE_DEFAULTS` による値です。profileは `SERVER_PROFILE=selfhost|public`（既定selfhost）。個別環境変数で上書き可能。追加既定: `PORT=8787`、`HOST=0.0.0.0`、WSメッセージ上限1 MiB、JSON body上限16 MiB（`PUT /state`用）、終了予告30分。publicではSVG許可と内容検査無効化を拒否。管理鍵は任意ですが、設定時は32文字以上です。未設定なら管理削除は404で無効です。`CLIENT_IP_HEADER`未設定でproxy下に置くと、全接続が同一IP扱いとなる警告があります。詳細な環境変数名とHTTP statusは `docs/SELF-HOSTING.md` を参照してください。
 

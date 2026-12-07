@@ -66,8 +66,25 @@ export interface AppOptions {
   /** 満室・容量超過のエラー文に載せるセルフデプロイの案内先 */
   selfHostUrl?: string;
   scheduler?: Scheduler;
-  /** WS の死活確認間隔（ms）。0 で無効 */
+  /** WS の死活確認間隔（ms）。0 で無効（停滞切断の監視も止まる） */
   pingIntervalMs?: number;
+  /**
+   * WS の停滞切断の閾値（バイト）。送信待ち（bufferedAmount）がこれを超えたまま、死活確認 wsStallChecks 周期の間
+   * 減らない接続は、pong を返していても terminate する。0 または省略 = 無効
+   */
+  wsStallBufferedBytes?: number;
+  /** 停滞とみなす連続周期数（閾値超えを初めて見た周期は数えない）。既定 2 */
+  wsStallChecks?: number;
+  /** IP ごとの同時 WS 接続数。超過は Upgrade 前に 429 RATE_LIMITED。0 または省略 = 無制限 */
+  maxWsConnectionsPerIp?: number;
+  /** 部屋ごとの同時 WS 接続数（参加者上限とは別）。超過は Upgrade 前に 429 RATE_LIMITED。0 または省略 = 無制限 */
+  maxWsConnectionsPerRoom?: number;
+  /** GET /state（全状態の応答）を同時に送れる数（プロセス全体）。超過は 503 SERVER_FULL。0 または省略 = 無制限 */
+  maxConcurrentStateResponses?: number;
+  /** GET /state を同時に送れる数（クライアント IP ごと）。超過は 503 SERVER_FULL。0 または省略 = 無制限 */
+  maxConcurrentStateResponsesPerIp?: number;
+  /** GET /state の送出期限（ms）。書き終わらなければ socket を破棄する（タイマーは scheduler）。0 または省略 = 期限なし */
+  stateResponseTimeoutMs?: number;
   log?: (msg: string, err?: unknown) => void;
 }
 
@@ -230,6 +247,22 @@ const RATE_LABEL: Record<string, string> = {
 const WS_VIOLATION_LIMIT = 3;
 /** 前回の超過からこの時間（ms）超過が無ければ、超過回数を 0 に戻す */
 const WS_VIOLATION_DECAY_MS = 10_000;
+/** 停滞とみなす連続周期数の既定 */
+export const DEFAULT_WS_STALL_CHECKS = 2;
+/** 同時 WS 数の上限で断ったときの Retry-After（秒） */
+const WS_CONCURRENCY_RETRY_AFTER_S = 5;
+/** GET /state の同時数の上限で断ったときの Retry-After（秒） */
+const STATE_BUSY_RETRY_AFTER_S = 1;
+
+/** 停滞切断の判定用（接続ごと） */
+interface StallState {
+  /** 前回の監視で見た bufferedAmount。閾値以下なら undefined */
+  last: number | undefined;
+  /** 前回の監視から送信待ちに積んだバイト数 */
+  queued: number;
+  /** 減らなかった連続周期数 */
+  count: number;
+}
 
 function rateLimitedError(operationId: string, retryAfterMs: number): HttpError {
   const secs = Math.max(1, Math.ceil(retryAfterMs / 1000));
@@ -248,6 +281,17 @@ export function createApp(opts: AppOptions = {}): App {
   }
   let activeUploads = 0;
   const uploadsByIp = new Map<string, number>();
+  const bump = (m: Map<string, number>, key: string, d: number) => {
+    const n = (m.get(key) ?? 0) + d;
+    if (n <= 0) m.delete(key);
+    else m.set(key, n);
+  };
+  const maxStateResponses = opts.maxConcurrentStateResponses || Number.POSITIVE_INFINITY;
+  const maxStateResponsesPerIp = opts.maxConcurrentStateResponsesPerIp || Number.POSITIVE_INFINITY;
+  const stateTimeoutMs = opts.stateResponseTimeoutMs ?? 0;
+  /** 送出中（書き終わっていない）の GET /state */
+  let activeStateResponses = 0;
+  const stateResponsesByIp = new Map<string, number>();
   for (const [op, spec] of [
     ['createRoom', opts.rateLimits?.roomCreate],
     ['connectWebSocket', opts.rateLimits?.wsConnect],
@@ -314,7 +358,32 @@ export function createApp(opts: AppOptions = {}): App {
       if (!registry.destroy(params.roomId!, CLOSE.ROOM_DESTROYED, 'room destroyed (admin)')) throw new HttpError('NOT_FOUND', 'room not found');
       sendJson(res, 200, { ok: true });
     },
-    getState: ({ res, room }) => {
+    getState: ({ req, res, room }) => {
+      // 全状態（public で最大 16 MiB）を応答ごとに文字列化するので、作る前に同時数で断る
+      const ip = clientIp(req, opts.clientIpHeader);
+      if (activeStateResponses >= maxStateResponses || (stateResponsesByIp.get(ip) ?? 0) >= maxStateResponsesPerIp) {
+        throw new HttpError('SERVER_FULL', '状態の取得が混み合っています。少し待ってからやり直してください。', { 'Retry-After': String(STATE_BUSY_RETRY_AFTER_S) });
+      }
+      activeStateResponses++;
+      bump(stateResponsesByIp, ip, 1);
+      let done = false;
+      let deadline: unknown;
+      const release = () => {
+        if (done) return;
+        done = true;
+        activeStateResponses--;
+        bump(stateResponsesByIp, ip, -1);
+        if (deadline !== undefined) scheduler.clearTimeout(deadline);
+      };
+      // finish = 全部を OS に渡し終えた（Node 側の保持は解ける）。close = 途中で切れた
+      res.once('finish', release);
+      res.once('close', release);
+      if (stateTimeoutMs > 0) {
+        deadline = scheduler.setTimeout(() => {
+          deadline = undefined;
+          if (!done) res.destroy();
+        }, stateTimeoutMs);
+      }
       sendJson(res, 200, room.room.exportState());
     },
     putState: async ({ res, room, role, body }) => {
@@ -527,6 +596,15 @@ export function createApp(opts: AppOptions = {}): App {
   const wsRe = compilePath('/api/rooms/{roomId}/ws').re;
   const sockets = new Set<WebSocket>();
   const aliveness = new WeakMap<WebSocket, boolean>();
+  const stallBytes = opts.wsStallBufferedBytes ?? 0;
+  const stallChecks = opts.wsStallChecks ?? DEFAULT_WS_STALL_CHECKS;
+  if (stallBytes > 0 && !(Number.isInteger(stallChecks) && stallChecks >= 1)) throw new Error('wsStallChecks must be a positive integer when wsStallBufferedBytes > 0');
+  const stalls = new WeakMap<WebSocket, StallState>();
+  const maxWsPerIp = opts.maxWsConnectionsPerIp || Number.POSITIVE_INFINITY;
+  const maxWsPerRoom = opts.maxWsConnectionsPerRoom || Number.POSITIVE_INFINITY;
+  /** 開いている（Upgrade 処理中を含む）WS の数。socket が閉じたら減らす */
+  const wsByIp = new Map<string, number>();
+  const wsByRoom = new Map<string, number>();
 
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     try {
@@ -538,6 +616,19 @@ export function createApp(opts: AppOptions = {}): App {
       }
       rateCheck('connectWebSocket', req); // upgrade の前に断る（429 を普通の HTTP 応答で返す）
       const roomId = decodePathSegment(m[1]!);
+      const ip = clientIp(req, opts.clientIpHeader);
+      if ((wsByIp.get(ip) ?? 0) >= maxWsPerIp) {
+        throw new HttpError('RATE_LIMITED', `この接続元からの同時接続数が上限（${maxWsPerIp} 本）です。使っていないタブを閉じてからやり直してください。`, { 'Retry-After': String(WS_CONCURRENCY_RETRY_AFTER_S) });
+      }
+      if ((wsByRoom.get(roomId) ?? 0) >= maxWsPerRoom) {
+        throw new HttpError('RATE_LIMITED', `この部屋の同時接続数が上限（${maxWsPerRoom} 本）です。しばらくしてからやり直してください。`, { 'Retry-After': String(WS_CONCURRENCY_RETRY_AFTER_S) });
+      }
+      bump(wsByIp, ip, 1);
+      bump(wsByRoom, roomId, 1);
+      socket.once('close', () => {
+        bump(wsByIp, ip, -1);
+        bump(wsByRoom, roomId, -1);
+      });
       wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, roomId, url));
     } catch (error) {
       if (error instanceof HttpError) {
@@ -562,6 +653,8 @@ export function createApp(opts: AppOptions = {}): App {
     sockets.add(ws);
     aliveness.set(ws, true);
     ws.on('pong', () => aliveness.set(ws, true));
+    const stall: StallState = { last: undefined, queued: 0, count: 0 };
+    stalls.set(ws, stall);
     const conn: Connection = {
       send: (text) => {
         if (ws.readyState !== ws.OPEN) return;
@@ -569,7 +662,10 @@ export function createApp(opts: AppOptions = {}): App {
           ws.close(1013, 'slow consumer');
           return;
         }
+        const before = ws.bufferedAmount;
         ws.send(text);
+        // OS に渡せず送信待ちに残った分。停滞判定で「積んだ分を差し引いても減っていない」を見るのに使う
+        stall.queued += Math.max(0, ws.bufferedAmount - before);
       },
       close: (code, reason) => ws.close(code, reason),
     };
@@ -610,11 +706,36 @@ export function createApp(opts: AppOptions = {}): App {
     room.connect(conn, role, { ...(name ? { name } : {}), ...(pid ? { participantId: pid } : {}) });
   }
 
+  /**
+   * 停滞判定（死活確認の周期ごとに 1 回）。送信待ちが閾値を超えていて、前回から（新しく積んだ分を差し引いても）
+   * 減っていなければ 1 周期と数える。読まずに一方的な pong だけ返す受信者を、pong に関係なく切るため
+   */
+  function stalled(ws: WebSocket): boolean {
+    const st = stalls.get(ws);
+    if (!st || stallBytes <= 0) return false;
+    const now = ws.bufferedAmount;
+    const queued = st.queued;
+    st.queued = 0;
+    if (now <= stallBytes) {
+      st.last = undefined;
+      st.count = 0;
+      return false;
+    }
+    const drained = st.last === undefined ? 1 : st.last + queued - now;
+    st.count = drained > 0 ? 0 : st.count + 1;
+    st.last = now;
+    return st.count >= stallChecks;
+  }
+
   const pingMs = opts.pingIntervalMs ?? 30_000;
   const pinger =
     pingMs > 0
       ? setInterval(() => {
           for (const ws of sockets) {
+            if (stalled(ws)) {
+              ws.terminate();
+              continue;
+            }
             if (aliveness.get(ws) === false) {
               ws.terminate();
               continue;
