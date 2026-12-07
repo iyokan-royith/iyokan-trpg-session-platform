@@ -228,6 +228,11 @@ const RATE_LABEL: Record<string, string> = {
   uploadImage: '画像のアップロード',
 };
 
+/** 接続ごとの WS 送信超過がこの回数に達したら 1008 で切る */
+const WS_VIOLATION_LIMIT = 3;
+/** 前回の超過からこの時間（ms）超過が無ければ、超過回数を 0 に戻す */
+const WS_VIOLATION_DECAY_MS = 10_000;
+
 function rateLimitedError(operationId: string, retryAfterMs: number): HttpError {
   const secs = Math.max(1, Math.ceil(retryAfterMs / 1000));
   return new HttpError('RATE_LIMITED', `${RATE_LABEL[operationId] ?? 'リクエスト'}の回数が多すぎます。${secs} 秒ほど待ってからやり直してください。`, { 'Retry-After': String(secs) });
@@ -576,15 +581,18 @@ export function createApp(opts: AppOptions = {}): App {
     const wsRate = opts.wsMessagesPerSecond ?? 0;
     const wsBurst = opts.wsMessageBurst ?? 0;
     let tokens = wsBurst;
-    let refilledAt = Date.now();
+    let refilledAt = clock.now();
     let violations = 0;
+    let lastViolationAt = 0;
     ws.on('message', (data, isBinary) => {
-      const now = Date.now();
+      const now = clock.now();
       tokens = Math.min(wsBurst, tokens + (now - refilledAt) * wsRate / 1000);
       refilledAt = now;
       if (wsRate > 0 && tokens < 1) {
         conn.send(JSON.stringify({ type: 'reply', ok: false, error: { code: 'RATE_LIMITED', message: 'WebSocket送信頻度の上限を超えました。' } }));
-        if (++violations >= 3) ws.close(1008, 'message rate exceeded');
+        if (violations > 0 && now - lastViolationAt >= WS_VIOLATION_DECAY_MS) violations = 0;
+        lastViolationAt = now;
+        if (++violations >= WS_VIOLATION_LIMIT) ws.close(1008, 'message rate exceeded');
         return;
       }
       if (wsRate > 0) tokens -= 1;

@@ -205,6 +205,8 @@ export class ServerRoom {
     for (const other of this.conns.values()) if (other === pid) return;
     void this.enqueue(() => {
       if (this.destroyed || this.reg.get(this.id) !== this) return;
+      // キュー待機中に同じ participant が再接続していたら離脱扱いにしない
+      for (const other of this.conns.values()) if (other === pid) return;
       for (const e of this.room.leave(pid)) this.broadcast(e);
       if (this.room.connectedCount() === 0) this.startIdle();
     }).catch((e) => this.reg.log('leave failed', e));
