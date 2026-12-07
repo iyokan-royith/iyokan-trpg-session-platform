@@ -116,7 +116,7 @@ PowerShell では先に `$env:SERVER_PROFILE='public'` を設定します。`ADM
 
 サンプルユニットは `systemd/trpg-session.service.example` にあります。専用の `trpg` ユーザーと `/opt/trpg-session-platform` のチェックアウトを想定し、npm は `/usr/local/bin/npm` にある前提です。異なる場所にインストールした場合は `command -v npm` で確認したパスに `ExecStart` を合わせてください。そこで `npm ci --omit=dev` を実行し、実行時に必要な依存関係が残ることを確認します。ユニットは `package.json` と同じ `npm start` を使います。導入前にパス、所有者、環境変数を確認してください。
 
-例ユニットは公開サーバ向けの固定値を含みます。そのまま使うと `SERVER_PROFILE=public`（`GET /` は 404、画像は WebP/JPEG のみ）、`HOST=127.0.0.1`（同じマシンからしか届かない。リバースプロキシ前提）、`PORT=18787`（既定の 8787 ではない）で起動します。[`DEPLOY-PUBLIC.md`](DEPLOY-PUBLIC.md) の Caddy 設定は `127.0.0.1:8787` へ中継するため、組み合わせる場合は `PORT` かプロキシの転送先をそろえてください。付属画面を使うセルフホスト用途では、`SERVER_PROFILE`・`HOST`・`PORT` の行を目的に合わせて書き換えます。
+例ユニットは公開サーバ向けの値で書かれています。そのまま使うと `SERVER_PROFILE=public`（`GET /` は 404、画像は WebP/JPEG のみ）、`HOST=127.0.0.1`（同じマシンからしか届かない。リバースプロキシ前提）、`PORT=8787` で起動し、[`DEPLOY-PUBLIC.md`](DEPLOY-PUBLIC.md) の Caddy 設定の中継先 `127.0.0.1:8787` とそのままつながります。付属画面を使うセルフホスト用途では、`SERVER_PROFILE`・`HOST`・`PORT` の行を目的に合わせて書き換えます。
 
 `EnvironmentFile=/etc/trpg-session-platform/trpg.env` は `-` 接頭辞がないため、ファイルが無いとサービスは起動しません。`ADMIN_KEY` や `CLIENT_IP_HEADER` などをここへ書きます。最小の手順は次のとおりです（パスは例ユニットのままの場合）。
 
@@ -130,7 +130,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now trpg-session
 ```
 
-例ユニットは `ProtectSystem=strict` で `ReadWritePaths` を持たず、`After=network.target` です。DEPLOY-PUBLIC のユニットとは別物なので、公開サーバでは DEPLOY-PUBLIC のユニットを使ってください。
+例ユニットは `ProtectSystem=strict` で書き込みを `ReadWritePaths`（`/opt/trpg-session-platform`）に限り、`After=network-online.target` で起動します。配置先が [`DEPLOY-PUBLIC.md`](DEPLOY-PUBLIC.md) のユニット（`/srv/trpg`）と異なるのは、チェックアウトの場所に合わせているためです。公開サーバでは DEPLOY-PUBLIC の手順に従ってください。
 
 ## エンドポイントの確認
 

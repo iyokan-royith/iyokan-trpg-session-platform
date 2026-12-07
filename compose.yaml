@@ -18,3 +18,6 @@ services:
       - "${BIND_ADDRESS:-127.0.0.1}:${PUBLISH_PORT:-8787}:8787"
     stop_grace_period: 30s
     # State and uploaded images live only in process memory; no volume is intentional.
+    # Memory cap guideline: adjust to the VPS RAM. When exceeded the container is killed and restarted,
+    # and all in-memory rooms are lost.
+    mem_limit: 1g

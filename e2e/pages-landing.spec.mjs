@@ -121,6 +121,9 @@ test('旧 URL: 招待リンク形式の query / hash 付きのトップは app/ 
     for (const r of requests) expect([pages.url, api.url].some((o) => r.startsWith(o)), r).toBe(true);
     // 入口だけ（?server=）と、hash は保たれる
     await page.goto(`${pages.url}/?server=${encodeURIComponent(api.url)}#memo`);
+    await expect(page.locator('#server-confirm')).toBeVisible(); // ?server= は確認してから使う（B-03）
+    await expect(page.locator('#server-input')).not.toHaveValue(api.url);
+    await page.locator('[data-server-confirm="ok"]').click();
     await expect(page.locator('#server-input')).toHaveValue(api.url);
     expect(new URL(page.url()).pathname).toBe('/app/');
     expect(new URL(page.url()).hash).toBe('#memo');

@@ -244,7 +244,7 @@ test('画像: GM がアップロード → sha256、全ロールが Bearer/?toke
     assert.equal(g.status, 200);
     assert.deepEqual(g.bytes, PNG_1X1);
     assert.equal(g.headers.get('content-type'), 'image/png');
-    assert.equal(g.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(g.headers.get('cache-control'), 'private, max-age=31536000, immutable');
     assert.equal(g.headers.get('etag'), `"${hash}"`);
   }
   const nm = await fetch(`${s.base}/api/rooms/${roomId}/images/${hash}?token=${tokens.pl}`, { headers: { 'If-None-Match': `"${hash}"` } });

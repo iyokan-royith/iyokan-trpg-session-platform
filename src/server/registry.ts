@@ -590,7 +590,7 @@ export class RoomRegistry {
     let id = this.randomId();
     while (this.rooms.has(id)) id = this.randomId();
     const room = new Room(
-      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice, maxRoomStateBytes: this.maxRoomStateBytes, maxRoomCharacters: this.maxRoomCharacters, maxRoomPieces: this.maxRoomPieces, maxRoomPanels: this.maxRoomPanels, maxRoomTabs: this.maxRoomTabs, maxRoomMessages: this.maxRoomMessages, maxCharacterExtBytes: this.maxCharacterExtBytes, maxRoomImages: this.limits.maxRoomImages, maxRoomParticipants: this.maxRoomParticipants },
+      { clock: this.clock, ids: { next: this.randomId }, dice: this.dice, onInternalError: (e) => this.log('room internal error', e), maxRoomStateBytes: this.maxRoomStateBytes, maxRoomCharacters: this.maxRoomCharacters, maxRoomPieces: this.maxRoomPieces, maxRoomPanels: this.maxRoomPanels, maxRoomTabs: this.maxRoomTabs, maxRoomMessages: this.maxRoomMessages, maxCharacterExtBytes: this.maxCharacterExtBytes, maxRoomImages: this.limits.maxRoomImages, maxRoomParticipants: this.maxRoomParticipants },
       { id, ...(opts.name !== undefined ? { name: opts.name } : {}), ...(opts.system !== undefined ? { system: opts.system } : {}) },
     );
     const tokens: Tokens = { gm: this.randomToken(), pl: this.randomToken(), spectator: this.randomToken() };
