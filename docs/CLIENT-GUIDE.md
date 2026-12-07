@@ -131,7 +131,7 @@ Content-Type: application/json
 - **G2** — シークレットダイスの「公開」操作が無い。付属の画面にも無い。spec にコマンド・イベントが無いので実現できない。
 - **G3** — `DiceResult.secret` の意味が spec に書かれていない（`ChatMessage.secret` との関係）。
 - **G4** — ロールごとの権限表が spec に無い（tab.*・map.update・PUT /state が GM 専用であることは description に断片的にしか無い。`room.update` は「GM のみ」とある）。
-- **G5** — `tab.remove` でそのタブの発言も消えるか、最後の 1 枚の削除が拒否される（CONFLICT）ことが spec に書かれていない。
+- **G5** — `tab.remove` で**そのタブの発言も消える**（サーバ実装で確認済み。`tab.removed` を受けたクライアントも自分の発言リストから捨てる）こと、最後の 1 枚の削除が拒否される（CONFLICT）ことが spec に書かれていない。あわせて、発言は最大 5000 件で、超えると古い順に黙って落ちる（通知なし）ことも spec に無い。付属の画面は同じ規則で状態を畳み、控えの復元前にも「存在しないタブを指す発言」「5000 件超」を弾く。
 - **G6** — `participant.left` が「参加者を消す」のか「切断中にする」のかが spec に書かれていない。
 - **G7** — 招待 URL の形式が spec に無い。クライアントごとに自由で、付属の画面は `?server=&room=&token=` を使う。
 - **G8** — 再接続用 pid の保存先が spec に無い（`?pid=` は前回の snapshot.self.id としか書かれていない）。同じ人が複数タブで入る場合の扱いも不明。
