@@ -1,7 +1,7 @@
 /**
  * 環境変数 → サーバ設定の解決。`SERVER_PROFILE`（selfhost 既定 | public）で既定値の組を選び、
  * 個別の環境変数で上書きする。不正値は Error を投げる（起動時に落とす）。
- * 環境変数の一覧と既定値は main.ts の冒頭コメントを参照。
+ * 環境変数の一覧と既定値の正本はこのファイル（main.ts の冒頭コメントは主な変数の抜粋）。
  */
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

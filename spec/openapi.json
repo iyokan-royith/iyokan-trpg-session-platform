@@ -275,15 +275,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "token",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Bearer の代替（GET のみ。OBS・img タグ用）"
           }
         ],
         "requestBody": {
@@ -391,15 +382,6 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "token",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            },
-            "description": "Bearer の代替（GET のみ。OBS・img タグ用）"
           }
         ],
         "requestBody": {

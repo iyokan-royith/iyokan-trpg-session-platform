@@ -82,14 +82,14 @@ WebSocketの接続頻度（IP単位429）とは別に、各接続の受信messag
 
 ErrorCode enum（全13）: `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `NOT_DICE`, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_IMAGE`, `SERVER_FULL`, `STORAGE_FULL`, `RATE_LIMITED`, `STATE_LIMIT`, `INTERNAL`. 意味はHTTP status/operation contextとmessageを併せて判断し、未記載のコード意味を捏造しないでください。特に:
 
-- 400 BAD_REQUEST: schema違反・廃止フィールド等。
+- 400 BAD_REQUEST: schema違反・廃止フィールド等。画像アップロードの `Content-Type` が対応する5種（png/jpeg/gif/webp/svg+xml）以外の場合や、エンドポイントに対するメソッド違い（405 ではなく 400）もここに含まれます。
 - 401 UNAUTHORIZED: トークン/管理鍵の不正。
 - 403 FORBIDDEN: ロール権限なし。
 - 404 NOT_FOUND: 部屋/対象なし、または管理鍵機能無効時の隠蔽。
 - 409 CONFLICT: 状態競合（例: 同キャラへの2個目の駒）。
 - 413 PAYLOAD_TOO_LARGE: アップロードのbyte limitまたは他のpayload size超過。profileごとのbyte値は `docs/SELF-HOSTING.md` にあり、protocol specの数値保証ではなく実装設定です。
 - 413 STATE_LIMIT: room-state/collection limit（部屋の画像metadata件数を含む）。WSの参加者履歴上限はclose 4429の前に `STATE_LIMIT` replyとして返されます。
-- 415 UNSUPPORTED_IMAGE: 対応外形式。
+- 415 UNSUPPORTED_IMAGE: `Content-Type` は対応する5種のいずれかだが、そのサーバで許可されていない形式、画像として判別できない、または申告と中身が一致しない場合。5種以外の `Content-Type` は 400 です。
 - 429 RATE_LIMITED: Retry-Afterを待って再試行（同時upload上限時は `Retry-After: 1`）。
 - 503 `SERVER_FULL`: 部屋数上限。`STORAGE_FULL`: サーバ全体の画像bytesまたは画像metadata件数上限。自動再試行の頻度を抑える。
 - `NOT_DICE`: dice.rollで不正または非ダイスのときに返る可能性はありますが、厳密な対応はspecで定めていません。messageを表示してください。
@@ -160,7 +160,7 @@ Content-Type: application/json
 - **G31** — 画像の大きさ上限・使える形式の確認方法が spec に数値で無い（413 のレスポンスがあるだけ。許可する Content-Type は 5 種と読み取れる）。
 - **G32** — 控えファイルの形式・IndexedDB の構造・自動控えの頻度が spec に無い（spec にあるのは `RoomState` と画像の REST だけ。画像の実体を含む「書き出し」の形式は定めていない）。また (a) `GET /images/{hash}` は spec 上 `application/octet-stream` だが、サーバは保存した `Content-Type`（`image/png` 等）を返す。(b) `GET /state` の `state.images` は「登録済みかつ参照中」の画像だけで、キャラ・駒・パネルへの割り当て直後は載らないことがある（G15・G22 の続き）。(c) `PUT /state` は未登録の画像を参照する state も受け付け、受理後の `state.images` は登録済みの参照画像に絞られる。`room.id` と `createdAt` は流し込み先の部屋のものが残り、`room.name` は state の値に置き換わる。`room.system` は新しい部屋を同じ system で作る場合のため、差異はありません。
 - **G33** — 観戦トークンを後から知る手段が無い。招待トークンは部屋作成の応答でしか手に入らず、GM の URL（GM トークン）から観戦トークンは辿れない。`GET /api/rooms/{id}` も `GET /state` もトークンを返さない。
-- **G34** — OBS観戦表示の仕様が spec に無い（URL・クエリ・どこまで描くか・チャットの並びと件数）。付属の画面の `obs.html` は `?map=0` と `?chat=0` に対応する。
+- **G34** — OBS観戦表示の仕様が spec に無い（URL・クエリ・どこまで描くか・チャットの並びと件数）。付属の画面は `index.html?view=obs&server=…&room=…&token=<観戦トークン>` で開き、`map` `chat` `bg` `fg` `grid` `pieces` `panels` `chatbg` `lines` の各パラメータで表示を絞れる（詳細は `docs/USER-GUIDE.md`）。
 - **G35** — 読み取り専用の観戦者でも WS 接続すると「参加者」になり、全員の参加者一覧に出る（spec に「見えない接続」が無い）。OBS 表示も `name=OBS` の観戦者として一覧に出る。再読み込みごとに増えるのを避けるため pid を sessionStorage に持つが、OBS のブラウザソースを作り直せば別の参加者になる。
 - **G36** — 復元した state の `messages[].authorId` / `to` が指す参加者 id は、新しい部屋では存在しない（参加者 id は部屋ごとに作られ、state に参加者は含まれない）。復元した部屋では、過去の秘話は誰にも見えず（宛先 id が一致しない）、自分の過去発言も「自分のもの」とは判定されない。シークレットは GM にだけ見える（GM の役割で判定するので変わらない）。`PUT /state` が大きすぎるときの上限（413 のレスポンスはあるが数値が無い）も不明。
 

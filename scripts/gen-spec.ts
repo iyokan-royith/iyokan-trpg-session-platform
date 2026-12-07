@@ -66,7 +66,8 @@ function buildOpenApiRaw(): Json {
     if (ep.auth === 'admin') {
       op.security = [{ adminKey: [] }];
     } else if (ep.auth !== 'none') {
-      if (!ep.upgrade) {
+      // 実装（src/server/http.ts の bearer）は GET 以外ではクエリの token を読まない
+      if (!ep.upgrade && ep.method === 'get') {
         parameters.push({ name: 'token', in: 'query', required: false, schema: { type: 'string' }, description: 'Bearer の代替（GET のみ。OBS・img タグ用）' });
       }
       op.security = [{ bearer: [] }];
