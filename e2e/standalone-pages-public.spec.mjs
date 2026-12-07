@@ -66,7 +66,7 @@ test('Pages静的配布物から public APIへ接続し部屋・chat・WebP uplo
   await home.locator('#char-save').click(); await expect(home.locator('dialog[open]')).toBeHidden();
   await home.screenshot({path:join(root,'artifacts/pages-public-flow.png'),fullPage:false});
   await home.close();
-  const query=await context.newPage(); await query.addInitScript(()=>localStorage.setItem('standalone.server','http://stored-value.invalid')); await query.goto(`${pages.url}/app/?server=${encodeURIComponent(api.url)}`); expect(await query.locator('#server-input').inputValue()).toBe(api.url);
+  const query=await context.newPage(); await query.addInitScript(()=>localStorage.setItem('standalone.server','http://stored-value.invalid')); await query.goto(`${pages.url}/app/?server=${encodeURIComponent(api.url)}`); await expect(query.locator('#server-confirm')).toBeVisible(); expect(await query.locator('#server-input').inputValue()).toBe('http://stored-value.invalid'); await query.locator('[data-server-confirm="ok"]').click(); expect(await query.locator('#server-input').inputValue()).toBe(api.url);
   console.log(JSON.stringify({pages:pages.url,api:api.url,roomId,uploadMime:result.mimeType||result.mime||result.contentType,hash:result.hash,screenshot:'artifacts/pages-public-flow.png'}));
  } finally { await context.close(); pages.server.close(); if(api.child.exitCode===null) api.child.kill(); }
 });
