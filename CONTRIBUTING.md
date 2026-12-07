@@ -6,7 +6,7 @@
 
 1. ブランチを切って変更します。
 2. [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) の手順で `npm test` と `npm run typecheck` を通します。画面や参加者の操作に関わる変更では E2E も実行します。
-3. Pull Request を作ります。
+3. Pull Request を作ります。変更の目的、主な変更点、実行したテストと結果を書いてください。
 
 ## 変更の大きさ
 
@@ -14,4 +14,4 @@
 
 ## 秘密情報
 
-招待 URL・トークン・鍵・チャット本文・個人情報を、コード、テスト、Issue、Pull Request に書かないでください。脆弱性の報告は [`SECURITY.md`](SECURITY.md) に従ってください。
+実際の卓で使った招待 URL・トークン・鍵・チャット本文・個人情報は、コード、テスト、Issue、Pull Request に含めないでください。脆弱性の報告は [`SECURITY.md`](SECURITY.md) に従ってください。
