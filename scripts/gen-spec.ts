@@ -101,15 +101,16 @@ function buildOpenApiRaw(): Json {
     if (ep.body || ep.rawBody) codes.push('413');
     if (ep.operationId === 'createRoom') codes.push('503'); // SERVER_FULL
     if (ep.operationId === 'putState') codes.push('503'); // STORAGE_FULL (image metadata count)
+    if (ep.operationId === 'getState') codes.push('503'); // SERVER_FULL (concurrent state responses)
     if (ep.operationId === 'uploadImage') codes.push('415', '503'); // UNSUPPORTED_IMAGE / STORAGE_FULL
-    // 公開サーバの IP レート制限（RATE_LIMITED）。selfhost の既定では無効
+    // 公開サーバのレート制限・同時数の上限（RATE_LIMITED）。selfhost の既定では無効
     if (['createRoom', 'uploadImage', 'connectWebSocket'].includes(ep.operationId)) codes.push('429');
     for (const code of codes) {
       responses[code] =
         code === '429'
           ? {
               ...err,
-              description: 'IP ごとのレート制限（error.code = RATE_LIMITED）。Retry-After（秒）だけ待ってやり直す',
+              description: 'IP ごとのレート制限、または同時数の上限（error.code = RATE_LIMITED）。Retry-After（秒）だけ待ってやり直す',
               headers: { 'Retry-After': { description: '再試行までの秒数', schema: { type: 'integer', minimum: 1 } } },
             }
           : err;

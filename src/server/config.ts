@@ -57,6 +57,16 @@ export interface ServerConfig {
   maxJsonBytes: number;
   maxConcurrentImageUploads: number;
   maxConcurrentImageUploadsPerIp: number;
+  /** IP ごとの同時 WS 数。0 = 無制限 */
+  maxWsConnectionsPerIp: number;
+  /** 部屋ごとの同時 WS 数。0 = 無制限 */
+  maxWsConnectionsPerRoom: number;
+  /** GET /state の同時送出数（全体）。0 = 無制限 */
+  maxConcurrentStateResponses: number;
+  /** GET /state の同時送出数（IP ごと）。0 = 無制限 */
+  maxConcurrentStateResponsesPerIp: number;
+  /** GET /state の送出期限（ms）。0 = 期限なし */
+  stateResponseTimeoutMs: number;
 }
 
 const MiB = 1024 * 1024;
@@ -84,6 +94,16 @@ interface ProfileDefaults {
   allowedImageTypes: string[];
   verifyImageContent: boolean;
   serveClient: boolean;
+  /** 0 = 無制限 */
+  maxWsConnectionsPerIp: number;
+  /** 0 = 無制限 */
+  maxWsConnectionsPerRoom: number;
+  /** 0 = 無制限 */
+  maxConcurrentStateResponses: number;
+  /** 0 = 無制限 */
+  maxConcurrentStateResponsesPerIp: number;
+  /** 0 = 期限なし */
+  stateResponseTimeoutMs: number;
 }
 
 export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
@@ -104,6 +124,12 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
     allowedImageTypes: [...KNOWN_IMAGE_TYPES],
     verifyImageContent: false,
     serveClient: true,
+    // WS の同時接続数・GET /state の同時数と送出期限は無制限（従来どおり）
+    maxWsConnectionsPerIp: 0,
+    maxWsConnectionsPerRoom: 0,
+    maxConcurrentStateResponses: 0,
+    maxConcurrentStateResponsesPerIp: 0,
+    stateResponseTimeoutMs: 0,
   },
   // 試用の公開サーバ（VPS 2GB 1 台）
   public: {
@@ -122,6 +148,14 @@ export const PROFILE_DEFAULTS: Record<ServerProfile, ProfileDefaults> = {
     allowedImageTypes: ['image/webp', 'image/jpeg'],
     verifyImageContent: true,
     serveClient: false,
+    // WS は 1 IP 10 本・1 部屋 200 本まで。
+    // 読まない GET /state 1 本は、16 MiB の部屋で RSS 約 +47 MiB を保持した（実測）ので、
+    // 同時送出は全体 4・1 IP 2 まで、30 秒で書き終わらない応答は socket を破棄する
+    maxWsConnectionsPerIp: 10,
+    maxWsConnectionsPerRoom: 200,
+    maxConcurrentStateResponses: 4,
+    maxConcurrentStateResponsesPerIp: 2,
+    stateResponseTimeoutMs: 30 * 1000,
   },
 };
 
@@ -275,6 +309,11 @@ export function resolveConfig(env: Env = process.env): ServerConfig {
     maxJsonBytes: intEnv(env, 'MAX_JSON_BYTES', 16 * MiB),
     maxConcurrentImageUploads,
     maxConcurrentImageUploadsPerIp,
+    maxWsConnectionsPerIp: intEnv(env, 'MAX_WS_CONNECTIONS_PER_IP', d.maxWsConnectionsPerIp),
+    maxWsConnectionsPerRoom: intEnv(env, 'MAX_WS_CONNECTIONS_PER_ROOM', d.maxWsConnectionsPerRoom),
+    maxConcurrentStateResponses: intEnv(env, 'MAX_CONCURRENT_STATE_RESPONSES', d.maxConcurrentStateResponses),
+    maxConcurrentStateResponsesPerIp: intEnv(env, 'MAX_CONCURRENT_STATE_RESPONSES_PER_IP', d.maxConcurrentStateResponsesPerIp),
+    stateResponseTimeoutMs: intEnv(env, 'STATE_RESPONSE_TIMEOUT_MS', d.stateResponseTimeoutMs, MAX_TIMER_MS),
   };
 }
 
@@ -302,6 +341,11 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
     maxJsonBytes: cfg.maxJsonBytes,
     maxConcurrentImageUploads: cfg.maxConcurrentImageUploads,
     maxConcurrentImageUploadsPerIp: cfg.maxConcurrentImageUploadsPerIp,
+    maxWsConnectionsPerIp: cfg.maxWsConnectionsPerIp,
+    maxWsConnectionsPerRoom: cfg.maxWsConnectionsPerRoom,
+    maxConcurrentStateResponses: cfg.maxConcurrentStateResponses,
+    maxConcurrentStateResponsesPerIp: cfg.maxConcurrentStateResponsesPerIp,
+    stateResponseTimeoutMs: cfg.stateResponseTimeoutMs,
     clientFile: cfg.clientFile,
     serveClient: cfg.serveClient,
     allowedImageTypes: cfg.allowedImageTypes,
@@ -314,7 +358,7 @@ export function appOptionsFromConfig(cfg: ServerConfig): AppOptions {
 export function configWarnings(cfg: ServerConfig): string[] {
   const w: string[] = [];
   if (cfg.profile === 'public' && cfg.adminKey === undefined) w.push('警告: ADMIN_KEY が未設定です。管理削除（DELETE /api/admin/rooms/{roomId}）は無効です。');
-  const limited = cfg.rateLimits.roomCreate.max > 0 || cfg.rateLimits.wsConnect.max > 0 || cfg.rateLimits.imageUpload.max > 0;
+  const limited = cfg.rateLimits.roomCreate.max > 0 || cfg.rateLimits.wsConnect.max > 0 || cfg.rateLimits.imageUpload.max > 0 || cfg.maxWsConnectionsPerIp > 0 || cfg.maxConcurrentStateResponsesPerIp > 0;
   if (cfg.profile === 'public' && limited && cfg.clientIpHeader === undefined) {
     w.push('警告: CLIENT_IP_HEADER が未設定です。リバースプロキシや CDN の後ろでは全員が同じ IP として数えられます（例: CLIENT_IP_HEADER=x-real-ip）。');
   }

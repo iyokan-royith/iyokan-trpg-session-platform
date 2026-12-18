@@ -68,6 +68,16 @@ export interface AppOptions {
   scheduler?: Scheduler;
   /** WS の死活確認間隔（ms）。0 で無効 */
   pingIntervalMs?: number;
+  /** IP ごとの同時 WS 接続数（認証できた接続だけ数える）。超過は Upgrade 前に 429 RATE_LIMITED。0 または省略 = 無制限 */
+  maxWsConnectionsPerIp?: number;
+  /** 部屋ごとの同時 WS 接続数（参加者上限とは別。認証できた接続だけ数える）。超過は Upgrade 前に 429 RATE_LIMITED。0 または省略 = 無制限 */
+  maxWsConnectionsPerRoom?: number;
+  /** GET /state（全状態の応答）を同時に送れる数（プロセス全体）。超過は 503 SERVER_FULL。0 または省略 = 無制限 */
+  maxConcurrentStateResponses?: number;
+  /** GET /state を同時に送れる数（クライアント IP ごと）。超過は 503 SERVER_FULL。0 または省略 = 無制限 */
+  maxConcurrentStateResponsesPerIp?: number;
+  /** GET /state の送出期限（ms）。書き終わらなければ socket を破棄する（タイマーは scheduler）。0 または省略 = 期限なし */
+  stateResponseTimeoutMs?: number;
   log?: (msg: string, err?: unknown) => void;
 }
 
@@ -232,6 +242,10 @@ const RATE_LABEL: Record<string, string> = {
 const WS_VIOLATION_LIMIT = 3;
 /** 前回の超過からこの時間（ms）超過が無ければ、超過回数を 0 に戻す */
 const WS_VIOLATION_DECAY_MS = 10_000;
+/** 同時 WS 数の上限で断ったときの Retry-After（秒） */
+const WS_CONCURRENCY_RETRY_AFTER_S = 5;
+/** GET /state の同時数の上限で断ったときの Retry-After（秒） */
+const STATE_BUSY_RETRY_AFTER_S = 1;
 
 function rateLimitedError(operationId: string, retryAfterMs: number): HttpError {
   const secs = Math.max(1, Math.ceil(retryAfterMs / 1000));
@@ -250,6 +264,17 @@ export function createApp(opts: AppOptions = {}): App {
   }
   let activeUploads = 0;
   const uploadsByIp = new Map<string, number>();
+  const bump = (m: Map<string, number>, key: string, d: number) => {
+    const n = (m.get(key) ?? 0) + d;
+    if (n <= 0) m.delete(key);
+    else m.set(key, n);
+  };
+  const maxStateResponses = opts.maxConcurrentStateResponses || Number.POSITIVE_INFINITY;
+  const maxStateResponsesPerIp = opts.maxConcurrentStateResponsesPerIp || Number.POSITIVE_INFINITY;
+  const stateTimeoutMs = opts.stateResponseTimeoutMs ?? 0;
+  /** 送出中（書き終わっていない）の GET /state */
+  let activeStateResponses = 0;
+  const stateResponsesByIp = new Map<string, number>();
   for (const [op, spec] of [
     ['createRoom', opts.rateLimits?.roomCreate],
     ['connectWebSocket', opts.rateLimits?.wsConnect],
@@ -316,7 +341,32 @@ export function createApp(opts: AppOptions = {}): App {
       if (!registry.destroy(params.roomId!, CLOSE.ROOM_DESTROYED, 'room destroyed (admin)')) throw new HttpError('NOT_FOUND', 'room not found');
       sendJson(res, 200, { ok: true });
     },
-    getState: ({ res, room }) => {
+    getState: ({ req, res, room }) => {
+      // 全状態（public で最大 16 MiB）を応答ごとに文字列化するので、作る前に同時数で断る
+      const ip = clientIp(req, opts.clientIpHeader);
+      if (activeStateResponses >= maxStateResponses || (stateResponsesByIp.get(ip) ?? 0) >= maxStateResponsesPerIp) {
+        throw new HttpError('SERVER_FULL', '状態の取得が混み合っています。少し待ってからやり直してください。', { 'Retry-After': String(STATE_BUSY_RETRY_AFTER_S) });
+      }
+      activeStateResponses++;
+      bump(stateResponsesByIp, ip, 1);
+      let done = false;
+      let deadline: unknown;
+      const release = () => {
+        if (done) return;
+        done = true;
+        activeStateResponses--;
+        bump(stateResponsesByIp, ip, -1);
+        if (deadline !== undefined) scheduler.clearTimeout(deadline);
+      };
+      // finish = 全部を OS に渡し終えた（Node 側の保持は解ける）。close = 途中で切れた
+      res.once('finish', release);
+      res.once('close', release);
+      if (stateTimeoutMs > 0) {
+        deadline = scheduler.setTimeout(() => {
+          deadline = undefined;
+          if (!done) res.destroy();
+        }, stateTimeoutMs);
+      }
       sendJson(res, 200, room.room.exportState());
     },
     putState: async ({ res, room, role, body }) => {
@@ -533,6 +583,12 @@ export function createApp(opts: AppOptions = {}): App {
   const sockets = new Set<WebSocket>();
   const aliveness = new WeakMap<WebSocket, boolean>();
 
+  const maxWsPerIp = opts.maxWsConnectionsPerIp || Number.POSITIVE_INFINITY;
+  const maxWsPerRoom = opts.maxWsConnectionsPerRoom || Number.POSITIVE_INFINITY;
+  /** 認証できた WS の数（Upgrade 処理中を含む）。socket が閉じたら減らす */
+  const wsByIp = new Map<string, number>();
+  const wsByRoom = new Map<string, number>();
+
   server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     try {
       const url = parseRequestUrl(req.url ?? '/');
@@ -543,6 +599,25 @@ export function createApp(opts: AppOptions = {}): App {
       }
       rateCheck('connectWebSocket', req); // upgrade の前に断る（429 を普通の HTTP 応答で返す）
       const roomId = decodePathSegment(m[1]!);
+      // 同時接続数は認証できた接続だけ数える。無効なトークン・存在しない部屋の接続は枠を使わず、従来どおり
+      // Upgrade 後に close コードで断る（数えると、close に応じない接続が正規の参加者の枠を握れる）
+      if (!registry.get(roomId)?.authenticate(url.searchParams.get('token'))) {
+        wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, roomId, url));
+        return;
+      }
+      const ip = clientIp(req, opts.clientIpHeader);
+      if ((wsByIp.get(ip) ?? 0) >= maxWsPerIp) {
+        throw new HttpError('RATE_LIMITED', `この接続元からの同時接続数が上限（${maxWsPerIp} 本）です。使っていないタブを閉じてからやり直してください。`, { 'Retry-After': String(WS_CONCURRENCY_RETRY_AFTER_S) });
+      }
+      if ((wsByRoom.get(roomId) ?? 0) >= maxWsPerRoom) {
+        throw new HttpError('RATE_LIMITED', `この部屋の同時接続数が上限（${maxWsPerRoom} 本）です。しばらくしてからやり直してください。`, { 'Retry-After': String(WS_CONCURRENCY_RETRY_AFTER_S) });
+      }
+      bump(wsByIp, ip, 1);
+      bump(wsByRoom, roomId, 1);
+      socket.once('close', () => {
+        bump(wsByIp, ip, -1);
+        bump(wsByRoom, roomId, -1);
+      });
       wss.handleUpgrade(req, socket, head, (ws) => onConnection(ws, roomId, url));
     } catch (error) {
       if (error instanceof HttpError) {
