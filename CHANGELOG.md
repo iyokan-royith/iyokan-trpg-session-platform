@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 公開サーバの接続数・`GET /state` の同時数の上限
+- 公開サーバ（`SERVER_PROFILE=public`）で、`GET /state` と WebSocket の同時数に上限を足しました。セルフホストの既定は無効で、従来どおりです。設定の一覧は `docs/SELF-HOSTING.md` です。
+  - WebSocket の同時接続数（IP ごと 10・部屋ごと 200。`MAX_WS_CONNECTIONS_PER_IP`・`MAX_WS_CONNECTIONS_PER_ROOM`）。超過は Upgrade 前の `RATE_LIMITED` (HTTP 429、`Retry-After: 5`)。数えるのは認証できた接続だけで、無効なトークンや存在しない部屋への接続は枠を使わず、従来どおり close コードで断られます。
+  - `GET /state` の同時送出数（全体 4・IP ごと 2）と送出期限（30 秒）（`MAX_CONCURRENT_STATE_RESPONSES`・`MAX_CONCURRENT_STATE_RESPONSES_PER_IP`・`STATE_RESPONSE_TIMEOUT_MS`）。超過は `SERVER_FULL` (HTTP 503、`Retry-After: 1`)。期限までに書き終わらない応答は接続ごと切ります。
+- 守る範囲の限界: これらはメモリ全体の上限を保証しません。`GET /state` の枠（全体 4）は、IP を 2 つ使うだけで占有でき（IP ごとの上限 2 のため）、その間は他の利用者の `GET /state` が 503 になります。期限（30 秒）で枠は空きますが、占有は繰り返せます。WebSocket で読まずに送信待ちを溜める接続への対策（送信待ちの予算・停滞切断）は、この変更に含みません。
+
 ### Node.js
 - Node.js 26 系は 26.15.1 以上を必須にしました（`package.json` の `engines`、`.nvmrc`、`docs/DEPLOY-PUBLIC.md` の導入例）。26.15.0 以前は `JSON.parse()` の脆弱性（CVE-2026-143945、Critical）の対象で、このサーバは外から届く JSON を解釈するため影響を受けます。22 系・24 系は対象外です。26 系で動かしている場合は 26.15.1 以上に上げて再起動してください。Docker は `node:26-bookworm-slim` を取り直して再ビルドしてください。
 
