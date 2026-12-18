@@ -4,7 +4,7 @@
 
 ## 必要なもの
 
-- Node.js 22 以上（`package.json` の `engines`。CI と Docker は Node 26）
+- Node.js 22 以上（26 系は 26.15.1 以上）（`package.json` の `engines`。CI と Docker は Node 26）
 - npm
 - E2E を行う場合は Playwright 用の Chromium
 

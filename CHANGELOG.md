@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Node.js
+- Node.js 26 系は 26.15.1 以上を必須にしました（`package.json` の `engines`、`.nvmrc`、`docs/DEPLOY-PUBLIC.md` の導入例）。26.15.0 以前は `JSON.parse()` の脆弱性（CVE-2026-143945、Critical）の対象で、このサーバは外から届く JSON を解釈するため影響を受けます。22 系・24 系は対象外です。26 系で動かしている場合は 26.15.1 以上に上げて再起動してください。Docker は `node:26-bookworm-slim` を取り直して再ビルドしてください。
+
 ### 配信用オーバーレイの見本
 - OBS のブラウザソースに重ねる配信画面の見本を 3 つ追加しました（`clients/examples/`）: 字幕風（`overlay-subtitle.html`）、ステータス風（`overlay-status.html`）、ノベルゲーム風（`overlay-novel.html`）。公開仕様（OpenAPI・events・`docs/CLIENT-GUIDE.md`）だけで書いた HTML 1 ファイルずつで、背景は透明、推奨サイズは 1920×1080 です。接続先は URL の query（`server`・`room`・`token`）で受け取るため、観戦用の招待リンクの `?` 以降をそのまま付け替えて使えます。秘話とシークレットダイスは表示せず、観戦用以外のトークンでは何も表示しません。
 - `clients/examples/README.md` に、使い方・見た目の変え方・読んでいるイベント・AI に改造してもらう例を載せました。見本の写真は `node scripts/capture-overlay-images.mjs` で作ります。
