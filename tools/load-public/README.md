@@ -14,7 +14,7 @@
 
 ## 必要なもの
 
-- Linux の bash（WSL でも可）、Docker、Node.js 22 以上、Python 3
+- Linux の bash（WSL でも可）、Docker、Node.js 22 以上（26 系は 26.15.1 以上）、Python 3
 - このフォルダでの `npm ci`（画像の生成に `sharp`、接続に `ws` を使います）
 
 ## 実行
